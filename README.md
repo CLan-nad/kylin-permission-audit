@@ -21,7 +21,7 @@ Kylin Linux 权限基线工程化排查工具。
 
 ## 在目标系统内执行（推荐）
 
-工具打包成单个 zipapp，目标系统只需要 `python3`（3.9 及以上），不需要 pip，也不需要联网。
+工具以普通 Python 项目目录交付，目标系统只需要 `python3`（3.9 及以上），不需要 pip，也不需要联网。
 
 在开发机打包：
 
@@ -29,10 +29,12 @@ Kylin Linux 权限基线工程化排查工具。
 python scripts/build_bundle.py
 ```
 
-产物是 `dist/kylin-audit.pyz`，内置打包时的基线表。拷进目标系统后，用 root 执行：
+产物是 `dist/kylin-audit/` 目录和对应的 `dist/kylin-audit.tar.gz`，依赖和内置基线都已随包携带。拷进目标系统后解压，用 root 进入目录执行：
 
 ```bash
-python3 kylin-audit.pyz scan --local --output-dir /root/kylin-audit-run
+tar xzf kylin-audit.tar.gz
+cd kylin-audit
+python3 main.py scan --local --output-dir /root/kylin-audit-run
 ```
 
 `--local` 表示直接在本机采集，不经过 SSH。报告写在 `/root/kylin-audit-run/` 下：`result.json` 保存结构化结果和完整采集证据，`report.html` 供人工查看。
@@ -40,7 +42,7 @@ python3 kylin-audit.pyz scan --local --output-dir /root/kylin-audit-run
 换成新版基线表时，把 Excel 一并拷进去，用 `--baseline` 指定：
 
 ```bash
-python3 kylin-audit.pyz scan --local \
+python3 main.py scan --local \
   --baseline /root/kylin-permission-baseline.xlsx \
   --output-dir /root/kylin-audit-run
 ```
@@ -48,7 +50,7 @@ python3 kylin-audit.pyz scan --local \
 单独校验基线能否解析：
 
 ```bash
-python3 kylin-audit.pyz validate-baseline
+python3 main.py validate-baseline
 ```
 
 ## 从运维机远程扫描（可选）
@@ -75,7 +77,7 @@ python -m venv .venv
 扫描结束后可以用 `report` 命令从 JSON 重新生成 HTML：
 
 ```bash
-kylin-audit report --result outputs/kylin/result.json --format html
+python3 main.py report --result /root/kylin-audit-run/result.json --format html
 ```
 
 HTML 明细只列出非 `PASS` 的结果，`PASS` 仅计入顶部汇总；采集证据每段输出只保留前 2000 个字符，完整内容始终在 `result.json` 中。

@@ -1,7 +1,15 @@
-"""Pack the auditor into a single zipapp that runs inside the target system.
+"""Build a self-contained copy of the auditor for use inside the target system.
 
-The bundle vendors its pure-Python dependencies and the current Excel
-baseline, so the target host needs nothing but python3 (>= 3.9).
+Output layout:
+
+    dist/kylin-audit/
+        main.py
+        kylin_audit/
+        click/ openpyxl/ jinja2/ ...   (vendored pure-Python dependencies)
+    dist/kylin-audit.tar.gz
+
+The target host only needs python3 (>= 3.9); nothing is installed and no
+network access is required.
 
 Usage:
     python scripts/build_bundle.py
@@ -12,13 +20,15 @@ from __future__ import annotations
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
-import zipapp
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
-BUNDLE = DIST / "kylin-audit.pyz"
+PACKAGE_DIR = DIST / "kylin-audit"
+ARCHIVE = DIST / "kylin-audit.tar.gz"
+LEGACY_BUNDLE = DIST / "kylin-audit.pyz"
 BASELINE = ROOT / "baselines" / "kylin-permission-baseline.xlsx"
 
 VENDORED = (
@@ -29,6 +39,14 @@ VENDORED = (
     "MarkupSafe==3.0.4",
 )
 PACKAGES = ("click", "openpyxl", "et_xmlfile", "jinja2", "markupsafe")
+
+MAIN_PY = '''"""Entry point for running the auditor inside the target system."""
+
+from kylin_audit.cli import cli
+
+if __name__ == "__main__":
+    cli(prog_name="kylin-audit")
+'''
 
 
 def main() -> None:
@@ -51,13 +69,19 @@ def main() -> None:
             check=True,
         )
 
-        staging = workspace_path / "staging"
+        DIST.mkdir(exist_ok=True)
+        if LEGACY_BUNDLE.exists():
+            LEGACY_BUNDLE.unlink()
+        if PACKAGE_DIR.exists():
+            shutil.rmtree(PACKAGE_DIR)
+        PACKAGE_DIR.mkdir()
+
         shutil.copytree(
             ROOT / "src" / "kylin_audit",
-            staging / "kylin_audit",
+            PACKAGE_DIR / "kylin_audit",
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
-        baseline_dir = staging / "kylin_audit" / "baselines"
+        baseline_dir = PACKAGE_DIR / "kylin_audit" / "baselines"
         baseline_dir.mkdir()
         shutil.copy2(BASELINE, baseline_dir / BASELINE.name)
 
@@ -67,32 +91,22 @@ def main() -> None:
                 raise SystemExit(f"missing dependency directory: {package}")
             shutil.copytree(
                 source,
-                staging / package,
+                PACKAGE_DIR / package,
                 ignore=shutil.ignore_patterns(
                     "__pycache__", "*.pyc", "*.pyd", "*.so", "*.so.*", "*.dll"
                 ),
             )
 
-        (staging / "__main__.py").write_text(
-            "from kylin_audit.cli import cli\n"
-            "\n"
-            "if __name__ == '__main__':\n"
-            "    cli(prog_name='kylin-audit')\n",
-            encoding="utf-8",
-        )
+        (PACKAGE_DIR / "main.py").write_text(MAIN_PY, encoding="utf-8")
 
-        DIST.mkdir(exist_ok=True)
-        if BUNDLE.exists():
-            BUNDLE.unlink()
-        zipapp.create_archive(
-            staging,
-            BUNDLE,
-            interpreter="/usr/bin/env python3",
-            compressed=True,
-        )
+        if ARCHIVE.exists():
+            ARCHIVE.unlink()
+        with tarfile.open(ARCHIVE, "w:gz") as archive:
+            archive.add(PACKAGE_DIR, arcname="kylin-audit")
 
-    print(f"Bundle: {BUNDLE} ({BUNDLE.stat().st_size} bytes)")
-    print("Target usage: python3 kylin-audit.pyz scan --local")
+    print(f"Directory: {PACKAGE_DIR}")
+    print(f"Archive:   {ARCHIVE} ({ARCHIVE.stat().st_size} bytes)")
+    print("Target usage: python3 main.py scan --local --output-dir /root/kylin-audit-run")
 
 
 if __name__ == "__main__":
