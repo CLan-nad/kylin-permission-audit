@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import pkgutil
 from pathlib import Path
 from typing import Any
 
-from jinja2 import Environment, FileSystemLoader, select_autoescape
+from jinja2 import DictLoader, Environment, select_autoescape
 
 PASS = "PASS"
 EVIDENCE_PREVIEW_CHARS = 2000
@@ -26,9 +27,17 @@ def _preview(text: str | None) -> dict[str, Any]:
     }
 
 
+def _template_source(name: str) -> str:
+    # pkgutil works both from the source tree and from inside a zipapp bundle.
+    data = pkgutil.get_data("kylin_audit.report", f"templates/{name}")
+    if data is None:
+        raise RuntimeError(f"Report template not found: {name}")
+    return data.decode("utf-8")
+
+
 def write_html(result: dict[str, Any], path: str | Path) -> Path:
     environment = Environment(
-        loader=FileSystemLoader(Path(__file__).parent / "templates"),
+        loader=DictLoader({"report.html.j2": _template_source("report.html.j2")}),
         autoescape=select_autoescape(["html", "j2"]),
     )
     template = environment.get_template("report.html.j2")

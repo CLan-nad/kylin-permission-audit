@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import pkgutil
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -16,6 +18,19 @@ from kylin_audit.collector.runner import LocalRunner, SSHRunner
 from kylin_audit.models import Finding, Status
 from kylin_audit.report.html_report import write_html
 from kylin_audit.report.json_report import write_json
+
+EMBEDDED_BASELINE = "kylin-permission-baseline.xlsx"
+
+
+def _resolve_baseline(baseline: str | None) -> tuple[Path, str]:
+    if baseline:
+        return Path(baseline), baseline
+    data = pkgutil.get_data("kylin_audit", f"baselines/{EMBEDDED_BASELINE}")
+    if data is None:
+        raise click.ClickException("未找到内置基线，请用 --baseline 指定 Excel 基线文件")
+    target = Path(tempfile.gettempdir()) / "kylin-audit-baseline.xlsx"
+    target.write_bytes(data)
+    return target, f"内置基线 {EMBEDDED_BASELINE}"
 
 
 def _reference_set(reference: str) -> set[str]:
@@ -69,11 +84,12 @@ def cli() -> None:
 
 
 @cli.command("validate-baseline")
-@click.option("--baseline", required=True, type=click.Path(exists=True, dir_okay=False))
-def validate_baseline(baseline: str) -> None:
+@click.option("--baseline", default=None, type=click.Path(exists=True, dir_okay=False))
+def validate_baseline(baseline: str | None) -> None:
     """Validate and summarize the Excel baseline workbook."""
-    loaded = load_baseline(baseline)
-    click.echo(f"Baseline: {loaded.path}")
+    baseline_path, label = _resolve_baseline(baseline)
+    loaded = load_baseline(baseline_path)
+    click.echo(f"Baseline: {label}")
     click.echo(f"SHA256: {loaded.sha256}")
     click.echo(f"Rules: {len(loaded.rules)}")
     click.echo(f"Ignored sheets: {', '.join(loaded.ignored_sheets) or 'none'}")
@@ -86,7 +102,7 @@ def validate_baseline(baseline: str) -> None:
 
 
 @cli.command()
-@click.option("--baseline", required=True, type=click.Path(exists=True, dir_okay=False))
+@click.option("--baseline", default=None, type=click.Path(exists=True, dir_okay=False))
 @click.option("--host", default=None)
 @click.option("--port", default=22, show_default=True)
 @click.option("--user", default="root", show_default=True)
@@ -97,7 +113,7 @@ def validate_baseline(baseline: str) -> None:
 @click.option("--output-dir", default=None)
 @click.option("--timeout", default=120, show_default=True)
 def scan(
-    baseline: str,
+    baseline: str | None,
     host: str | None,
     port: int,
     user: str,
@@ -116,7 +132,8 @@ def scan(
     if not local and not ssh_key and not os.environ.get(password_env):
         raise click.ClickException(f"Password environment variable is not set: {password_env}")
 
-    loaded = load_baseline(baseline)
+    baseline_path, baseline_label = _resolve_baseline(baseline)
+    loaded = load_baseline(baseline_path)
     references = _reference_set(reference)
     if local:
         runner = LocalRunner(timeout=timeout)
@@ -168,7 +185,7 @@ def scan(
         "scan_time": scan_time,
         "host": host_info,
         "baseline": {
-            "path": str(loaded.path),
+            "path": baseline_label,
             "sha256": loaded.sha256,
         },
         "reference": reference,

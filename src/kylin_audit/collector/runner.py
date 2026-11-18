@@ -5,8 +5,6 @@ import sys
 import time
 from dataclasses import dataclass
 
-from paramiko import AutoAddPolicy, SSHClient
-
 from kylin_audit.models import Evidence
 
 
@@ -59,6 +57,12 @@ class SSHRunner(Runner):
     timeout: int = 120
 
     def run(self, command: str, input_text: str | None = None) -> Evidence:
+        try:
+            from paramiko import AutoAddPolicy, SSHClient
+        except ImportError as exc:  # pragma: no cover - depends on install extra
+            raise RuntimeError(
+                "SSH mode needs paramiko; install the 'ssh' extra or run inside the target system with --local"
+            ) from exc
         client = SSHClient()
         client.set_missing_host_key_policy(AutoAddPolicy())
         connect_kwargs = {
