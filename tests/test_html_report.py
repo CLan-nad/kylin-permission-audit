@@ -58,8 +58,10 @@ def test_html_skips_passed_findings(tmp_path: Path) -> None:
     assert "/etc/shadow" in html
     assert "mode too wide" in html
     assert "/usr/bin/passwd" not in html
-    assert "共 2 项检查" in html
+    assert "共检查 2 项" in html
     assert "1 项通过" in html
+    assert "不合规" in html
+    assert "明细从略" in html
 
 
 def test_html_truncates_long_evidence(tmp_path: Path) -> None:

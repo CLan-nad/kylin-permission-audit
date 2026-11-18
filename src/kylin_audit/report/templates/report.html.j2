@@ -16,10 +16,10 @@
     .NOT_APPLICABLE { color: #6c757d; }
     .NEED_REVIEW { color: #d63384; }
     .COLLECT_ERROR { color: #fd7e14; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { border: 1px solid #ddd; padding: 7px; text-align: left; vertical-align: top; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+    th, td { border: 1px solid #ddd; padding: 7px; text-align: left; vertical-align: top; word-break: break-word; }
     th { background: #f5f5f5; }
-    code { white-space: pre-wrap; }
+    code { white-space: pre-wrap; word-break: break-all; }
     .muted { color: #666; }
   </style>
 </head>
@@ -35,26 +35,30 @@
   </div>
   <div class="summary">
     {% for status, count in result.summary.items() %}
-      <div><strong class="{{ status }}">{{ status }}</strong><br>{{ count }}</div>
+      <div><strong class="{{ status }}">{{ status_labels[status] }}</strong><br>{{ count }}</div>
     {% endfor %}
   </div>
   <h2>需要关注的发现</h2>
   <p class="meta">
-    共 {{ total_count }} 项检查，其中 {{ passed_count }} 项通过，未在明细中逐条列出；以下为需要关注或人工确认的 {{ issues | length }} 项。
+    共检查 {{ total_count }} 项，其中 {{ passed_count }} 项通过，明细从略；需关注或人工复核 {{ issues | length }} 项。
   </p>
   {% if issues %}
   <table>
     <thead>
       <tr><th>类型</th><th>状态</th><th>资源</th><th>基线</th><th>实测</th><th>说明</th></tr>
     </thead>
+    <colgroup>
+      <col style="width: 11%"><col style="width: 9%"><col style="width: 24%">
+      <col style="width: 20%"><col style="width: 18%"><col style="width: 18%">
+    </colgroup>
     <tbody>
       {% for finding in issues %}
         <tr>
-          <td>{{ finding.checker }}</td>
-          <td><strong class="{{ finding.status }}">{{ finding.status }}</strong></td>
+          <td>{{ finding.checker_label }}</td>
+          <td><strong class="{{ finding.status }}">{{ finding.status_label }}</strong></td>
           <td><code>{{ finding.resource }}</code></td>
-          <td><code>{{ finding.baseline | tojson }}</code></td>
-          <td><code>{{ finding.actual | tojson }}</code></td>
+          <td>{{ finding.baseline_text }}</td>
+          <td>{{ finding.actual_text }}</td>
           <td>{{ finding.message }}</td>
         </tr>
       {% endfor %}
@@ -67,6 +71,10 @@
   <p class="meta">每条命令仅展示输出的前 {{ preview_limit }} 个字符，完整输出见同目录 result.json。</p>
   <table>
     <thead><tr><th>命令</th><th>退出码</th><th>耗时</th><th>stdout</th><th>stderr</th></tr></thead>
+    <colgroup>
+      <col style="width: 22%"><col style="width: 8%"><col style="width: 8%">
+      <col style="width: 31%"><col style="width: 31%">
+    </colgroup>
     <tbody>
       {% for item in evidence %}
         <tr>

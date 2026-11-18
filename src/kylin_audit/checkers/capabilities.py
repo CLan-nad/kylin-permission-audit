@@ -24,7 +24,7 @@ def check_capabilities(
                     baseline={},
                     actual=actual_dict(resource),
                     status=Status.FAIL,
-                    message="Resource with capabilities is not in the whitelist.",
+                    message="存在文件权能，但不在白名单内。",
                 )
             )
             continue
@@ -33,16 +33,16 @@ def check_capabilities(
         actual = set(resource.capabilities)
         if not expected:
             status = Status.NEED_REVIEW
-            message = "Whitelist entry does not contain parsed capabilities."
+            message = "白名单条目缺少可解析的权能。"
         elif actual == expected:
             status = Status.PASS
-            message = "Resource capabilities match the whitelist."
+            message = "权能符合白名单。"
         elif actual - expected:
             status = Status.FAIL
-            message = "Resource has capabilities outside the whitelist."
+            message = "存在白名单外的权能。"
         else:
             status = Status.STRICTER
-            message = "Resource has fewer capabilities than the whitelist."
+            message = "权能少于白名单。"
         findings.append(
             Finding(
                 checker="capabilities",

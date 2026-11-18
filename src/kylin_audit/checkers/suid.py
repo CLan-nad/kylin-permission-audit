@@ -33,7 +33,7 @@ def check_suid(
                     baseline={},
                     actual=actual_dict(resource),
                     status=Status.FAIL,
-                    message="Resource with SUID/SGID is not in the whitelist.",
+                    message="存在 SUID/SGID 位，但不在白名单内。",
                 )
             )
             continue
@@ -41,27 +41,27 @@ def check_suid(
         expected_spec = next((spec for spec in rule.modes if spec.kind in {"any", "file"}), None)
         if expected_spec is None:
             status = Status.NEED_REVIEW
-            message = "Whitelist entry does not contain a usable mode."
+            message = "白名单条目缺少可用的权限位。"
         else:
             expected_mode = expected_spec.mode
             actual_mode = resource.mode
             if _special_bits(actual_mode) != _special_bits(expected_mode):
                 status = Status.FAIL
-                message = "SUID/SGID bits do not match the whitelist."
+                message = "SUID/SGID 位与白名单不一致。"
             else:
                 status = mode_result(actual_mode, expected_mode)
                 if status is Status.PASS:
-                    message = "Resource matches the SUID/SGID whitelist."
+                    message = "符合 SUID/SGID 白名单。"
                 elif status is Status.STRICTER:
-                    message = "Resource access bits are stricter than the whitelist."
+                    message = "访问位比白名单更严格。"
                 else:
-                    message = "Resource access bits are more permissive than the whitelist."
+                    message = "访问位比白名单宽松。"
         if rule.owner and resource.owner != rule.owner:
             status = Status.FAIL
-            message = "Owner does not match the whitelist."
+            message = "属主不符合白名单。"
         if rule.group and resource.group != rule.group:
             status = Status.FAIL
-            message = "Group does not match the whitelist."
+            message = "属组不符合白名单。"
         findings.append(
             Finding(
                 checker="suid_sgid",

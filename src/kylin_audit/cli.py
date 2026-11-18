@@ -172,7 +172,7 @@ def scan(
                     baseline={},
                     actual={},
                     status=Status.COLLECT_ERROR,
-                    message=item.stderr or "Collector command failed.",
+                    message=item.stderr or "采集命令执行失败。",
                 )
             )
 
