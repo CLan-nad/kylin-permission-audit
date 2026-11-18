@@ -67,6 +67,14 @@ def test_collect_keeps_partial_dac_results() -> None:
                     "stat: cannot statx '/broken/link': No such file or directory\n",
                     2,
                 )
+            if command.startswith("LC_ALL=C find /"):
+                return Evidence(
+                    command,
+                    1,
+                    "/usr/bin/sudo\troot\troot\t4755\n",
+                    "find: '/restricted': Permission denied\n",
+                    2,
+                )
             return Evidence(command, 0, "", "", 1)
 
     baseline = Baseline(
@@ -80,6 +88,9 @@ def test_collect_keeps_partial_dac_results() -> None:
 
     assert actual["dac"] == [
         ActualResource("/usr/bin/test", "root", "root", 0o755, "file")
+    ]
+    assert actual["suid_sgid"] == [
+        ActualResource("/usr/bin/sudo", "root", "root", 0o4755, "file")
     ]
     assert evidence[1].exit_code == 1
     assert "No such file or directory" in evidence[1].stderr

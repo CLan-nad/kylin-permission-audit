@@ -22,12 +22,16 @@ SYSTEM_COMMAND = (
 
 
 SUID_COMMAND = (
-    "LC_ALL=C find / \\( -path /proc -o -path /sys -o -path /dev -o -path /run \\) "
+    "LC_ALL=C find / \\( -path /proc -o -path /sys -o -path /dev -o -path /run "
+    "-o -path /sysroot \\) "
     "-prune -o -type f \\( -perm -4000 -o -perm -2000 \\) "
-    "-printf '%p\\t%u\\t%g\\t%m\\n' 2>/dev/null"
+    "-printf '%p\\t%u\\t%g\\t%m\\n'"
 )
 
-CAPABILITY_COMMAND = "LC_ALL=C getcap -r / 2>/dev/null"
+CAPABILITY_COMMAND = (
+    "LC_ALL=C find / \\( -path /proc -o -path /sys -o -path /dev -o -path /run "
+    "-o -path /sysroot \\) -prune -o -type f -exec getcap {} +"
+)
 
 
 def _json_resources(stdout: str) -> list[ActualResource]:
@@ -188,7 +192,9 @@ def collect(
 
     suid_evidence = runner.run(SUID_COMMAND)
     evidence.append(suid_evidence)
-    suid = _suid_resources(suid_evidence.stdout) if suid_evidence.exit_code == 0 else []
+    # find returns 1 when some directories are unreadable, even though the
+    # already-discovered SUID/SGID files are still valid evidence.
+    suid = _suid_resources(suid_evidence.stdout)
 
     capability_evidence = runner.run(CAPABILITY_COMMAND)
     evidence.append(capability_evidence)
