@@ -2,13 +2,34 @@ from __future__ import annotations
 
 import re
 
-from fnmatch import fnmatch
+from fnmatch import fnmatchcase
 
 from kylin_audit.models import ActualResource, BaselineRule, ModeSpec, Status
 
 
 def path_matches(path: str, patterns: tuple[str, ...]) -> bool:
-    return any(fnmatch(path, pattern) for pattern in patterns)
+    return any(_path_matches(path, pattern) for pattern in patterns)
+
+
+def _path_matches(path: str, pattern: str) -> bool:
+    path_parts = path.split("/")
+    pattern_parts = pattern.split("/")
+    return _segments_match(path_parts, pattern_parts)
+
+
+def _segments_match(path_parts: list[str], pattern_parts: list[str]) -> bool:
+    if not pattern_parts:
+        return not path_parts
+    if path_parts and pattern_parts[0] == "**":
+        return any(
+            _segments_match(path_parts[index:], pattern_parts[1:])
+            for index in range(len(path_parts) + 1)
+        )
+    if not path_parts:
+        return False
+    if not fnmatchcase(path_parts[0], pattern_parts[0]):
+        return False
+    return _segments_match(path_parts[1:], pattern_parts[1:])
 
 
 def mode_result(actual: int, expected: int) -> Status:

@@ -47,3 +47,17 @@ def test_paths_inside_parentheses_are_kept() -> None:
     ]
     assert "/usr/bin/sudo.ws" in sudo_rules[0].patterns
     assert "/usr/bin/sudo" in sudo_rules[0].patterns
+
+
+def test_placeholder_rows_are_skipped_with_warning() -> None:
+    baseline = load_baseline(BASELINE)
+    file_rules = [rule for rule in baseline.rules if "文件属主" in rule.sheet]
+    assert not [rule for rule in file_rules if rule.row_number == 30]
+    assert any("row 30" in warning and "placeholder" in warning for warning in baseline.warnings)
+
+
+def test_user_home_patterns_are_machine_matchable() -> None:
+    baseline = load_baseline(BASELINE)
+    rules = [rule for rule in baseline.rules if rule.row_number == 58 and "文件属主" in rule.sheet]
+    assert {"/home/*", "/run/user/*"}.issubset(rules[0].patterns)
+    assert all("<" not in pattern for pattern in rules[0].patterns)

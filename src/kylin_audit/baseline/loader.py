@@ -66,6 +66,7 @@ def _reference_parts(cell: object) -> dict[str, str]:
 
 
 _PARENTHETICAL = re.compile(r"（[^（）]*）|\([^()]*\)")
+_PLACEHOLDER = re.compile(r"<[^>\n]+>")
 
 
 def _expand_braces(token: str) -> list[str]:
@@ -253,6 +254,12 @@ def load_baseline(path: str | Path) -> Baseline:
         for row_number, row in enumerate(rows[data_start:], start=data_start + 1):
             resource = _text(row[0]) if len(row) > 0 else ""
             if not resource:
+                continue
+            structured_cells = [_text(row[index]) for index in range(min(len(row), 4))]
+            if _PLACEHOLDER.search("\n".join(structured_cells)):
+                warnings.append(
+                    f"{sheet_name} row {row_number}: contains a placeholder; skip automatic checking"
+                )
                 continue
             if re.match(r"^[一二三四五六七八九十]+、", resource) and all(
                 not _text(row[index]) for index in range(1, min(len(row), 6))

@@ -39,7 +39,10 @@ def check_dac(
             status = mode_specs_result(resource.mode, resource.kind, rule.modes)
             if status is Status.NEED_REVIEW:
                 status = Status.NEED_REVIEW
-                message = "基线权限位不适用于该文件类型。"
+                if resource.kind == "symlink":
+                    message = "悬空符号链接，目标不存在，需人工确认。"
+                else:
+                    message = "基线权限位不适用于该文件类型。"
             else:
                 if status is Status.PASS:
                     message = "符合基线。"

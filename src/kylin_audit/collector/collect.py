@@ -87,8 +87,10 @@ def _dac_resources(stdout: str) -> list[ActualResource]:
             continue
         if file_type in {"directory", "目录"}:
             kind = "dir"
-        elif file_type in {"regular file", "普通文件"}:
+        elif file_type in {"regular file", "regular empty file", "普通文件", "普通空文件"}:
             kind = "file"
+        elif file_type.startswith(("symbolic link", "符号链接")):
+            kind = "symlink"
         else:
             kind = "other"
         resources.append(
@@ -110,7 +112,8 @@ def _dac_command(patterns: list[str]) -> str:
         f"for pattern in {quoted_patterns}; do "
         "for path in $pattern; do "
         "if [ -e \"$path\" ] || [ -L \"$path\" ]; then "
-        "stat -Lc '%n\\t%U\\t%G\\t%a\\t%F' -- \"$path\" || status=1; "
+        "stat -Lc '%n\\t%U\\t%G\\t%a\\t%F' -- \"$path\" || "
+        "stat -c '%n\\t%U\\t%G\\t%a\\t%F' -- \"$path\" || status=1; "
         "fi; done; done; exit $status"
     )
 
