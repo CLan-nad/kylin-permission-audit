@@ -64,9 +64,10 @@ def test_html_skips_passed_findings(tmp_path: Path) -> None:
     assert "明细从略" in html
 
 
-def test_html_truncates_long_evidence(tmp_path: Path) -> None:
+def test_html_omits_evidence_table(tmp_path: Path) -> None:
     path = write_html(make_result(), tmp_path / "report.html")
     html = path.read_text(encoding="utf-8")
 
-    assert "已截断" in html
-    assert len(html) < 20000
+    assert "采集证据" not in html
+    assert "stat -c %a /etc/shadow" not in html
+    assert len(html) < 12000

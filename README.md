@@ -80,4 +80,4 @@ python -m venv .venv
 python3 main.py report --result /root/kylin-audit-run/result.json --format html
 ```
 
-HTML 明细只列出非 `PASS` 的结果，`PASS` 仅计入顶部汇总；采集证据每段输出只保留前 2000 个字符，完整内容始终在 `result.json` 中。
+HTML 明细只列出非 `PASS` 的结果，`PASS` 仅计入顶部汇总；命令原始输出与退出码只保留在 `result.json` 中。

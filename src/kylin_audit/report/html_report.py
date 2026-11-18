@@ -7,7 +7,6 @@ from typing import Any
 from jinja2 import DictLoader, Environment, select_autoescape
 
 PASS = "PASS"
-EVIDENCE_PREVIEW_CHARS = 2000
 
 STATUS_LABELS = {
     "PASS": "通过",
@@ -21,7 +20,7 @@ STATUS_LABELS = {
 CHECKER_LABELS = {
     "dac": "文件属主与权限位",
     "suid_sgid": "SUID/SGID",
-    "capabilities": "文件权能",
+    "capabilities": "capability",
 }
 
 _KIND_LABELS = {"any": "任意", "file": "文件", "dir": "目录"}
@@ -33,15 +32,6 @@ _STATUS_ORDER = {
     "STRICTER": 3,
     "NOT_APPLICABLE": 4,
 }
-
-
-def _preview(text: str | None) -> dict[str, Any]:
-    text = text or ""
-    return {
-        "text": text[:EVIDENCE_PREVIEW_CHARS],
-        "truncated": len(text) > EVIDENCE_PREVIEW_CHARS,
-        "total_chars": len(text),
-    }
 
 
 def _kind_label(kind: Any) -> str:
@@ -117,15 +107,6 @@ def write_html(result: dict[str, Any], path: str | Path) -> Path:
             finding.get("resource", ""),
         )
     )
-    evidence = [
-        {
-            **item,
-            "stdout_preview": _preview(item.get("stdout")),
-            "stderr_preview": _preview(item.get("stderr")),
-        }
-        for item in result.get("evidence", [])
-    ]
-
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
@@ -135,8 +116,6 @@ def write_html(result: dict[str, Any], path: str | Path) -> Path:
             status_labels=STATUS_LABELS,
             passed_count=len(findings) - len(issues),
             total_count=len(findings),
-            evidence=evidence,
-            preview_limit=EVIDENCE_PREVIEW_CHARS,
         ),
         encoding="utf-8",
     )
