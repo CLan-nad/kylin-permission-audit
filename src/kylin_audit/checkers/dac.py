@@ -3,8 +3,7 @@ from __future__ import annotations
 from kylin_audit.checkers.utils import (
     actual_dict,
     baseline_dict,
-    choose_mode_spec,
-    mode_result,
+    mode_specs_result,
     path_matches,
 )
 from kylin_audit.models import ActualResource, BaselineRule, Finding, Status
@@ -37,12 +36,11 @@ def check_dac(
             continue
         for path in sorted(matched_paths):
             resource = actual_by_path[path]
-            spec = choose_mode_spec(resource.kind, rule.modes)
-            if spec is None:
+            status = mode_specs_result(resource.mode, resource.kind, rule.modes)
+            if status is Status.NEED_REVIEW:
                 status = Status.NEED_REVIEW
                 message = "Baseline mode does not clearly apply to this file type."
             else:
-                status = mode_result(resource.mode, spec.mode)
                 if status is Status.PASS:
                     message = "Resource matches the baseline."
                 elif status is Status.STRICTER:

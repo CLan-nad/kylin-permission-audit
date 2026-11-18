@@ -106,7 +106,7 @@ def _dac_command(patterns: list[str]) -> str:
         f"for pattern in {quoted_patterns}; do "
         "for path in $pattern; do "
         "if [ -e \"$path\" ] || [ -L \"$path\" ]; then "
-        "stat -Lc '%n\\t%U\\t%G\\t%a\\t%F' -- \"$path\" 2>/dev/null || status=1; "
+        "stat -Lc '%n\\t%U\\t%G\\t%a\\t%F' -- \"$path\" || status=1; "
         "fi; done; done; exit $status"
     )
 
@@ -182,7 +182,9 @@ def collect(
 
     dac_evidence = runner.run(_dac_command(_patterns(applicable_rules)))
     evidence.append(dac_evidence)
-    dac = _dac_resources(dac_evidence.stdout) if dac_evidence.exit_code == 0 else []
+    # A non-zero exit can mean one pattern hit a broken symlink while the rest
+    # of the DAC inventory was collected successfully. Keep those results.
+    dac = _dac_resources(dac_evidence.stdout)
 
     suid_evidence = runner.run(SUID_COMMAND)
     evidence.append(suid_evidence)

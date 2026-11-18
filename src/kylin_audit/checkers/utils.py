@@ -47,6 +47,18 @@ def choose_mode_spec(kind: str, specs: tuple[ModeSpec, ...]) -> ModeSpec | None:
     return candidates[0]
 
 
+def mode_specs_result(actual: int, kind: str, specs: tuple[ModeSpec, ...]) -> Status:
+    candidates = [spec for spec in specs if spec.kind == "any" or spec.kind == kind]
+    if not candidates:
+        return Status.NEED_REVIEW
+    statuses = [mode_result(actual, spec.mode) for spec in candidates]
+    if Status.PASS in statuses:
+        return Status.PASS
+    if all(status is Status.FAIL for status in statuses):
+        return Status.FAIL
+    return Status.STRICTER
+
+
 def actual_dict(resource: ActualResource) -> dict[str, object]:
     return {
         "path": resource.path,
