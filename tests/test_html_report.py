@@ -1,0 +1,70 @@
+from pathlib import Path
+
+from kylin_audit.report.html_report import write_html
+
+
+def make_result() -> dict:
+    return {
+        "scan_time": "2026-11-18T00:00:00+00:00",
+        "host": {"hostname": "kylin-test", "ip": "127.0.0.1", "NAME": "Kylin", "VERSION_ID": "V11"},
+        "baseline": {"path": "baseline.xlsx", "sha256": "abc"},
+        "reference": "all",
+        "summary": {
+            "PASS": 1,
+            "STRICTER": 0,
+            "FAIL": 1,
+            "NOT_APPLICABLE": 0,
+            "NEED_REVIEW": 0,
+            "COLLECT_ERROR": 0,
+        },
+        "findings": [
+            {
+                "checker": "dac",
+                "reference": "common",
+                "resource": "/usr/bin/passwd",
+                "baseline": {"mode": "0755"},
+                "actual": {"mode": "0755"},
+                "status": "PASS",
+                "message": "ok",
+                "evidence": None,
+            },
+            {
+                "checker": "dac",
+                "reference": "common",
+                "resource": "/etc/shadow",
+                "baseline": {"mode": "0640"},
+                "actual": {"mode": "0644"},
+                "status": "FAIL",
+                "message": "mode too wide",
+                "evidence": None,
+            },
+        ],
+        "evidence": [
+            {
+                "command": "stat -c %a /etc/shadow",
+                "exit_code": 0,
+                "stdout": "x" * 5000,
+                "stderr": "",
+                "duration_ms": 3,
+            }
+        ],
+    }
+
+
+def test_html_skips_passed_findings(tmp_path: Path) -> None:
+    path = write_html(make_result(), tmp_path / "report.html")
+    html = path.read_text(encoding="utf-8")
+
+    assert "/etc/shadow" in html
+    assert "mode too wide" in html
+    assert "/usr/bin/passwd" not in html
+    assert "共 2 项检查" in html
+    assert "1 项通过" in html
+
+
+def test_html_truncates_long_evidence(tmp_path: Path) -> None:
+    path = write_html(make_result(), tmp_path / "report.html")
+    html = path.read_text(encoding="utf-8")
+
+    assert "已截断" in html
+    assert len(html) < 20000

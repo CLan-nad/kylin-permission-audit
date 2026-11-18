@@ -20,6 +20,7 @@
     th, td { border: 1px solid #ddd; padding: 7px; text-align: left; vertical-align: top; }
     th { background: #f5f5f5; }
     code { white-space: pre-wrap; }
+    .muted { color: #666; }
   </style>
 </head>
 <body>
@@ -37,13 +38,17 @@
       <div><strong class="{{ status }}">{{ status }}</strong><br>{{ count }}</div>
     {% endfor %}
   </div>
-  <h2>发现</h2>
+  <h2>需要关注的发现</h2>
+  <p class="meta">
+    共 {{ total_count }} 项检查，其中 {{ passed_count }} 项通过，未在明细中逐条列出；以下为需要关注或人工确认的 {{ issues | length }} 项。
+  </p>
+  {% if issues %}
   <table>
     <thead>
       <tr><th>类型</th><th>状态</th><th>资源</th><th>基线</th><th>实测</th><th>说明</th></tr>
     </thead>
     <tbody>
-      {% for finding in result.findings %}
+      {% for finding in issues %}
         <tr>
           <td>{{ finding.checker }}</td>
           <td><strong class="{{ finding.status }}">{{ finding.status }}</strong></td>
@@ -55,17 +60,27 @@
       {% endfor %}
     </tbody>
   </table>
-  <h2>证据</h2>
+  {% else %}
+  <p>全部检查项均通过。</p>
+  {% endif %}
+  <h2>采集证据</h2>
+  <p class="meta">每条命令仅展示输出的前 {{ preview_limit }} 个字符，完整输出见同目录 result.json。</p>
   <table>
     <thead><tr><th>命令</th><th>退出码</th><th>耗时</th><th>stdout</th><th>stderr</th></tr></thead>
     <tbody>
-      {% for item in result.evidence %}
+      {% for item in evidence %}
         <tr>
           <td><code>{{ item.command }}</code></td>
           <td>{{ item.exit_code }}</td>
           <td>{{ item.duration_ms }} ms</td>
-          <td><code>{{ item.stdout }}</code></td>
-          <td><code>{{ item.stderr }}</code></td>
+          <td>
+            <code>{{ item.stdout_preview.text }}</code>
+            {% if item.stdout_preview.truncated %}<div class="muted">共 {{ item.stdout_preview.total_chars }} 字符，已截断</div>{% endif %}
+          </td>
+          <td>
+            <code>{{ item.stderr_preview.text }}</code>
+            {% if item.stderr_preview.truncated %}<div class="muted">共 {{ item.stderr_preview.total_chars }} 字符，已截断</div>{% endif %}
+          </td>
         </tr>
       {% endfor %}
     </tbody>

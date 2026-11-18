@@ -50,3 +50,4 @@ kylin-audit scan \
 ```
 
 扫描结束后，`result.json` 保存结构化结果和采集证据，`report.html` 供人工查看；后续可用 `report` 命令从 JSON 重新生成 HTML。
+HTML 明细只列出非 `PASS` 的结果，`PASS` 仅计入顶部汇总；采集证据每段输出只保留前 2000 个字符，完整内容始终在 `result.json` 中。
