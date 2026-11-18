@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>麒麟权限基线检查报告</title>
+  <style>
+    body { font-family: "Segoe UI", "Microsoft YaHei", sans-serif; margin: 32px; color: #202020; }
+    h1 { font-size: 24px; }
+    h2 { font-size: 18px; margin-top: 28px; }
+    .meta { color: #555; font-size: 13px; }
+    .summary { display: grid; grid-template-columns: repeat(6, minmax(110px, 1fr)); gap: 8px; margin: 18px 0; }
+    .summary div { border: 1px solid #ddd; padding: 10px; text-align: center; }
+    .PASS { color: #0d6efd; }
+    .STRICTER { color: #198754; }
+    .FAIL { color: #dc3545; }
+    .NOT_APPLICABLE { color: #6c757d; }
+    .NEED_REVIEW { color: #d63384; }
+    .COLLECT_ERROR { color: #fd7e14; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border: 1px solid #ddd; padding: 7px; text-align: left; vertical-align: top; }
+    th { background: #f5f5f5; }
+    code { white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>麒麟权限基线检查报告</h1>
+  <div class="meta">
+    <div>扫描时间：{{ result.scan_time }}</div>
+    <div>主机：{{ result.host.hostname }} / {{ result.host.ip }}</div>
+    <div>系统：{{ result.host.NAME }} {{ result.host.VERSION_ID }}</div>
+    <div>基线：{{ result.baseline.path }}</div>
+    <div>基线 SHA256：{{ result.baseline.sha256 }}</div>
+    <div>参考口径：{{ result.reference }}</div>
+  </div>
+  <div class="summary">
+    {% for status, count in result.summary.items() %}
+      <div><strong class="{{ status }}">{{ status }}</strong><br>{{ count }}</div>
+    {% endfor %}
+  </div>
+  <h2>发现</h2>
+  <table>
+    <thead>
+      <tr><th>类型</th><th>状态</th><th>资源</th><th>基线</th><th>实测</th><th>说明</th></tr>
+    </thead>
+    <tbody>
+      {% for finding in result.findings %}
+        <tr>
+          <td>{{ finding.checker }}</td>
+          <td><strong class="{{ finding.status }}">{{ finding.status }}</strong></td>
+          <td><code>{{ finding.resource }}</code></td>
+          <td><code>{{ finding.baseline | tojson }}</code></td>
+          <td><code>{{ finding.actual | tojson }}</code></td>
+          <td>{{ finding.message }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <h2>证据</h2>
+  <table>
+    <thead><tr><th>命令</th><th>退出码</th><th>耗时</th><th>stdout</th><th>stderr</th></tr></thead>
+    <tbody>
+      {% for item in result.evidence %}
+        <tr>
+          <td><code>{{ item.command }}</code></td>
+          <td>{{ item.exit_code }}</td>
+          <td>{{ item.duration_ms }} ms</td>
+          <td><code>{{ item.stdout }}</code></td>
+          <td><code>{{ item.stderr }}</code></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</body>
+</html>

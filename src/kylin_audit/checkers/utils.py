@@ -1,0 +1,79 @@
+from __future__ import annotations
+
+import re
+
+from fnmatch import fnmatch
+
+from kylin_audit.models import ActualResource, BaselineRule, ModeSpec, Status
+
+
+def path_matches(path: str, patterns: tuple[str, ...]) -> bool:
+    return any(fnmatch(path, pattern) for pattern in patterns)
+
+
+def mode_result(actual: int, expected: int) -> Status:
+    actual &= 0o7777
+    expected &= 0o7777
+    if actual == expected:
+        return Status.PASS
+    if actual & ~expected:
+        return Status.FAIL
+    return Status.STRICTER
+
+
+def parse_capabilities(text: str) -> tuple[str, ...]:
+    capabilities: list[str] = []
+    for segment in re.split(r"[\n;；]", text):
+        pending: list[str] = []
+        for token in re.split(r"[\s,，、]+", segment):
+            token = token.replace("=", "+", 1)
+            if not token.startswith("cap_"):
+                continue
+            if "+" in token:
+                name, flags = token.split("+", 1)
+                capabilities.extend(f"{item}+{flags}" for item in pending)
+                capabilities.append(f"{name}+{flags}")
+                pending = []
+            else:
+                pending.append(token)
+        capabilities.extend(pending)
+    return tuple(dict.fromkeys(capabilities))
+
+
+def choose_mode_spec(kind: str, specs: tuple[ModeSpec, ...]) -> ModeSpec | None:
+    candidates = [spec for spec in specs if spec.kind == "any" or spec.kind == kind]
+    if not candidates:
+        return None
+    return candidates[0]
+
+
+def actual_dict(resource: ActualResource) -> dict[str, object]:
+    return {
+        "path": resource.path,
+        "owner": resource.owner,
+        "group": resource.group,
+        "mode": format(resource.mode, "04o"),
+        "kind": resource.kind,
+        "capabilities": list(resource.capabilities),
+    }
+
+
+def baseline_dict(rule: BaselineRule) -> dict[str, object]:
+    return {
+        "sheet": rule.sheet,
+        "category": rule.category,
+        "reference": rule.reference,
+        "patterns": list(rule.patterns),
+        "owner": rule.owner,
+        "group": rule.group,
+        "modes": [
+            {
+                "kind": spec.kind,
+                "mode": format(spec.mode, "04o"),
+            }
+            for spec in rule.modes
+        ],
+        "capabilities": list(rule.capabilities),
+        "note": rule.note,
+        "row_number": rule.row_number,
+    }

@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+from pathlib import Path
+from typing import Any
+
+
+class Status(str, Enum):
+    PASS = "PASS"
+    STRICTER = "STRICTER"
+    FAIL = "FAIL"
+    NOT_APPLICABLE = "NOT_APPLICABLE"
+    NEED_REVIEW = "NEED_REVIEW"
+    COLLECT_ERROR = "COLLECT_ERROR"
+
+
+@dataclass(frozen=True)
+class ModeSpec:
+    kind: str  # any, file, dir
+    mode: int
+
+
+@dataclass(frozen=True)
+class BaselineRule:
+    sheet: str
+    category: str
+    reference: str  # common, ubuntu, centos
+    patterns: tuple[str, ...]
+    owner: str | None
+    group: str | None
+    modes: tuple[ModeSpec, ...]
+    capabilities: tuple[str, ...]
+    raw_resource: str
+    raw_owner: str
+    raw_mode: str
+    raw_capability: str
+    note: str
+    row_number: int
+
+
+@dataclass(frozen=True)
+class Baseline:
+    path: Path
+    sha256: str
+    rules: tuple[BaselineRule, ...]
+    sheet_names: tuple[str, ...]
+    ignored_sheets: tuple[str, ...]
+    warnings: tuple[str, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
+class ActualResource:
+    path: str
+    owner: str
+    group: str
+    mode: int
+    kind: str
+    capabilities: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Evidence:
+    command: str
+    exit_code: int
+    stdout: str
+    stderr: str
+    duration_ms: int
+
+
+@dataclass(frozen=True)
+class Finding:
+    checker: str
+    reference: str
+    resource: str
+    baseline: dict[str, Any]
+    actual: dict[str, Any]
+    status: Status
+    message: str
+    evidence: dict[str, Any] | None = None

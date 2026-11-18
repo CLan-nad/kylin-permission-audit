@@ -1,0 +1,28 @@
+[project]
+name = "kylin-permission-audit"
+version = "0.1.0"
+description = "Kylin Linux permission baseline audit toolkit"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "click>=8.1",
+    "openpyxl>=3.1",
+    "paramiko>=3.4",
+    "Jinja2>=3.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+kylin-audit = "kylin_audit.cli:cli"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
