@@ -33,6 +33,17 @@ _STATUS_ORDER = {
     "NOT_APPLICABLE": 4,
 }
 
+_SUMMARY_ORDER = (
+    "PASS",
+    "FAIL",
+    "COLLECT_ERROR",
+    "NEED_REVIEW",
+    "STRICTER",
+    "NOT_APPLICABLE",
+)
+
+_EXPANDED_STATUSES = {"FAIL", "COLLECT_ERROR", "NEED_REVIEW"}
+
 
 def _kind_label(kind: Any) -> str:
     return _KIND_LABELS.get(str(kind), str(kind))
@@ -67,6 +78,25 @@ def _actual_text(actual: dict[str, Any]) -> str:
     if capabilities:
         parts.append(f"权能 {capabilities}")
     return "，".join(parts)
+
+
+def _issue_groups(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for finding in issues:
+        grouped.setdefault(finding.get("status", ""), []).append(finding)
+    return [
+        {
+            "status": status,
+            "label": STATUS_LABELS.get(status, status),
+            "issues": grouped[status],
+            "count": len(grouped[status]),
+            "open": status in _EXPANDED_STATUSES,
+        }
+        for status in sorted(
+            grouped,
+            key=lambda value: (_STATUS_ORDER.get(value, 9), value),
+        )
+    ]
 
 
 def _template_source(name: str) -> str:
@@ -107,13 +137,23 @@ def write_html(result: dict[str, Any], path: str | Path) -> Path:
             finding.get("resource", ""),
         )
     )
+    summary_items = [
+        {
+            "status": status,
+            "label": STATUS_LABELS[status],
+            "count": result.get("summary", {}).get(status, 0),
+        }
+        for status in _SUMMARY_ORDER
+    ]
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
         template.render(
             result=result,
             issues=display_issues,
+            issue_groups=_issue_groups(display_issues),
             status_labels=STATUS_LABELS,
+            summary_items=summary_items,
             passed_count=len(findings) - len(issues),
             total_count=len(findings),
         ),

@@ -62,6 +62,33 @@ def test_html_skips_passed_findings(tmp_path: Path) -> None:
     assert "1 项通过" in html
     assert "不合规" in html
     assert "明细从略" in html
+    assert '<details class="status-group" data-status="FAIL" open>' in html
+    assert "全部展开" in html
+    assert "全部收起" in html
+
+
+def test_html_groups_non_actionable_statuses_collapsed(tmp_path: Path) -> None:
+    result = make_result()
+    result["summary"]["NOT_APPLICABLE"] = 1
+    result["findings"].append(
+        {
+            "checker": "dac",
+            "reference": "centos",
+            "resource": "/etc/dnf",
+            "baseline": {"mode": "0755"},
+            "actual": {},
+            "status": "NOT_APPLICABLE",
+            "message": "目标系统未匹配到该基线资源。",
+            "evidence": None,
+        }
+    )
+
+    path = write_html(result, tmp_path / "report.html")
+    html = path.read_text(encoding="utf-8")
+
+    assert '<details class="status-group" data-status="NOT_APPLICABLE">' in html
+    assert "不适用 1 项" not in html
+    assert ">1 项</span>" in html
 
 
 def test_html_omits_evidence_table(tmp_path: Path) -> None:

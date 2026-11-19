@@ -9,13 +9,22 @@
     h2 { font-size: 18px; margin-top: 28px; }
     .meta { color: #555; font-size: 13px; }
     .summary { display: grid; grid-template-columns: repeat(6, minmax(110px, 1fr)); gap: 8px; margin: 18px 0; }
-    .summary div { border: 1px solid #ddd; padding: 10px; text-align: center; }
+    .summary div { border: 1px solid #ddd; padding: 10px; text-align: center; background: #fff; }
     .PASS { color: #0d6efd; }
     .STRICTER { color: #198754; }
     .FAIL { color: #dc3545; }
     .NOT_APPLICABLE { color: #6c757d; }
     .NEED_REVIEW { color: #d63384; }
     .COLLECT_ERROR { color: #fd7e14; }
+    .toolbar { display: flex; gap: 8px; margin: 12px 0 16px; }
+    .toolbar button { border: 1px solid #bbb; border-radius: 5px; background: #fff; padding: 6px 12px; cursor: pointer; color: #202020; }
+    .toolbar button:hover { background: #f2f2f2; }
+    .status-group { margin: 12px 0 18px; border: 1px solid #ddd; border-radius: 6px; overflow: hidden; }
+    .status-group > summary { display: flex; align-items: center; gap: 8px; padding: 10px 12px; cursor: pointer; background: #f7f7f7; user-select: none; }
+    .status-group > summary strong { font-size: 15px; }
+    .status-group[open] > summary { border-bottom: 1px solid #ddd; }
+    .group-count { color: #666; font-size: 13px; }
+    .group-body { padding: 12px; overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
     th, td { border: 1px solid #ddd; padding: 7px; text-align: left; vertical-align: top; word-break: break-word; }
     th { background: #f5f5f5; }
@@ -34,39 +43,63 @@
     <div>参考口径：{{ result.reference }}</div>
   </div>
   <div class="summary">
-    {% for status, count in result.summary.items() %}
-      <div><strong class="{{ status }}">{{ status_labels[status] }}</strong><br>{{ count }}</div>
+    {% for item in summary_items %}
+      <div><strong class="{{ item.status }}">{{ item.label }}</strong><br>{{ item.count }}</div>
     {% endfor %}
   </div>
   <h2>需要关注的发现</h2>
   <p class="meta">
-    共检查 {{ total_count }} 项，其中 {{ passed_count }} 项通过，明细从略；需关注或人工复核 {{ issues | length }} 项。
+    共检查 {{ total_count }} 项，其中 {{ passed_count }} 项通过，明细从略；需关注或人工复核 {{ issues | length }} 项，以下按状态分组列出。
   </p>
   {% if issues %}
-  <table>
-    <thead>
-      <tr><th>类型</th><th>状态</th><th>资源</th><th>基线</th><th>实测</th><th>说明</th></tr>
-    </thead>
-    <colgroup>
-      <col style="width: 11%"><col style="width: 9%"><col style="width: 24%">
-      <col style="width: 20%"><col style="width: 18%"><col style="width: 18%">
-    </colgroup>
-    <tbody>
-      {% for finding in issues %}
-        <tr>
-          <td>{{ finding.checker_label }}</td>
-          <td><strong class="{{ finding.status }}">{{ finding.status_label }}</strong></td>
-          <td><code>{{ finding.resource }}</code></td>
-          <td>{{ finding.baseline_text }}</td>
-          <td>{{ finding.actual_text }}</td>
-          <td>{{ finding.message }}</td>
-        </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="toolbar">
+    <button type="button" id="expand-all">全部展开</button>
+    <button type="button" id="collapse-all">全部收起</button>
+  </div>
+  {% for group in issue_groups %}
+  <details class="status-group" data-status="{{ group.status }}"{% if group.open %} open{% endif %}>
+    <summary>
+      <strong class="{{ group.status }}">{{ group.label }}</strong>
+      <span class="group-count">{{ group.count }} 项</span>
+    </summary>
+    <div class="group-body">
+      <table>
+        <thead>
+          <tr><th>类型</th><th>资源</th><th>基线</th><th>实测</th><th>说明</th></tr>
+        </thead>
+        <colgroup>
+          <col style="width: 12%"><col style="width: 31%"><col style="width: 21%">
+          <col style="width: 18%"><col style="width: 18%">
+        </colgroup>
+        <tbody>
+          {% for finding in group.issues %}
+            <tr>
+              <td>{{ finding.checker_label }}</td>
+              <td><code>{{ finding.resource }}</code></td>
+              <td>{{ finding.baseline_text }}</td>
+              <td>{{ finding.actual_text }}</td>
+              <td>{{ finding.message }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {% endfor %}
   {% else %}
   <p>全部检查项均通过。</p>
   {% endif %}
   <p class="meta">各条命令的原始输出与退出码见同目录 result.json。</p>
+  {% if issues %}
+  <script>
+    const statusGroups = () => document.querySelectorAll("details.status-group");
+    document.getElementById("expand-all").addEventListener("click", () => {
+      statusGroups().forEach((group) => { group.open = true; });
+    });
+    document.getElementById("collapse-all").addEventListener("click", () => {
+      statusGroups().forEach((group) => { group.open = false; });
+    });
+  </script>
+  {% endif %}
 </body>
 </html>
