@@ -11,12 +11,13 @@ from kylin_audit.collector.collect import (
     collect,
 )
 from kylin_audit.collector.runner import Runner
-from kylin_audit.models import Baseline, Evidence
-from pathlib import Path
+from kylin_audit.models import Evidence
 
 
 def make_rule(**kwargs):
     values = {
+        "id": "dac-test",
+        "checker": "dac",
         "sheet": "文件属主与基础权限位",
         "category": "test",
         "reference": "common",
@@ -25,10 +26,6 @@ def make_rule(**kwargs):
         "group": "root",
         "modes": (ModeSpec("file", 0o755),),
         "capabilities": (),
-        "raw_resource": "/usr/bin/test",
-        "raw_owner": "root:root",
-        "raw_mode": "0755",
-        "raw_capability": "",
         "note": "",
         "row_number": 2,
     }
@@ -99,14 +96,7 @@ def test_collect_keeps_partial_dac_results() -> None:
                 )
             return Evidence(command, 0, "", "", 1)
 
-    baseline = Baseline(
-        path=Path("baseline.xlsx"),
-        sha256="test",
-        rules=(make_rule(),),
-        sheet_names=("文件属主与基础权限位",),
-        ignored_sheets=(),
-    )
-    _, actual, evidence = collect(PartialDacRunner(), baseline, {"common"})
+    _, actual, evidence = collect(PartialDacRunner(), [make_rule()])
 
     assert actual["dac"] == [
         ActualResource("/usr/bin/test", "root", "root", 0o755, "file")
@@ -149,6 +139,8 @@ def test_dac_checker_flags_broken_link_for_review() -> None:
 
 def test_suid_checker_rejects_extra_resource() -> None:
     rule = make_rule(
+        id="suid-test",
+        checker="suid_sgid",
         sheet="SUID-SGID白名单",
         modes=(ModeSpec("file", 0o4755),),
     )
@@ -156,13 +148,16 @@ def test_suid_checker_rejects_extra_resource() -> None:
         ActualResource("/usr/bin/unknown", "root", "root", 0o4755, "file"),
         ActualResource("/usr/bin/test", "root", "root", 0o4755, "file"),
     ]
-    findings = check_suid([rule], actual)
+    findings = check_suid([rule], actual, "ubuntu")
     assert findings[0].status is Status.FAIL
+    assert findings[0].reference == "ubuntu"
     assert findings[1].status is Status.PASS
 
 
 def test_capability_checker_rejects_extra_capability() -> None:
     rule = make_rule(
+        id="cap-test",
+        checker="capabilities",
         sheet="Capabilities白名单",
         modes=(),
         capabilities=("cap_net_raw+ep",),
@@ -177,5 +172,5 @@ def test_capability_checker_rejects_extra_capability() -> None:
             ("cap_net_raw+ep", "cap_sys_admin+ep"),
         )
     ]
-    findings = check_capabilities([rule], actual)
+    findings = check_capabilities([rule], actual, "centos")
     assert findings[0].status is Status.FAIL

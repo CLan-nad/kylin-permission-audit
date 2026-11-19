@@ -21,6 +21,7 @@ CHECKER_LABELS = {
     "dac": "文件属主与权限位",
     "suid_sgid": "SUID/SGID",
     "capabilities": "capability",
+    "system": "系统信息",
 }
 
 _KIND_LABELS = {"any": "任意", "file": "文件", "dir": "目录"}
@@ -145,11 +146,13 @@ def write_html(result: dict[str, Any], path: str | Path) -> Path:
         }
         for status in _SUMMARY_ORDER
     ]
+    profile = result.get("profile") or {}
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
         template.render(
             result=result,
+            profile=profile,
             issues=display_issues,
             issue_groups=_issue_groups(display_issues),
             status_labels=STATUS_LABELS,

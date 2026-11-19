@@ -93,6 +93,8 @@ def actual_dict(resource: ActualResource) -> dict[str, object]:
 
 def baseline_dict(rule: BaselineRule) -> dict[str, object]:
     return {
+        "id": rule.id,
+        "checker": rule.checker,
         "sheet": rule.sheet,
         "category": rule.category,
         "reference": rule.reference,

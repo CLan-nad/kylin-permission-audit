@@ -5,10 +5,10 @@ Output layout:
     dist/kylin-audit/
         main.py
         kylin_audit/
-        click/ openpyxl/ jinja2/ ...   (vendored pure-Python dependencies)
+        click/ jinja2/ ...             (vendored pure-Python dependencies)
     dist/kylin-audit.tar.gz
 
-The target host only needs python3 (>= 3.9); nothing is installed and no
+The target host only needs python3 (>= 3.10); nothing is installed and no
 network access is required.
 
 Usage:
@@ -29,16 +29,14 @@ DIST = ROOT / "dist"
 PACKAGE_DIR = DIST / "kylin-audit"
 ARCHIVE = DIST / "kylin-audit.tar.gz"
 LEGACY_BUNDLE = DIST / "kylin-audit.pyz"
-BASELINE = ROOT / "baselines" / "kylin-permission-baseline.xlsx"
+BASELINE = ROOT / "baselines" / "kylin-permission-baseline.json"
 
 VENDORED = (
     "click==8.5.1",
-    "openpyxl==3.1.5",
-    "et_xmlfile==2.0.0",
     "Jinja2==3.1.6",
     "MarkupSafe==3.0.4",
 )
-PACKAGES = ("click", "openpyxl", "et_xmlfile", "jinja2", "markupsafe")
+PACKAGES = ("click", "jinja2", "markupsafe")
 
 MAIN_PY = '''"""Entry point for running the auditor inside the target system."""
 

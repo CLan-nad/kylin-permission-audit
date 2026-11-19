@@ -7,6 +7,7 @@ from kylin_audit.models import ActualResource, BaselineRule, Finding, Status
 def check_capabilities(
     rules: list[BaselineRule],
     actual_resources: list[ActualResource],
+    reference: str,
 ) -> list[Finding]:
     findings: list[Finding] = []
     for resource in actual_resources:
@@ -19,7 +20,7 @@ def check_capabilities(
             findings.append(
                 Finding(
                     checker="capabilities",
-                    reference="baseline",
+                    reference=reference,
                     resource=resource.path,
                     baseline={},
                     actual=actual_dict(resource),

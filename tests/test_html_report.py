@@ -7,8 +7,18 @@ def make_result() -> dict:
     return {
         "scan_time": "2026-11-18T00:00:00+00:00",
         "host": {"hostname": "kylin-test", "ip": "127.0.0.1", "NAME": "Kylin", "VERSION_ID": "V11"},
-        "baseline": {"path": "baseline.xlsx", "sha256": "abc"},
-        "reference": "all",
+        "baseline": {
+            "path": "baseline.json",
+            "sha256": "abc",
+            "version": "2026.11.19",
+        },
+        "reference": "ubuntu",
+        "profile": {
+            "system_type": "desktop",
+            "system_type_label": "桌面",
+            "reference": "ubuntu",
+            "reference_label": "Ubuntu 26.04",
+        },
         "summary": {
             "PASS": 1,
             "STRICTER": 0,
@@ -62,6 +72,9 @@ def test_html_skips_passed_findings(tmp_path: Path) -> None:
     assert "1 项通过" in html
     assert "不合规" in html
     assert "明细从略" in html
+    assert "系统类型：桌面" in html
+    assert "参考基线：Ubuntu 26.04" in html
+    assert "基线版本：2026.11.19" in html
     assert '<details class="status-group" data-status="FAIL" open>' in html
     assert "全部展开" in html
     assert "全部收起" in html

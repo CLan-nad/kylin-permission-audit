@@ -38,9 +38,11 @@
     <div>扫描时间：{{ result.scan_time }}</div>
     <div>主机：{{ result.host.hostname }} / {{ result.host.ip }}</div>
     <div>系统：{{ result.host.NAME }} {{ result.host.VERSION_ID }}</div>
+    <div>系统类型：{{ profile.system_type_label or "未记录" }}</div>
+    <div>参考基线：{{ profile.reference_label or result.reference }}</div>
     <div>基线：{{ result.baseline.path }}</div>
+    <div>基线版本：{{ result.baseline.version or "未记录" }}</div>
     <div>基线 SHA256：{{ result.baseline.sha256 }}</div>
-    <div>参考口径：{{ result.reference }}</div>
   </div>
   <div class="summary">
     {% for item in summary_items %}

@@ -1,0 +1,2818 @@
+{
+  "schema_version": 1,
+  "baseline_version": "2026.11.19",
+  "source_workbook": "kylin-permission-baseline.xlsx",
+  "profiles": {
+    "desktop": {
+      "reference": "ubuntu",
+      "label": "Ubuntu 26.04"
+    },
+    "server": {
+      "reference": "centos",
+      "label": "CentOS 8.2"
+    }
+  },
+  "coverage": {
+    "implemented_sheets": [
+      "文件属主与基础权限位",
+      "SUID-SGID白名单",
+      "Capabilities白名单"
+    ],
+    "deferred_sheets": [
+      "设备节点权限基线",
+      "systemd 服务配置基线",
+      "cron 定时任务基线",
+      "polkit 策略基线"
+    ]
+  },
+  "rules": [
+    {
+      "id": "dac-0003",
+      "checker": "dac",
+      "reference": "centos",
+      "category": "一、系统与程序资源",
+      "resources": [
+        "/"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0555"
+        }
+      ],
+      "capabilities": [],
+      "description": "根目录可被非 root 改写时，可替换系统目录项并将恶意资源带入高权限加载路径，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 3
+      }
+    },
+    {
+      "id": "dac-0003",
+      "checker": "dac",
+      "reference": "ubuntu",
+      "category": "一、系统与程序资源",
+      "resources": [
+        "/"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0755"
+        }
+      ],
+      "capabilities": [],
+      "description": "根目录可被非 root 改写时，可替换系统目录项并将恶意资源带入高权限加载路径，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 3
+      }
+    },
+    {
+      "id": "dac-0004",
+      "checker": "dac",
+      "reference": "common",
+      "category": "一、系统与程序资源",
+      "resources": [
+        "/usr",
+        "/etc",
+        "/var",
+        "/opt",
+        "/srv",
+        "/mnt",
+        "/media",
+        "/home"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0755"
+        }
+      ],
+      "capabilities": [],
+      "description": "系统骨架目录允许普通用户写入时，可替换配置、程序或挂载内容，导致提权或完整性破坏。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 4
+      }
+    },
+    {
+      "id": "dac-0005",
+      "checker": "dac",
+      "reference": "centos",
+      "category": "一、系统与程序资源",
+      "resources": [
+        "/usr/bin",
+        "/usr/sbin",
+        "/usr/lib",
+        "/usr/lib64",
+        "/usr/libexec",
+        "/usr/local/bin",
+        "/usr/local/sbin",
+        "/usr/local/lib"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0555"
+        },
+        {
+          "kind": "dir",
+          "mode": "0755"
+        }
+      ],
+      "capabilities": [],
+      "description": "程序或库目录允许普通用户写入时，可替换可执行文件、劫持库加载或提前截获 root 调用的命令，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 5
+      }
+    },
+    {
+      "id": "dac-0005",
+      "checker": "dac",
+      "reference": "ubuntu",
+      "category": "一、系统与程序资源",
+      "resources": [
+        "/usr/bin",
+        "/usr/sbin",
+        "/usr/lib",
+        "/usr/lib64",
+        "/usr/libexec",
+        "/usr/local/bin",
+        "/usr/local/sbin",
+        "/usr/local/lib"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0755"
+        }
+      ],
+      "capabilities": [],
+      "description": "程序或库目录允许普通用户写入时，可替换可执行文件、劫持库加载或提前截获 root 调用的命令，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 5
+      }
+    },
+    {
+      "id": "dac-0006",
+      "checker": "dac",
+      "reference": "common",
+      "category": "一、系统与程序资源",
+      "resources": [
+        "/usr/lib/**/*.so",
+        "/usr/lib/**/*.so.*",
+        "/usr/lib64/*.so",
+        "/usr/lib64/*.so.*"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "file",
+          "mode": "0644"
+        },
+        {
+          "kind": "file",
+          "mode": "0755"
+        }
+      ],
+      "capabilities": [],
+      "description": "共享库或加载入口可被替换时，任何加载该库的 root 进程都可被注入恶意代码，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 6
+      }
+    },
+    {
+      "id": "dac-0007",
+      "checker": "dac",
+      "reference": "common",
+      "category": "一、系统与程序资源",
+      "resources": [
+        "/etc/ld.so.conf",
+        "/etc/ld.so.conf.d/*.conf",
+        "/etc/ld.so.cache",
+        "/etc/ld.so.preload"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0755"
+        },
+        {
+          "kind": "file",
+          "mode": "0644"
+        }
+      ],
+      "capabilities": [],
+      "description": "库搜索路径或预加载配置可被篡改时，可让 root 进程加载攻击者共享库，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 7
+      }
+    },
+    {
+      "id": "dac-0008",
+      "checker": "dac",
+      "reference": "common",
+      "category": "一、系统与程序资源",
+      "resources": [
+        "/usr/lib/modules"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0755"
+        },
+        {
+          "kind": "file",
+          "mode": "0644"
+        }
+      ],
+      "capabilities": [],
+      "description": "内核模块或其索引可被替换时，可在内核态执行任意代码，导致提权和系统崩溃。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 8
+      }
+    },
+    {
+      "id": "dac-0010",
+      "checker": "dac",
+      "reference": "common",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/etc"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0755"
+        },
+        {
+          "kind": "file",
+          "mode": "0644"
+        }
+      ],
+      "capabilities": [],
+      "description": "配置允许普通用户写入时，可改变 root 服务、认证或授权行为，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 10
+      }
+    },
+    {
+      "id": "dac-0011",
+      "checker": "dac",
+      "reference": "common",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/etc/passwd",
+        "/etc/group",
+        "/etc/subuid",
+        "/etc/subgid"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0644"
+        }
+      ],
+      "capabilities": [],
+      "description": "账户或组数据库可被写入时，可改变 UID、组成员或从属范围，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 11
+      }
+    },
+    {
+      "id": "dac-0012",
+      "checker": "dac",
+      "reference": "centos",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/etc/shadow",
+        "/etc/gshadow"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0000"
+        }
+      ],
+      "capabilities": [],
+      "description": "口令散列被非授权读取可离线爆破；可被写入时可直接替换口令，导致凭据泄露或提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 12
+      }
+    },
+    {
+      "id": "dac-0012",
+      "checker": "dac",
+      "reference": "ubuntu",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/etc/shadow",
+        "/etc/gshadow"
+      ],
+      "owner": "root",
+      "group": "shadow",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0640"
+        }
+      ],
+      "capabilities": [],
+      "description": "口令散列被非授权读取可离线爆破；可被写入时可直接替换口令，导致凭据泄露或提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 12
+      }
+    },
+    {
+      "id": "dac-0013",
+      "checker": "dac",
+      "reference": "ubuntu",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/etc/default",
+        "/etc/skel",
+        "/etc/profile.d",
+        "/etc/bash_completion.d",
+        "/etc/login.defs",
+        "/etc/shells",
+        "/etc/profile",
+        "/etc/bash.bashrc",
+        "/etc/environment",
+        "/etc/update-motd.d/*"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0755"
+        },
+        {
+          "kind": "file",
+          "mode": "0644"
+        },
+        {
+          "kind": "any",
+          "mode": "0755"
+        }
+      ],
+      "capabilities": [],
+      "description": "登录环境可被篡改时，可在管理员登录或 root 脚本执行时注入代码，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 13
+      }
+    },
+    {
+      "id": "dac-0014",
+      "checker": "dac",
+      "reference": "common",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/etc/sudoers",
+        "/etc/sudoers.d/*.conf",
+        "/etc/sudo.conf"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0440"
+        },
+        {
+          "kind": "dir",
+          "mode": "0750"
+        },
+        {
+          "kind": "any",
+          "mode": "0644"
+        },
+        {
+          "kind": "any",
+          "mode": "0640"
+        }
+      ],
+      "capabilities": [],
+      "description": "sudo 授权或插件配置可被改写时，可新增提权规则或加载攻击者代码，直接取得 root 权限。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 14
+      }
+    },
+    {
+      "id": "dac-0015",
+      "checker": "dac",
+      "reference": "common",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/etc/pam.d/*",
+        "/etc/security/*",
+        "/etc/security/opasswd"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0755"
+        },
+        {
+          "kind": "file",
+          "mode": "0644"
+        },
+        {
+          "kind": "any",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "认证栈或历史口令文件可被非授权改写时，可绕过认证、替换口令或窃取凭据。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 15
+      }
+    },
+    {
+      "id": "dac-0016",
+      "checker": "dac",
+      "reference": "common",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/etc/ssh"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0755"
+        },
+        {
+          "kind": "file",
+          "mode": "0600"
+        },
+        {
+          "kind": "any",
+          "mode": "0644"
+        },
+        {
+          "kind": "any",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "SSH 配置或主机私钥可被普通用户改写时，可劫持远程认证或冒充本机，导致凭据泄露或提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 16
+      }
+    },
+    {
+      "id": "dac-0017",
+      "checker": "dac",
+      "reference": "centos",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/root",
+        "/root/.ssh",
+        "/etc/credstore*",
+        "/etc/ssl/private",
+        "/etc/pki/private"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0550"
+        },
+        {
+          "kind": "any",
+          "mode": "0700"
+        }
+      ],
+      "capabilities": [],
+      "description": "凭证、免密登录材料和私钥目录被普通用户进入时可被窃取或替换，导致账户接管或提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 17
+      }
+    },
+    {
+      "id": "dac-0017",
+      "checker": "dac",
+      "reference": "ubuntu",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/root",
+        "/root/.ssh",
+        "/etc/credstore*",
+        "/etc/ssl/private",
+        "/etc/pki/private"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0700"
+        }
+      ],
+      "capabilities": [],
+      "description": "凭证、免密登录材料和私钥目录被普通用户进入时可被窃取或替换，导致账户接管或提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 17
+      }
+    },
+    {
+      "id": "dac-0018",
+      "checker": "dac",
+      "reference": "common",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/root/.ssh/authorized_keys"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "免密入口、服务凭据或私钥被读取或改写时，可接管高权限账户和服务，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 18
+      }
+    },
+    {
+      "id": "dac-0019",
+      "checker": "dac",
+      "reference": "common",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/etc/ssl",
+        "/etc/ssl/certs",
+        "/etc/pki",
+        "/etc/pki/tls",
+        "/etc/pki/ca-trust"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0755"
+        },
+        {
+          "kind": "file",
+          "mode": "0644"
+        }
+      ],
+      "capabilities": [],
+      "description": "信任根或证书目录可被普通用户篡改时，可植入伪造 CA，造成中间人攻击和机密性破坏。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 19
+      }
+    },
+    {
+      "id": "dac-0020",
+      "checker": "dac",
+      "reference": "ubuntu",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/etc/apt",
+        "/etc/apt/sources.list.d",
+        "/etc/apt/apt.conf.d",
+        "/etc/apt/trusted.gpg.d",
+        "/etc/apt/auth.conf.d"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0755"
+        },
+        {
+          "kind": "file",
+          "mode": "0644"
+        },
+        {
+          "kind": "any",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "软件源、信任密钥或仓库凭据被改写时，可诱导系统以 root 安装恶意包，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 20
+      }
+    },
+    {
+      "id": "dac-0021",
+      "checker": "dac",
+      "reference": "common",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/etc/nsswitch.conf",
+        "/etc/resolv.conf",
+        "/etc/fstab",
+        "/etc/crypttab"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "file",
+          "mode": "0644"
+        },
+        {
+          "kind": "any",
+          "mode": "0644"
+        },
+        {
+          "kind": "any",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "名称解析、挂载或加密卷入口被篡改时，可劫持认证、替换启动设备或泄露磁盘数据。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 21
+      }
+    },
+    {
+      "id": "dac-0022",
+      "checker": "dac",
+      "reference": "common",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/etc/machine-id"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0444"
+        }
+      ],
+      "capabilities": [],
+      "description": "机器标识可被篡改时，会破坏依赖机器身份的授权、证书和日志关联，造成完整性破坏。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 22
+      }
+    },
+    {
+      "id": "dac-0024",
+      "checker": "dac",
+      "reference": "common",
+      "category": "三、服务、调度与系统配置",
+      "resources": [
+        "/etc/systemd",
+        "/usr/lib/systemd",
+        "/etc/udev",
+        "/usr/lib/udev",
+        "/etc/dbus-1",
+        "/usr/share/dbus-1"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0755"
+        }
+      ],
+      "capabilities": [],
+      "description": "服务、设备和总线配置目录允许普通用户写入时，可投放单元、规则或策略，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 24
+      }
+    },
+    {
+      "id": "dac-0025",
+      "checker": "dac",
+      "reference": "common",
+      "category": "三、服务、调度与系统配置",
+      "resources": [
+        "/usr/lib/systemd/system/*",
+        "/etc/systemd/system/*",
+        "/etc/systemd/**/*.d/*.conf"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0644"
+        }
+      ],
+      "capabilities": [],
+      "description": "单元文件可被篡改时，可改变 root 服务的执行目标、身份或环境，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 25
+      }
+    },
+    {
+      "id": "dac-0026",
+      "checker": "dac",
+      "reference": "common",
+      "category": "三、服务、调度与系统配置",
+      "resources": [
+        "/usr/lib/udev/rules.d/*",
+        "/etc/udev/rules.d/*",
+        "/run/udev/rules.d/*",
+        "/etc/udev/udev.conf"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "file",
+          "mode": "0644"
+        },
+        {
+          "kind": "any",
+          "mode": "0444"
+        },
+        {
+          "kind": "any",
+          "mode": "0664"
+        }
+      ],
+      "capabilities": [],
+      "description": "udev 规则可被篡改时，可改变设备节点权限或触发 root 命令，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 26
+      }
+    },
+    {
+      "id": "dac-0027",
+      "checker": "dac",
+      "reference": "common",
+      "category": "三、服务、调度与系统配置",
+      "resources": [
+        "/etc/cron.d",
+        "/etc/cron.hourly",
+        "/etc/cron.daily",
+        "/etc/cron.weekly",
+        "/etc/cron.monthly"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0755"
+        },
+        {
+          "kind": "any",
+          "mode": "0755"
+        }
+      ],
+      "capabilities": [],
+      "description": "目录或 root 调度脚本可被普通用户写入时，可定时以 root 执行恶意代码，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 27
+      }
+    },
+    {
+      "id": "dac-0028",
+      "checker": "dac",
+      "reference": "common",
+      "category": "三、服务、调度与系统配置",
+      "resources": [
+        "/etc/crontab",
+        "/etc/cron.d/*",
+        "/etc/anacrontab",
+        "/etc/cron.allow",
+        "/etc/cron.deny",
+        "/etc/at.allow",
+        "/etc/at.deny"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0644"
+        }
+      ],
+      "capabilities": [],
+      "description": "系统调度或使用限制文件可被篡改时，可插入 root 任务或扩大任务提交权限，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 28
+      }
+    },
+    {
+      "id": "dac-0029",
+      "checker": "dac",
+      "reference": "centos",
+      "category": "三、服务、调度与系统配置",
+      "resources": [
+        "/var/spool/cron"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0700"
+        }
+      ],
+      "capabilities": [],
+      "description": "用户任务目录允许越权访问时，可枚举或改写 root 任务，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 29
+      }
+    },
+    {
+      "id": "dac-0029",
+      "checker": "dac",
+      "reference": "ubuntu",
+      "category": "三、服务、调度与系统配置",
+      "resources": [
+        "/var/spool/cron/crontabs"
+      ],
+      "owner": "root",
+      "group": "crontab",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "1730"
+        }
+      ],
+      "capabilities": [],
+      "description": "用户任务目录允许越权访问时，可枚举或改写 root 任务，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 29
+      }
+    },
+    {
+      "id": "dac-0031",
+      "checker": "dac",
+      "reference": "common",
+      "category": "三、服务、调度与系统配置",
+      "resources": [
+        "/etc/logrotate.d/*",
+        "/etc/rsyslog.d/*",
+        "/etc/initramfs-tools/**",
+        "/etc/kernel/**"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0755"
+        },
+        {
+          "kind": "file",
+          "mode": "0644"
+        }
+      ],
+      "capabilities": [],
+      "description": "日志轮转、内核生成等 root 钩子被篡改时，可借系统维护流程执行恶意代码，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 31
+      }
+    },
+    {
+      "id": "dac-0033",
+      "checker": "dac",
+      "reference": "common",
+      "category": "三、服务、调度与系统配置",
+      "resources": [
+        "/etc/polkit-1",
+        "/usr/share/polkit-1",
+        "/usr/lib/polkit-1",
+        "/usr/share/polkit-1/actions"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0755"
+        },
+        {
+          "kind": "file",
+          "mode": "0644"
+        }
+      ],
+      "capabilities": [],
+      "description": "polkit 目录或策略文件可被普通用户写入时，可替换授权规则，导致认证绕过和提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 33
+      }
+    },
+    {
+      "id": "dac-0034",
+      "checker": "dac",
+      "reference": "centos",
+      "category": "三、服务、调度与系统配置",
+      "resources": [
+        "/etc/polkit-1/rules.d",
+        "/usr/share/polkit-1/rules.d",
+        "/var/lib/polkit-1"
+      ],
+      "owner": "polkitd",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0700"
+        },
+        {
+          "kind": "any",
+          "mode": "0750"
+        }
+      ],
+      "capabilities": [],
+      "description": "授权规则或运行状态可被普通用户写入时，可放行任意特权动作，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 34
+      }
+    },
+    {
+      "id": "dac-0034",
+      "checker": "dac",
+      "reference": "ubuntu",
+      "category": "三、服务、调度与系统配置",
+      "resources": [
+        "/etc/polkit-1/rules.d",
+        "/usr/share/polkit-1/rules.d",
+        "/var/lib/polkit-1",
+        "/etc/.../rules.d",
+        "/usr/share/.../rules.d"
+      ],
+      "owner": "root",
+      "group": "polkitd",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0750"
+        },
+        {
+          "kind": "any",
+          "mode": "0755"
+        }
+      ],
+      "capabilities": [],
+      "description": "授权规则或运行状态可被普通用户写入时，可放行任意特权动作，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 34
+      }
+    },
+    {
+      "id": "dac-0035",
+      "checker": "dac",
+      "reference": "centos",
+      "category": "三、服务、调度与系统配置",
+      "resources": [
+        "/etc/audit",
+        "/etc/audit/rules.d",
+        "/var/log/audit"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0750"
+        },
+        {
+          "kind": "dir",
+          "mode": "0700"
+        },
+        {
+          "kind": "file",
+          "mode": "0640"
+        }
+      ],
+      "capabilities": [],
+      "description": "审计规则或日志可被普通用户写入时，可关闭审计或抹除攻击痕迹，造成完整性破坏。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 35
+      }
+    },
+    {
+      "id": "dac-0036",
+      "checker": "dac",
+      "reference": "centos",
+      "category": "三、服务、调度与系统配置",
+      "resources": [
+        "/etc/sysconfig"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0755"
+        },
+        {
+          "kind": "file",
+          "mode": "0644"
+        }
+      ],
+      "capabilities": [],
+      "description": "服务启动参数可被篡改时可改变 root 服务行为，导致提权或服务拒绝。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 36
+      }
+    },
+    {
+      "id": "dac-0038",
+      "checker": "dac",
+      "reference": "common",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/run",
+        "/dev",
+        "/run/systemd",
+        "/var/lib/systemd"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0755"
+        }
+      ],
+      "capabilities": [],
+      "description": "运行时目录可被普通用户写入时，可伪造套接字、设备入口或服务状态，导致提权；设备节点另表核对。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 38
+      }
+    },
+    {
+      "id": "dac-0039",
+      "checker": "dac",
+      "reference": "centos",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/run/systemd/coredump"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "systemd服务控制端点被普通用户读写时，可触发非授权管理操作或获取服务状态信息，造成完整性和机密性破坏。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 39
+      }
+    },
+    {
+      "id": "dac-0039",
+      "checker": "dac",
+      "reference": "ubuntu",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/run/systemd/io.systemd.MuteConsole",
+        "/run/systemd/io.systemd.sysext"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "systemd服务控制端点被普通用户读写时，可触发非授权管理操作或获取服务状态信息，造成完整性和机密性破坏。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 39
+      }
+    },
+    {
+      "id": "dac-0040",
+      "checker": "dac",
+      "reference": "common",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/run/systemd/inaccessible/sock"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0000"
+        }
+      ],
+      "capabilities": [],
+      "description": "systemd不可访问占位端点被放宽后，服务命名空间中的隔离假设失效，普通用户可探测或注入本应不可达的控制通信。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 40
+      }
+    },
+    {
+      "id": "dac-0041",
+      "checker": "dac",
+      "reference": "common",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/run/udev/control"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "udev控制端点被普通用户读写时，可伪造设备事件或提交管理请求，导致设备状态被篡改，严重时可辅助本地提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 41
+      }
+    },
+    {
+      "id": "dac-0041",
+      "checker": "dac",
+      "reference": "ubuntu",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/run/udev/io.systemd.Udev"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "udev控制端点被普通用户读写时，可伪造设备事件或提交管理请求，导致设备状态被篡改，严重时可辅助本地提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 41
+      }
+    },
+    {
+      "id": "dac-0042",
+      "checker": "dac",
+      "reference": "common",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/run/lvm/lvmpolld.socket"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "LVM轮询控制端点被普通用户读写时，可提交伪造卷管理请求，造成存储配置被篡改或卷管理服务拒绝。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 42
+      }
+    },
+    {
+      "id": "dac-0043",
+      "checker": "dac",
+      "reference": "centos",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/var/lib/sss/pipes/private/sbus-dp_implicit_files.*"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "SSSD私有控制端点被普通用户读写时，可干预身份与认证状态处理，造成凭据泄露、认证异常或服务拒绝；路径按进程和条件存在，不存在不直接判为偏离。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 43
+      }
+    },
+    {
+      "id": "dac-0044",
+      "checker": "dac",
+      "reference": "common",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/tmp",
+        "/var/tmp",
+        "/dev/shm",
+        "/tmp/.X11-unix"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "1777"
+        }
+      ],
+      "capabilities": [],
+      "description": "共享可写目录缺少 sticky 位时，普通用户可删除并替换他人文件，诱导高权限进程加载恶意内容。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 44
+      }
+    },
+    {
+      "id": "dac-0045",
+      "checker": "dac",
+      "reference": "centos",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/run/lock",
+        "/var/crash"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0755"
+        }
+      ],
+      "capabilities": [],
+      "description": "运行时共享目录被放宽写权限时，可替换锁文件或崩溃报告，造成提权、拒绝服务或信息泄露。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 45
+      }
+    },
+    {
+      "id": "dac-0045",
+      "checker": "dac",
+      "reference": "ubuntu",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/run/lock",
+        "/var/crash"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "1777"
+        }
+      ],
+      "capabilities": [],
+      "description": "运行时共享目录被放宽写权限时，可替换锁文件或崩溃报告，造成提权、拒绝服务或信息泄露。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 45
+      }
+    },
+    {
+      "id": "dac-0046",
+      "checker": "dac",
+      "reference": "centos",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/var/log"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0755"
+        }
+      ],
+      "capabilities": [],
+      "description": "日志目录允许越权写入时可伪造或抹除审计记录，造成完整性破坏。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 46
+      }
+    },
+    {
+      "id": "dac-0046",
+      "checker": "dac",
+      "reference": "ubuntu",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/var/log"
+      ],
+      "owner": "root",
+      "group": "syslog",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0775"
+        }
+      ],
+      "capabilities": [],
+      "description": "日志目录允许越权写入时可伪造或抹除审计记录，造成完整性破坏。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 46
+      }
+    },
+    {
+      "id": "dac-0047",
+      "checker": "dac",
+      "reference": "centos",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/var/log/journal"
+      ],
+      "owner": "root",
+      "group": "systemd-journal",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "2755"
+        }
+      ],
+      "capabilities": [],
+      "description": "持久日志目录对非日志组开放时可读取敏感审计内容，造成机密性破坏。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 47
+      }
+    },
+    {
+      "id": "dac-0048",
+      "checker": "dac",
+      "reference": "common",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/var/log/wtmp",
+        "/var/log/lastlog",
+        "/var/log/btmp"
+      ],
+      "owner": "root",
+      "group": "utmp",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0664"
+        },
+        {
+          "kind": "any",
+          "mode": "0660"
+        }
+      ],
+      "capabilities": [],
+      "description": "登录记录可被越权写入时可伪造成功或失败登录痕迹，造成审计完整性和可用性破坏。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 48
+      }
+    },
+    {
+      "id": "dac-0049",
+      "checker": "dac",
+      "reference": "ubuntu",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/var/lib/dpkg",
+        "/var/lib/apt",
+        "/var/cache/apt"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0755"
+        },
+        {
+          "kind": "file",
+          "mode": "0644"
+        }
+      ],
+      "capabilities": [],
+      "description": "包数据库可被篡改时可掩盖恶意软件或文件替换，造成完整性和可用性破坏。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 49
+      }
+    },
+    {
+      "id": "dac-0050",
+      "checker": "dac",
+      "reference": "centos",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/etc/dnf",
+        "/etc/yum.repos.d",
+        "/etc/yum.conf",
+        "/var/lib/rpm",
+        "/var/cache/dnf"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0755"
+        },
+        {
+          "kind": "file",
+          "mode": "0644"
+        }
+      ],
+      "capabilities": [],
+      "description": "软件源或 RPM 状态可被篡改时，可替换软件包或掩盖篡改，最终导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 50
+      }
+    },
+    {
+      "id": "dac-0055",
+      "checker": "dac",
+      "reference": "centos",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/var/mail",
+        "/var/spool/mail"
+      ],
+      "owner": "root",
+      "group": "mail",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0775"
+        }
+      ],
+      "capabilities": [],
+      "description": "邮件 spool 被普通用户越权写入时可读取或篡改他人邮件，造成机密性和完整性破坏。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 55
+      }
+    },
+    {
+      "id": "dac-0055",
+      "checker": "dac",
+      "reference": "ubuntu",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/var/mail",
+        "/var/spool/mail"
+      ],
+      "owner": "root",
+      "group": "mail",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "2775"
+        }
+      ],
+      "capabilities": [],
+      "description": "邮件 spool 被普通用户越权写入时可读取或篡改他人邮件，造成机密性和完整性破坏。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 55
+      }
+    },
+    {
+      "id": "dac-0056",
+      "checker": "dac",
+      "reference": "common",
+      "category": "四、运行时、日志与软件包状态",
+      "resources": [
+        "/sys"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0644"
+        },
+        {
+          "kind": "any",
+          "mode": "0444"
+        },
+        {
+          "kind": "any",
+          "mode": "0220"
+        }
+      ],
+      "capabilities": [],
+      "description": "内核属性被非授权改写时可改变设备或系统运行状态，导致提权、拒绝服务或完整性破坏。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 56
+      }
+    },
+    {
+      "id": "dac-0058",
+      "checker": "dac",
+      "reference": "common",
+      "category": "五、用户数据与引导",
+      "resources": [
+        "/home/*",
+        "/run/user/*"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0700"
+        },
+        {
+          "kind": "dir",
+          "mode": "0750"
+        }
+      ],
+      "capabilities": [],
+      "description": "家目录或用户会话目录被其他用户进入时可窃取凭据或会话数据，造成机密性和完整性破坏。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 58
+      }
+    },
+    {
+      "id": "dac-0059",
+      "checker": "dac",
+      "reference": "centos",
+      "category": "五、用户数据与引导",
+      "resources": [
+        "/boot",
+        "/boot/efi",
+        "/boot/grub",
+        "/boot/grub2",
+        "/etc/grub.d"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0555"
+        },
+        {
+          "kind": "any",
+          "mode": "0755"
+        },
+        {
+          "kind": "any",
+          "mode": "0700"
+        }
+      ],
+      "capabilities": [],
+      "description": "内核、EFI 或引导配置目录可被普通用户替换时可控制下次启动，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 59
+      }
+    },
+    {
+      "id": "dac-0059",
+      "checker": "dac",
+      "reference": "ubuntu",
+      "category": "五、用户数据与引导",
+      "resources": [
+        "/boot",
+        "/boot/efi",
+        "/boot/grub",
+        "/boot/grub2",
+        "/etc/grub.d"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0755"
+        }
+      ],
+      "capabilities": [],
+      "description": "内核、EFI 或引导配置目录可被普通用户替换时可控制下次启动，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 59
+      }
+    },
+    {
+      "id": "dac-0060",
+      "checker": "dac",
+      "reference": "common",
+      "category": "五、用户数据与引导",
+      "resources": [
+        "/etc/grub.d/*",
+        "/boot/vmlinuz*",
+        "/boot/initrd*",
+        "/boot/initramfs*",
+        "/boot/System.map*",
+        "/boot/config-*",
+        "/etc/default/grub"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0755"
+        },
+        {
+          "kind": "file",
+          "mode": "0644"
+        }
+      ],
+      "capabilities": [],
+      "description": "引导脚本或内核参数可被篡改时可替换内核或加入 init=/bin/sh 等参数，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 60
+      }
+    },
+    {
+      "id": "dac-0061",
+      "checker": "dac",
+      "reference": "centos",
+      "category": "五、用户数据与引导",
+      "resources": [
+        "/boot/grub/grub.cfg",
+        "/boot/grub2/grub.cfg"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0644"
+        }
+      ],
+      "capabilities": [],
+      "description": "引导配置可被普通用户写入时可改变启动项或内核参数，控制下次启动并获得 root，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 61
+      }
+    },
+    {
+      "id": "dac-0061",
+      "checker": "dac",
+      "reference": "ubuntu",
+      "category": "五、用户数据与引导",
+      "resources": [
+        "/boot/grub/grub.cfg",
+        "/boot/grub2/grub.cfg"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "引导配置可被普通用户写入时可改变启动项或内核参数，控制下次启动并获得 root，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 61
+      }
+    },
+    {
+      "id": "suid_sgid-0004",
+      "checker": "suid_sgid",
+      "reference": "common",
+      "category": "一、账户与口令",
+      "resources": [
+        "/usr/bin/passwd"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 4
+      }
+    },
+    {
+      "id": "suid_sgid-0005",
+      "checker": "suid_sgid",
+      "reference": "centos",
+      "category": "一、账户与口令",
+      "resources": [
+        "/usr/bin/chfn",
+        "/usr/bin/chsh"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4711"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 5
+      }
+    },
+    {
+      "id": "suid_sgid-0005",
+      "checker": "suid_sgid",
+      "reference": "ubuntu",
+      "category": "一、账户与口令",
+      "resources": [
+        "/usr/bin/chfn",
+        "/usr/bin/chsh"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 5
+      }
+    },
+    {
+      "id": "suid_sgid-0006",
+      "checker": "suid_sgid",
+      "reference": "common",
+      "category": "一、账户与口令",
+      "resources": [
+        "/usr/bin/gpasswd"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 6
+      }
+    },
+    {
+      "id": "suid_sgid-0007",
+      "checker": "suid_sgid",
+      "reference": "centos",
+      "category": "一、账户与口令",
+      "resources": [
+        "/usr/bin/chage"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 7
+      }
+    },
+    {
+      "id": "suid_sgid-0007",
+      "checker": "suid_sgid",
+      "reference": "ubuntu",
+      "category": "一、账户与口令",
+      "resources": [
+        "/usr/bin/chage",
+        "/usr/bin/expiry"
+      ],
+      "owner": "root",
+      "group": "shadow",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "2755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 7
+      }
+    },
+    {
+      "id": "suid_sgid-0008",
+      "checker": "suid_sgid",
+      "reference": "centos",
+      "category": "一、账户与口令",
+      "resources": [
+        "/usr/sbin/unix_chkpwd"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 8
+      }
+    },
+    {
+      "id": "suid_sgid-0008",
+      "checker": "suid_sgid",
+      "reference": "ubuntu",
+      "category": "一、账户与口令",
+      "resources": [
+        "/usr/sbin/unix_chkpwd",
+        "/usr/sbin/pam_extrausers_chkpwd"
+      ],
+      "owner": "root",
+      "group": "shadow",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "2755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 8
+      }
+    },
+    {
+      "id": "suid_sgid-0010",
+      "checker": "suid_sgid",
+      "reference": "common",
+      "category": "二、身份切换与授权",
+      "resources": [
+        "/usr/bin/su"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 10
+      }
+    },
+    {
+      "id": "suid_sgid-0011",
+      "checker": "suid_sgid",
+      "reference": "common",
+      "category": "二、身份切换与授权",
+      "resources": [
+        "/usr/bin/newgrp"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 11
+      }
+    },
+    {
+      "id": "suid_sgid-0012",
+      "checker": "suid_sgid",
+      "reference": "centos",
+      "category": "二、身份切换与授权",
+      "resources": [
+        "/usr/bin/sudo"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4111"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 12
+      }
+    },
+    {
+      "id": "suid_sgid-0012",
+      "checker": "suid_sgid",
+      "reference": "ubuntu",
+      "category": "二、身份切换与授权",
+      "resources": [
+        "/usr/bin/sudo.ws",
+        "/usr/bin/sudo"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 12
+      }
+    },
+    {
+      "id": "suid_sgid-0013",
+      "checker": "suid_sgid",
+      "reference": "ubuntu",
+      "category": "二、身份切换与授权",
+      "resources": [
+        "/usr/lib/cargo/bin/sudo",
+        "/usr/lib/cargo/bin/su"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 13
+      }
+    },
+    {
+      "id": "suid_sgid-0015",
+      "checker": "suid_sgid",
+      "reference": "centos",
+      "category": "三、会话、远程访问与登录记录",
+      "resources": [
+        "/usr/libexec/openssh/ssh-keysign"
+      ],
+      "owner": "root",
+      "group": "ssh_keys",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "2555"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 15
+      }
+    },
+    {
+      "id": "suid_sgid-0015",
+      "checker": "suid_sgid",
+      "reference": "ubuntu",
+      "category": "三、会话、远程访问与登录记录",
+      "resources": [
+        "/usr/lib/openssh/ssh-keysign"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 15
+      }
+    },
+    {
+      "id": "suid_sgid-0016",
+      "checker": "suid_sgid",
+      "reference": "ubuntu",
+      "category": "三、会话、远程访问与登录记录",
+      "resources": [
+        "/usr/bin/ssh-agent"
+      ],
+      "owner": "root",
+      "group": "ssh",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "2755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 16
+      }
+    },
+    {
+      "id": "suid_sgid-0017",
+      "checker": "suid_sgid",
+      "reference": "centos",
+      "category": "三、会话、远程访问与登录记录",
+      "resources": [
+        "/usr/libexec/utempter/utempter"
+      ],
+      "owner": "root",
+      "group": "utmp",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "2711"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 17
+      }
+    },
+    {
+      "id": "suid_sgid-0017",
+      "checker": "suid_sgid",
+      "reference": "ubuntu",
+      "category": "三、会话、远程访问与登录记录",
+      "resources": [
+        "/usr/lib/x86_64-linux-gnu/utempter/utempter"
+      ],
+      "owner": "root",
+      "group": "utmp",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "2755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 17
+      }
+    },
+    {
+      "id": "suid_sgid-0019",
+      "checker": "suid_sgid",
+      "reference": "common",
+      "category": "四、挂载与文件系统",
+      "resources": [
+        "/usr/bin/mount",
+        "/usr/bin/umount"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 19
+      }
+    },
+    {
+      "id": "suid_sgid-0020",
+      "checker": "suid_sgid",
+      "reference": "ubuntu",
+      "category": "四、挂载与文件系统",
+      "resources": [
+        "/usr/bin/fusermount3"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 20
+      }
+    },
+    {
+      "id": "suid_sgid-0021",
+      "checker": "suid_sgid",
+      "reference": "common",
+      "category": "四、挂载与文件系统",
+      "resources": [
+        "/usr/bin/ntfs-3g"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 21
+      }
+    },
+    {
+      "id": "suid_sgid-0023",
+      "checker": "suid_sgid",
+      "reference": "centos",
+      "category": "五、定时任务",
+      "resources": [
+        "/usr/bin/crontab"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 23
+      }
+    },
+    {
+      "id": "suid_sgid-0023",
+      "checker": "suid_sgid",
+      "reference": "ubuntu",
+      "category": "五、定时任务",
+      "resources": [
+        "/usr/bin/crontab"
+      ],
+      "owner": "root",
+      "group": "crontab",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "2755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 23
+      }
+    },
+    {
+      "id": "suid_sgid-0024",
+      "checker": "suid_sgid",
+      "reference": "centos",
+      "category": "五、定时任务",
+      "resources": [
+        "/usr/bin/at"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 24
+      }
+    },
+    {
+      "id": "suid_sgid-0024",
+      "checker": "suid_sgid",
+      "reference": "ubuntu",
+      "category": "五、定时任务",
+      "resources": [
+        "/usr/bin/at"
+      ],
+      "owner": "daemon",
+      "group": "daemon",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 24
+      }
+    },
+    {
+      "id": "suid_sgid-0026",
+      "checker": "suid_sgid",
+      "reference": "centos",
+      "category": "六、系统服务、启动与桌面",
+      "resources": [
+        "/usr/libexec/dbus-1/dbus-daemon-launch-helper"
+      ],
+      "owner": "root",
+      "group": "dbus",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4750"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 26
+      }
+    },
+    {
+      "id": "suid_sgid-0026",
+      "checker": "suid_sgid",
+      "reference": "ubuntu",
+      "category": "六、系统服务、启动与桌面",
+      "resources": [
+        "/usr/lib/dbus-1.0/dbus-daemon-launch-helper"
+      ],
+      "owner": "root",
+      "group": "messagebus",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4754"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 26
+      }
+    },
+    {
+      "id": "suid_sgid-0027",
+      "checker": "suid_sgid",
+      "reference": "centos",
+      "category": "六、系统服务、启动与桌面",
+      "resources": [
+        "/usr/lib/polkit-1/polkit-agent-helper-1"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 27
+      }
+    },
+    {
+      "id": "suid_sgid-0027",
+      "checker": "suid_sgid",
+      "reference": "common",
+      "category": "六、系统服务、启动与桌面",
+      "resources": [
+        "/usr/bin/pkexec"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 27
+      }
+    },
+    {
+      "id": "suid_sgid-0027",
+      "checker": "suid_sgid",
+      "reference": "ubuntu",
+      "category": "六、系统服务、启动与桌面",
+      "resources": [
+        "/usr/lib/policykit-1/polkit-agent-helper-1"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 27
+      }
+    },
+    {
+      "id": "suid_sgid-0028",
+      "checker": "suid_sgid",
+      "reference": "centos",
+      "category": "六、系统服务、启动与桌面",
+      "resources": [
+        "/usr/bin/locate"
+      ],
+      "owner": "root",
+      "group": "slocate",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "2711"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 28
+      }
+    },
+    {
+      "id": "suid_sgid-0029",
+      "checker": "suid_sgid",
+      "reference": "centos",
+      "category": "六、系统服务、启动与桌面",
+      "resources": [
+        "/usr/bin/write"
+      ],
+      "owner": "root",
+      "group": "tty",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "2755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 29
+      }
+    },
+    {
+      "id": "suid_sgid-0030",
+      "checker": "suid_sgid",
+      "reference": "centos",
+      "category": "六、系统服务、启动与桌面",
+      "resources": [
+        "/usr/sbin/grub2-set-bootflag"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 30
+      }
+    },
+    {
+      "id": "suid_sgid-0031",
+      "checker": "suid_sgid",
+      "reference": "centos",
+      "category": "六、系统服务、启动与桌面",
+      "resources": [
+        "/usr/sbin/pam_timestamp_check"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 31
+      }
+    },
+    {
+      "id": "suid_sgid-0032",
+      "checker": "suid_sgid",
+      "reference": "centos",
+      "category": "六、系统服务、启动与桌面",
+      "resources": [
+        "/usr/libexec/cockpit-session"
+      ],
+      "owner": "root",
+      "group": "cockpit-wsinstance",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4750"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 32
+      }
+    },
+    {
+      "id": "suid_sgid-0033",
+      "checker": "suid_sgid",
+      "reference": "centos",
+      "category": "六、系统服务、启动与桌面",
+      "resources": [
+        "/usr/libexec/sssd/krb5_child"
+      ],
+      "owner": "root",
+      "group": "sssd",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4750"
+        }
+      ],
+      "capabilities": [],
+      "description": "",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 33
+      }
+    },
+    {
+      "id": "capabilities-0004",
+      "checker": "capabilities",
+      "reference": "centos",
+      "category": "一、网络探测",
+      "resources": [
+        "/usr/bin/ping"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_net_admin+p",
+        "cap_net_raw+p"
+      ],
+      "description": "",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 4
+      }
+    },
+    {
+      "id": "capabilities-0004",
+      "checker": "capabilities",
+      "reference": "ubuntu",
+      "category": "一、网络探测",
+      "resources": [
+        "/usr/bin/ping"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_net_raw+ep"
+      ],
+      "description": "",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 4
+      }
+    },
+    {
+      "id": "capabilities-0005",
+      "checker": "capabilities",
+      "reference": "centos",
+      "category": "一、网络探测",
+      "resources": [
+        "/usr/sbin/arping"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_net_raw+p"
+      ],
+      "description": "",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 5
+      }
+    },
+    {
+      "id": "capabilities-0006",
+      "checker": "capabilities",
+      "reference": "centos",
+      "category": "一、网络探测",
+      "resources": [
+        "/usr/sbin/clockdiff"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_net_raw+p"
+      ],
+      "description": "",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 6
+      }
+    },
+    {
+      "id": "capabilities-0007",
+      "checker": "capabilities",
+      "reference": "centos",
+      "category": "一、网络探测",
+      "resources": [
+        "/usr/sbin/mtr-packet"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_net_raw+ep"
+      ],
+      "description": "",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 7
+      }
+    },
+    {
+      "id": "capabilities-0007",
+      "checker": "capabilities",
+      "reference": "ubuntu",
+      "category": "一、网络探测",
+      "resources": [
+        "/usr/bin/mtr-packet"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_net_raw+ep"
+      ],
+      "description": "",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 7
+      }
+    },
+    {
+      "id": "capabilities-0009",
+      "checker": "capabilities",
+      "reference": "common",
+      "category": "二、抓包与时序同步",
+      "resources": [
+        "/usr/bin/dumpcap"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_net_raw+eip",
+        "cap_net_admin+eip"
+      ],
+      "description": "",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 9
+      }
+    },
+    {
+      "id": "capabilities-0010",
+      "checker": "capabilities",
+      "reference": "ubuntu",
+      "category": "二、抓包与时序同步",
+      "resources": [
+        "/usr/lib/x86_64-linux-gnu/gstreamer1.0/gstreamer-1.0/gst-ptp-helper"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_net_bind_service+ep",
+        "cap_net_admin+ep",
+        "cap_sys_nice+ep"
+      ],
+      "description": "",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 10
+      }
+    },
+    {
+      "id": "capabilities-0012",
+      "checker": "capabilities",
+      "reference": "common",
+      "category": "三、命名空间与容器",
+      "resources": [
+        "/usr/bin/newuidmap"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_setuid+ep"
+      ],
+      "description": "",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 12
+      }
+    },
+    {
+      "id": "capabilities-0013",
+      "checker": "capabilities",
+      "reference": "common",
+      "category": "三、命名空间与容器",
+      "resources": [
+        "/usr/bin/newgidmap"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_setgid+ep"
+      ],
+      "description": "",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 13
+      }
+    },
+    {
+      "id": "capabilities-0014",
+      "checker": "capabilities",
+      "reference": "ubuntu",
+      "category": "三、命名空间与容器",
+      "resources": [
+        "/usr/lib/snapd/snap-confine"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_chown",
+        "cap_dac_override",
+        "cap_dac_read_search",
+        "cap_fowner",
+        "cap_setgid",
+        "cap_setuid",
+        "cap_sys_chroot",
+        "cap_sys_ptrace",
+        "cap_sys_admin+p",
+        "cap_sys_resource+p"
+      ],
+      "description": "",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 14
+      }
+    }
+  ]
+}

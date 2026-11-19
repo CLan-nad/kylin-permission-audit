@@ -9,43 +9,43 @@ from pathlib import Path
 
 import click
 
-from kylin_audit.baseline.loader import load_baseline, summarize
+from kylin_audit.baseline.loader import iter_rules, load_baseline, summarize
 from kylin_audit.checkers.capabilities import check_capabilities
 from kylin_audit.checkers.dac import check_dac
 from kylin_audit.checkers.suid import check_suid
-from kylin_audit.collector.collect import collect
+from kylin_audit.collector.collect import (
+    CAPABILITY_COMMAND,
+    SUID_COMMAND,
+    SYSTEM_COMMAND,
+    collect,
+    parse_system_info,
+)
 from kylin_audit.collector.runner import LocalRunner, SSHRunner
-from kylin_audit.models import Finding, Status
+from kylin_audit.models import BaselineRule, Finding, Status
+from kylin_audit.profiles import PROFILE_CHOICES, ProfileDetectionError, resolve_profile
 from kylin_audit.report.html_report import write_html
 from kylin_audit.report.json_report import write_json
 
-EMBEDDED_BASELINE = "kylin-permission-baseline.xlsx"
+EMBEDDED_BASELINE = "kylin-permission-baseline.json"
 
 
 def _resolve_baseline(baseline: str | None) -> tuple[Path, str]:
     if baseline:
-        return Path(baseline), baseline
+        path = Path(baseline)
+        return path, str(path)
+
+    project_candidate = Path(__file__).resolve().parents[2] / "baselines" / EMBEDDED_BASELINE
+    cwd_candidate = Path.cwd() / "baselines" / EMBEDDED_BASELINE
+    for candidate in (cwd_candidate, project_candidate):
+        if candidate.is_file():
+            return candidate, str(candidate)
+
     data = pkgutil.get_data("kylin_audit", f"baselines/{EMBEDDED_BASELINE}")
     if data is None:
-        raise click.ClickException("未找到内置基线，请用 --baseline 指定 Excel 基线文件")
-    target = Path(tempfile.gettempdir()) / "kylin-audit-baseline.xlsx"
+        raise click.ClickException("未找到内置 JSON 基线，请用 --baseline 指定基线文件")
+    target = Path(tempfile.gettempdir()) / f"kylin-audit-{EMBEDDED_BASELINE}"
     target.write_bytes(data)
     return target, f"内置基线 {EMBEDDED_BASELINE}"
-
-
-def _reference_set(reference: str) -> set[str]:
-    if reference == "all":
-        return {"common", "ubuntu", "centos"}
-    return {"common", reference}
-
-
-def _rules_for(baseline, references: set[str], sheet_keyword: str):
-    return [
-        rule
-        for rule in baseline.rules
-        if rule.reference in references
-        and sheet_keyword in rule.sheet.lower()
-    ]
 
 
 def _summary(findings: list[Finding]) -> dict[str, int]:
@@ -78,6 +78,25 @@ def _evidence_to_dict(evidence) -> dict[str, object]:
     }
 
 
+def _command_checker(command: str) -> str:
+    if command == SYSTEM_COMMAND:
+        return "system"
+    if command == SUID_COMMAND:
+        return "suid_sgid"
+    if command == CAPABILITY_COMMAND:
+        return "capabilities"
+    if command.startswith("LC_ALL=C; shopt -s globstar"):
+        return "dac"
+    return command.split(None, 1)[0] if command else "unknown"
+
+
+def _rules_by_checker(rules: list[BaselineRule]) -> dict[str, list[BaselineRule]]:
+    grouped = {"dac": [], "suid_sgid": [], "capabilities": []}
+    for rule in rules:
+        grouped[rule.checker].append(rule)
+    return grouped
+
+
 @click.group()
 def cli() -> None:
     """Kylin permission baseline audit toolkit."""
@@ -86,19 +105,19 @@ def cli() -> None:
 @cli.command("validate-baseline")
 @click.option("--baseline", default=None, type=click.Path(exists=True, dir_okay=False))
 def validate_baseline(baseline: str | None) -> None:
-    """Validate and summarize the Excel baseline workbook."""
+    """Validate and summarize the JSON baseline."""
     baseline_path, label = _resolve_baseline(baseline)
     loaded = load_baseline(baseline_path)
     click.echo(f"Baseline: {label}")
     click.echo(f"SHA256: {loaded.sha256}")
+    click.echo(f"Version: {loaded.baseline_version}")
     click.echo(f"Rules: {len(loaded.rules)}")
-    click.echo(f"Ignored sheets: {', '.join(loaded.ignored_sheets) or 'none'}")
+    for name, profile in loaded.profiles.items():
+        click.echo(f"Profile {name}: {profile.reference} ({profile.label})")
+    click.echo(f"Implemented sheets: {', '.join(loaded.implemented_sheets)}")
+    click.echo(f"Deferred sheets: {', '.join(loaded.deferred_sheets) or 'none'}")
     for key, count in summarize(loaded).items():
         click.echo(f"  {key}: {count}")
-    if loaded.warnings:
-        click.echo("Warnings:")
-        for warning in loaded.warnings:
-            click.echo(f"  {warning}")
 
 
 @cli.command()
@@ -109,7 +128,13 @@ def validate_baseline(baseline: str | None) -> None:
 @click.option("--password-env", default="KYLIN_AUDIT_PASSWORD", show_default=True)
 @click.option("--ssh-key", default=None, type=click.Path(exists=True, dir_okay=False))
 @click.option("--local", is_flag=True)
-@click.option("--reference", type=click.Choice(["all", "ubuntu", "centos"]), default="all")
+@click.option(
+    "--profile",
+    type=click.Choice(PROFILE_CHOICES),
+    default="auto",
+    show_default=True,
+    help="System profile. auto detects desktop/server from os-release.",
+)
 @click.option("--output-dir", default=None)
 @click.option("--timeout", default=120, show_default=True)
 def scan(
@@ -120,7 +145,7 @@ def scan(
     password_env: str,
     ssh_key: str | None,
     local: bool,
-    reference: str,
+    profile: str,
     output_dir: str | None,
     timeout: int,
 ) -> None:
@@ -134,7 +159,6 @@ def scan(
 
     baseline_path, baseline_label = _resolve_baseline(baseline)
     loaded = load_baseline(baseline_path)
-    references = _reference_set(reference)
     if local:
         runner = LocalRunner(timeout=timeout)
     else:
@@ -149,25 +173,52 @@ def scan(
         )
 
     try:
-        system_info, actual, evidence = collect(runner, loaded, references)
+        system_evidence = runner.run(SYSTEM_COMMAND)
+    except Exception as exc:
+        raise click.ClickException(f"System information collection failed: {exc}") from exc
+    if system_evidence.exit_code != 0 and profile == "auto":
+        detail = system_evidence.stderr.strip() or "no error output"
+        raise click.ClickException(
+            f"System information collection failed, cannot auto-detect profile: {detail}. "
+            "Use --profile desktop or --profile server to continue."
+        )
+
+    system_info = parse_system_info(system_evidence.stdout)
+    try:
+        resolved = resolve_profile(profile, system_info, loaded.profiles)
+    except (ProfileDetectionError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    applicable_rules = list(iter_rules(loaded, {resolved.reference}))
+    grouped_rules = _rules_by_checker(applicable_rules)
+    try:
+        system_info, actual, evidence = collect(
+            runner,
+            applicable_rules,
+            system_evidence=system_evidence,
+        )
     except Exception as exc:
         raise click.ClickException(f"Collection failed: {exc}") from exc
 
-    dac_rules = _rules_for(loaded, references, "文件属主")
-    suid_rules = _rules_for(loaded, references, "suid")
-    capability_rules = _rules_for(loaded, references, "capabilit")
-
     findings = []
-    findings.extend(check_dac(dac_rules, actual["dac"]))
-    findings.extend(check_suid(suid_rules, actual["suid_sgid"]))
-    findings.extend(check_capabilities(capability_rules, actual["capabilities"]))
+    findings.extend(check_dac(grouped_rules["dac"], actual["dac"]))
+    findings.extend(
+        check_suid(grouped_rules["suid_sgid"], actual["suid_sgid"], resolved.reference)
+    )
+    findings.extend(
+        check_capabilities(
+            grouped_rules["capabilities"],
+            actual["capabilities"],
+            resolved.reference,
+        )
+    )
 
     for item in evidence:
         if item.exit_code != 0:
             findings.append(
                 Finding(
-                    checker=item.command.split()[0],
-                    reference=reference,
+                    checker=_command_checker(item.command),
+                    reference=resolved.reference,
                     resource=item.command,
                     baseline={},
                     actual={},
@@ -187,14 +238,21 @@ def scan(
         "baseline": {
             "path": baseline_label,
             "sha256": loaded.sha256,
+            "schema_version": loaded.schema_version,
+            "version": loaded.baseline_version,
+            "source_workbook": loaded.source_workbook,
         },
-        "reference": reference,
+        "reference": resolved.reference,
+        "profile": resolved.as_report(),
         "summary": _summary(findings),
         "findings": [_finding_to_dict(finding) for finding in findings],
         "evidence": [_evidence_to_dict(item) for item in evidence],
     }
     json_path = write_json(result, output / "result.json")
     html_path = write_html(result, output / "report.html")
+    click.echo(
+        f"Profile: {resolved.system_type_label} -> {resolved.reference_label} ({resolved.reference})"
+    )
     click.echo(f"JSON report: {json_path}")
     click.echo(f"HTML report: {html_path}")
     click.echo(

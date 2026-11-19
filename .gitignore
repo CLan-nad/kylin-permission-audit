@@ -8,6 +8,7 @@ dist/
 build/
 *.egg-info/
 outputs/
+artifacts/
 .env
 .DS_Store
 Thumbs.db

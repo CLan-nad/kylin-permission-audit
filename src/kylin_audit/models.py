@@ -22,7 +22,15 @@ class ModeSpec:
 
 
 @dataclass(frozen=True)
+class ProfileSpec:
+    reference: str
+    label: str
+
+
+@dataclass(frozen=True)
 class BaselineRule:
+    id: str
+    checker: str
     sheet: str
     category: str
     reference: str  # common, ubuntu, centos
@@ -31,10 +39,6 @@ class BaselineRule:
     group: str | None
     modes: tuple[ModeSpec, ...]
     capabilities: tuple[str, ...]
-    raw_resource: str
-    raw_owner: str
-    raw_mode: str
-    raw_capability: str
     note: str
     row_number: int
 
@@ -43,9 +47,13 @@ class BaselineRule:
 class Baseline:
     path: Path
     sha256: str
+    schema_version: int
+    baseline_version: str
+    source_workbook: str
+    profiles: dict[str, ProfileSpec]
     rules: tuple[BaselineRule, ...]
-    sheet_names: tuple[str, ...]
-    ignored_sheets: tuple[str, ...]
+    implemented_sheets: tuple[str, ...]
+    deferred_sheets: tuple[str, ...]
     warnings: tuple[str, ...] = field(default_factory=tuple)
 
 

@@ -16,6 +16,7 @@ def _special_bits(mode: int) -> int:
 def check_suid(
     rules: list[BaselineRule],
     actual_resources: list[ActualResource],
+    reference: str,
 ) -> list[Finding]:
     findings: list[Finding] = []
     for resource in actual_resources:
@@ -28,7 +29,7 @@ def check_suid(
             findings.append(
                 Finding(
                     checker="suid_sgid",
-                    reference="baseline",
+                    reference=reference,
                     resource=resource.path,
                     baseline={},
                     actual=actual_dict(resource),
