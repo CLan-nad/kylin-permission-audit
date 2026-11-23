@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from kylin_audit.report.html_report import write_html
+from kylin_audit.report.html_report import _actual_text, _baseline_text, write_html
 
 
 def make_result() -> dict:
@@ -10,7 +10,7 @@ def make_result() -> dict:
         "baseline": {
             "path": "baseline.json",
             "sha256": "abc",
-            "version": "2026.11.19",
+            "version": "2026.11.20",
         },
         "reference": "ubuntu",
         "profile": {
@@ -42,10 +42,14 @@ def make_result() -> dict:
                 "checker": "dac",
                 "reference": "common",
                 "resource": "/etc/shadow",
-                "baseline": {"mode": "0640"},
+                "baseline": {
+                    "id": "dac-0010",
+                    "mode": "0640",
+                    "note": "口令散列可被读取时，可离线爆破或伪造账户凭据，导致提权。",
+                },
                 "actual": {"mode": "0644"},
                 "status": "FAIL",
-                "message": "mode too wide",
+                "message": "mode too wide。；owner mismatch",
                 "evidence": None,
             },
         ],
@@ -67,6 +71,10 @@ def test_html_skips_passed_findings(tmp_path: Path) -> None:
 
     assert "/etc/shadow" in html
     assert "mode too wide" in html
+    assert "。；" not in html
+    assert "判定与影响" in html
+    assert "影响（基线 dac-0010）" in html
+    assert "口令散列可被读取时" in html
     assert "/usr/bin/passwd" not in html
     assert "共检查 2 项" in html
     assert "1 项通过" in html
@@ -74,7 +82,7 @@ def test_html_skips_passed_findings(tmp_path: Path) -> None:
     assert "明细从略" in html
     assert "系统类型：桌面" in html
     assert "参考基线：Ubuntu 26.04" in html
-    assert "基线版本：2026.11.19" in html
+    assert "基线版本：2026.11.20" in html
     assert '<details class="status-group" data-status="FAIL" open>' in html
     assert "全部展开" in html
     assert "全部收起" in html
@@ -88,7 +96,7 @@ def test_html_groups_non_actionable_statuses_collapsed(tmp_path: Path) -> None:
             "checker": "dac",
             "reference": "centos",
             "resource": "/etc/dnf",
-            "baseline": {"mode": "0755"},
+            "baseline": {"mode": "0755", "note": "该危害不应出现在不适用结果中。"},
             "actual": {},
             "status": "NOT_APPLICABLE",
             "message": "目标系统未匹配到该基线资源。",
@@ -102,6 +110,55 @@ def test_html_groups_non_actionable_statuses_collapsed(tmp_path: Path) -> None:
     assert '<details class="status-group" data-status="NOT_APPLICABLE">' in html
     assert "不适用 1 项" not in html
     assert ">1 项</span>" in html
+    assert "该危害不应出现在不适用结果中" not in html
+    assert "本次不形成实际暴露判断" in html
+
+
+def test_html_uses_generic_impact_for_unlisted_special_bits(tmp_path: Path) -> None:
+    result = make_result()
+    result["summary"]["PASS"] = 2
+    result["findings"].append(
+        {
+            "checker": "suid_sgid",
+            "reference": "ubuntu",
+            "resource": "/usr/bin/example",
+            "baseline": {},
+            "actual": {"mode": "4755", "kind": "file"},
+            "status": "FAIL",
+            "message": "存在 SUID/SGID 位，但不在白名单内。",
+            "evidence": None,
+        }
+    )
+
+    path = write_html(result, tmp_path / "report.html")
+    html = path.read_text(encoding="utf-8")
+
+    assert "影响（通用规则）" in html
+    assert "白名单外的 SUID/SGID 权限" in html
+
+
+def test_html_explains_collection_error(tmp_path: Path) -> None:
+    result = make_result()
+    result["summary"]["COLLECT_ERROR"] = 1
+    result["findings"].append(
+        {
+            "checker": "capabilities",
+            "reference": "ubuntu",
+            "resource": "文件 capability 全盘扫描",
+            "baseline": {},
+            "actual": {},
+            "status": "COLLECT_ERROR",
+            "message": "采集失败；/etc/kyexectl 无法访问。",
+            "evidence": None,
+        }
+    )
+
+    path = write_html(result, tmp_path / "report.html")
+    html = path.read_text(encoding="utf-8")
+
+    assert "采集失败" in html
+    assert "当前状态未知" in html
+    assert "需补齐采集" in html
 
 
 def test_html_omits_evidence_table(tmp_path: Path) -> None:
@@ -111,3 +168,70 @@ def test_html_omits_evidence_table(tmp_path: Path) -> None:
     assert "采集证据" not in html
     assert "stat -c %a /etc/shadow" not in html
     assert len(html) < 12000
+
+
+def test_baseline_text_explains_relaxed_dac_semantics() -> None:
+    text = _baseline_text(
+        {
+            "owner": "root",
+            "group": "root",
+            "group_policy": "no_write",
+            "modes": [
+                {"kind": "file", "mode": "0644", "allow_extra_exec": True}
+            ],
+        }
+    )
+
+    assert "允许只读差异" in text
+    assert "允许额外 x 位" in text
+
+
+def test_baseline_text_shows_managed_target_ownership() -> None:
+    text = _baseline_text(
+        {
+            "owner": "root",
+            "group": "root",
+            "managed_targets": [
+                {
+                    "path": "/run/systemd/resolve/resolv.conf",
+                    "owner": "systemd-resolve",
+                    "group": "systemd-resolve",
+                }
+            ],
+            "modes": [{"kind": "file", "mode": "0644"}],
+        }
+    )
+
+    assert "托管目标" in text
+    assert "/run/systemd/resolve/resolv.conf" in text
+    assert "systemd-resolve:systemd-resolve" in text
+
+
+def test_actual_text_shows_symlink_target() -> None:
+    text = _actual_text(
+        {
+            "owner": "root",
+            "group": "root",
+            "mode": "0777",
+            "kind": "symlink",
+            "target": "/opt/example.service",
+        }
+    )
+
+    assert "符号链接" in text
+    assert "/opt/example.service" in text
+
+
+def test_actual_text_shows_target_for_followed_symlink() -> None:
+    text = _actual_text(
+        {
+            "owner": "systemd-resolve",
+            "group": "systemd-resolve",
+            "mode": "0644",
+            "kind": "file",
+            "target": "/run/systemd/resolve/resolv.conf",
+        }
+    )
+
+    assert "文件" in text
+    assert "/run/systemd/resolve/resolv.conf" in text

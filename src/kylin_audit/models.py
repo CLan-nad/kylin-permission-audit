@@ -17,14 +17,22 @@ class Status(str, Enum):
 
 @dataclass(frozen=True)
 class ModeSpec:
-    kind: str  # any, file, dir
+    kind: str  # any, file, dir, char, block
     mode: int
+    allow_extra_exec: bool = False
 
 
 @dataclass(frozen=True)
 class ProfileSpec:
     reference: str
     label: str
+
+
+@dataclass(frozen=True)
+class ManagedTarget:
+    path: str
+    owner: str
+    group: str
 
 
 @dataclass(frozen=True)
@@ -41,6 +49,10 @@ class BaselineRule:
     capabilities: tuple[str, ...]
     note: str
     row_number: int
+    group_policy: str = "exact"  # exact, no_write
+    managed_targets: tuple[ManagedTarget, ...] = ()
+    selector: dict[str, Any] | None = None
+    directives: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -65,6 +77,8 @@ class ActualResource:
     mode: int
     kind: str
     capabilities: tuple[str, ...] = ()
+    target: str | None = None
+    attributes: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

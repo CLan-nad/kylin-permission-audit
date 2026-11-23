@@ -6,13 +6,22 @@ import re
 from pathlib import Path
 from typing import Any, Iterable
 
-from kylin_audit.models import Baseline, BaselineRule, ModeSpec, ProfileSpec
+from kylin_audit.models import Baseline, BaselineRule, ManagedTarget, ModeSpec, ProfileSpec
 
 
 SCHEMA_VERSION = 1
-CHECKERS = frozenset({"dac", "suid_sgid", "capabilities"})
+CHECKERS = frozenset({"dac", "suid_sgid", "capabilities", "device_nodes", "udev"})
 REFERENCES = frozenset({"common", "ubuntu", "centos"})
-MODE_KINDS = frozenset({"any", "file", "dir"})
+MODE_KINDS = frozenset({"any", "file", "dir", "char", "block"})
+GROUP_POLICIES = frozenset({"exact", "no_write"})
+DIRECTIVES = frozenset(
+    {
+        "TAG+=uaccess",
+        "RUN{builtin}+=uaccess",
+        "RUN+=external",
+        "IMPORT{program}=external",
+    }
+)
 
 _TOP_LEVEL_KEYS = {
     "schema_version",
@@ -38,7 +47,17 @@ _RULE_KEYS = {
     "source",
 }
 _MODE_KEYS = {"kind", "mode"}
+_MANAGED_TARGET_KEYS = {"path", "owner", "group"}
 _SOURCE_KEYS = {"sheet", "row"}
+_SELECTOR_KEYS = {
+    "subsystems",
+    "kernel",
+    "devtypes",
+    "products",
+    "paths",
+    "exclude_paths",
+    "fallback",
+}
 _MODE_PATTERN = re.compile(r"^[0-7]{3,4}$")
 _CAPABILITY_PATTERN = re.compile(r"^cap_[a-z0-9_]+(?:\+[a-z]+)?$")
 
@@ -139,15 +158,58 @@ def _modes(value: Any, context: str) -> tuple[ModeSpec, ...]:
     for index, item in enumerate(value):
         item_context = f"{context}[{index}]"
         spec = _object(item, item_context)
-        _check_keys(spec, _MODE_KEYS, item_context)
+        _check_keys(spec, _MODE_KEYS, item_context, {"allow_extra_exec"})
         kind = _string(spec["kind"], f"{item_context}.kind")
         if kind not in MODE_KINDS:
             raise _invalid(f"{item_context}.kind is not supported: {kind}")
         mode_text = _string(spec["mode"], f"{item_context}.mode")
         if not _MODE_PATTERN.fullmatch(mode_text):
             raise _invalid(f"{item_context}.mode must be a 3- or 4-digit octal string")
-        modes.append(ModeSpec(kind=kind, mode=int(mode_text, 8)))
+        allow_extra_exec = spec.get("allow_extra_exec", False)
+        if type(allow_extra_exec) is not bool:
+            raise _invalid(f"{item_context}.allow_extra_exec must be a boolean")
+        if allow_extra_exec and kind != "file":
+            raise _invalid(f"{item_context}.allow_extra_exec is only supported for file modes")
+        modes.append(
+            ModeSpec(
+                kind=kind,
+                mode=int(mode_text, 8),
+                allow_extra_exec=allow_extra_exec,
+            )
+        )
     return tuple(modes)
+
+
+def _selector(value: Any, context: str) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    selector = _object(value, context)
+    _check_keys(selector, set(), context, _SELECTOR_KEYS)
+    if not selector:
+        raise _invalid(f"{context} must not be empty")
+    parsed: dict[str, Any] = {}
+    for key, item in selector.items():
+        if key == "fallback":
+            if type(item) is not bool:
+                raise _invalid(f"{context}.fallback must be a boolean")
+            parsed[key] = item
+            continue
+        parsed[key] = list(_string_list(item, f"{context}.{key}"))
+    return parsed
+
+
+def _directives(value: Any, context: str) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise _invalid(f"{context} must be an array")
+    if not value:
+        return ()
+    directives = _string_list(value, context)
+    for index, directive in enumerate(directives):
+        if directive not in DIRECTIVES:
+            raise _invalid(f"{context}[{index}] is not supported: {directive}")
+    return directives
 
 
 def _capabilities(value: Any, context: str) -> tuple[str, ...]:
@@ -162,6 +224,31 @@ def _capabilities(value: Any, context: str) -> tuple[str, ...]:
         if not _CAPABILITY_PATTERN.fullmatch(capability):
             raise _invalid(f"{context}[{index}] is not a valid capability name")
     return values
+
+
+def _managed_targets(value: Any, context: str) -> tuple[ManagedTarget, ...]:
+    if not isinstance(value, list):
+        raise _invalid(f"{context} must be an array")
+    targets: list[ManagedTarget] = []
+    seen: set[str] = set()
+    for index, item in enumerate(value):
+        item_context = f"{context}[{index}]"
+        target = _object(item, item_context)
+        _check_keys(target, _MANAGED_TARGET_KEYS, item_context)
+        path = _string(target["path"], f"{item_context}.path")
+        if not path.startswith("/"):
+            raise _invalid(f"{item_context}.path must be an absolute path")
+        if path in seen:
+            raise _invalid(f"{context} contains duplicate paths")
+        seen.add(path)
+        targets.append(
+            ManagedTarget(
+                path=path,
+                owner=_string(target["owner"], f"{item_context}.owner"),
+                group=_string(target["group"], f"{item_context}.group"),
+            )
+        )
+    return tuple(targets)
 
 
 def _source(value: Any, context: str, implemented_sheets: set[str]) -> tuple[str, int]:
@@ -182,7 +269,12 @@ def _rule(
     implemented_sheets: set[str],
 ) -> BaselineRule:
     rule = _object(value, f"rules[{index}]")
-    _check_keys(rule, _RULE_KEYS, f"rules[{index}]")
+    _check_keys(
+        rule,
+        _RULE_KEYS,
+        f"rules[{index}]",
+        {"group_policy", "managed_targets", "selector", "directives"},
+    )
     rule_id = _string(rule["id"], f"rules[{index}].id")
     checker = _string(rule["checker"], f"rules[{index}].checker")
     if checker not in CHECKERS:
@@ -191,15 +283,25 @@ def _rule(
     if reference not in REFERENCES:
         raise _invalid(f"rules[{index}].reference is not supported: {reference}")
     resources = _string_list(rule["resources"], f"rules[{index}].resources")
-    for resource in resources:
-        if not resource.startswith("/"):
-            raise _invalid(f"rules[{index}].resources must contain absolute paths")
-        if any(marker in resource for marker in ("<", ">", "{", "}")):
-            raise _invalid(f"rules[{index}].resources contains an unresolved placeholder")
+    if checker in {"dac", "suid_sgid", "capabilities"}:
+        for resource in resources:
+            if not resource.startswith("/"):
+                raise _invalid(f"rules[{index}].resources must contain absolute paths")
+            if any(marker in resource for marker in ("<", ">", "{", "}")):
+                raise _invalid(f"rules[{index}].resources contains an unresolved placeholder")
     owner = _optional_string(rule["owner"], f"rules[{index}].owner")
     group = _optional_string(rule["group"], f"rules[{index}].group")
     modes = _modes(rule["modes"], f"rules[{index}].modes")
     capabilities = _capabilities(rule["capabilities"], f"rules[{index}].capabilities")
+    selector = _selector(rule.get("selector"), f"rules[{index}].selector")
+    directives = _directives(rule.get("directives", []), f"rules[{index}].directives")
+    managed_targets = _managed_targets(
+        rule.get("managed_targets", []),
+        f"rules[{index}].managed_targets",
+    )
+    group_policy = _string(rule.get("group_policy", "exact"), f"rules[{index}].group_policy")
+    if group_policy not in GROUP_POLICIES:
+        raise _invalid(f"rules[{index}].group_policy is not supported: {group_policy}")
     description = _string(rule["description"], f"rules[{index}].description", allow_empty=True)
     source_sheet, source_row = _source(rule["source"], f"rules[{index}].source", implemented_sheets)
 
@@ -208,6 +310,8 @@ def _rule(
             raise _invalid(f"rules[{index}] DAC rule must define modes")
         if capabilities:
             raise _invalid(f"rules[{index}] DAC rule must not define capabilities")
+        if group_policy == "no_write" and not group:
+            raise _invalid(f"rules[{index}] group_policy no_write requires group")
     elif checker == "suid_sgid":
         if not modes:
             raise _invalid(f"rules[{index}] SUID/SGID rule must define modes")
@@ -215,11 +319,49 @@ def _rule(
             raise _invalid(f"rules[{index}] SUID/SGID rule must define owner and group")
         if capabilities:
             raise _invalid(f"rules[{index}] SUID/SGID rule must not define capabilities")
-    else:
+        if group_policy != "exact":
+            raise _invalid(f"rules[{index}] non-DAC rule cannot use group_policy {group_policy}")
+    elif checker == "capabilities":
         if not capabilities:
             raise _invalid(f"rules[{index}] capability rule must define capabilities")
         if modes or owner or group:
             raise _invalid(f"rules[{index}] capability rule must only define capabilities")
+        if group_policy != "exact":
+            raise _invalid(f"rules[{index}] non-DAC rule cannot use group_policy {group_policy}")
+    elif checker == "device_nodes":
+        if not owner or not group:
+            raise _invalid(f"rules[{index}] device rule must define owner and group")
+        if not modes:
+            raise _invalid(f"rules[{index}] device rule must define char/block modes")
+        if any(spec.kind not in {"char", "block"} for spec in modes):
+            raise _invalid(f"rules[{index}] device rule modes must use kind char or block")
+        if capabilities:
+            raise _invalid(f"rules[{index}] device rule must not define capabilities")
+        if selector is None or (
+            not selector.get("fallback")
+            and not any(
+                key in selector
+                for key in ("subsystems", "kernel", "devtypes", "products", "paths")
+            )
+        ):
+            raise _invalid(f"rules[{index}] device rule must define a matching selector")
+        if group_policy != "exact":
+            raise _invalid(f"rules[{index}] non-DAC rule cannot use group_policy {group_policy}")
+    else:
+        if not directives:
+            raise _invalid(f"rules[{index}] udev rule must define directives")
+        if modes or owner or group or capabilities:
+            raise _invalid(f"rules[{index}] udev rule must only define directives")
+        if selector is not None:
+            raise _invalid(f"rules[{index}] udev rule must not define selector")
+        if group_policy != "exact":
+            raise _invalid(f"rules[{index}] non-DAC rule cannot use group_policy {group_policy}")
+
+    if checker != "dac" and managed_targets:
+        raise _invalid(f"rules[{index}] non-DAC rule cannot define managed_targets")
+
+    if checker != "dac" and any(spec.allow_extra_exec for spec in modes):
+        raise _invalid(f"rules[{index}] non-DAC rule cannot allow extra exec bits")
 
     return BaselineRule(
         id=rule_id,
@@ -234,6 +376,10 @@ def _rule(
         capabilities=capabilities,
         note=description,
         row_number=source_row,
+        group_policy=group_policy,
+        managed_targets=managed_targets,
+        selector=selector,
+        directives=directives,
     )
 
 

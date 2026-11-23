@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "baseline_version": "2026.11.19",
+  "baseline_version": "2026.11.23",
   "source_workbook": "kylin-permission-baseline.xlsx",
   "profiles": {
     "desktop": {
@@ -16,10 +16,10 @@
     "implemented_sheets": [
       "文件属主与基础权限位",
       "SUID-SGID白名单",
-      "Capabilities白名单"
+      "Capabilities白名单",
+      "设备节点权限基线"
     ],
     "deferred_sheets": [
-      "设备节点权限基线",
       "systemd 服务配置基线",
       "cron 定时任务基线",
       "polkit 策略基线"
@@ -179,6 +179,7 @@
       ],
       "owner": "root",
       "group": "root",
+      "group_policy": "no_write",
       "modes": [
         {
           "kind": "file",
@@ -450,7 +451,8 @@
         },
         {
           "kind": "file",
-          "mode": "0644"
+          "mode": "0644",
+          "allow_extra_exec": true
         },
         {
           "kind": "any",
@@ -653,7 +655,6 @@
       "category": "二、账户、认证与凭据",
       "resources": [
         "/etc/nsswitch.conf",
-        "/etc/resolv.conf",
         "/etc/fstab",
         "/etc/crypttab"
       ],
@@ -745,8 +746,13 @@
       "group": "root",
       "modes": [
         {
-          "kind": "any",
-          "mode": "0644"
+          "kind": "dir",
+          "mode": "0755"
+        },
+        {
+          "kind": "file",
+          "mode": "0644",
+          "allow_extra_exec": true
         }
       ],
       "capabilities": [],
@@ -772,7 +778,8 @@
       "modes": [
         {
           "kind": "file",
-          "mode": "0644"
+          "mode": "0644",
+          "allow_extra_exec": true
         },
         {
           "kind": "any",
@@ -904,8 +911,7 @@
       "resources": [
         "/etc/logrotate.d/*",
         "/etc/rsyslog.d/*",
-        "/etc/initramfs-tools/**",
-        "/etc/kernel/**"
+        "/etc/initramfs-tools/**"
       ],
       "owner": "root",
       "group": "root",
@@ -920,7 +926,35 @@
         }
       ],
       "capabilities": [],
-      "description": "日志轮转、内核生成等 root 钩子被篡改时，可借系统维护流程执行恶意代码，导致提权。",
+      "description": "日志轮转或 initramfs 等 root 维护配置被篡改时，可借系统维护流程执行恶意代码，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 31
+      }
+    },
+    {
+      "id": "dac-0032",
+      "checker": "dac",
+      "reference": "common",
+      "category": "三、服务、调度与系统配置",
+      "resources": [
+        "/etc/kernel/**"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0755"
+        },
+        {
+          "kind": "file",
+          "mode": "0644",
+          "allow_extra_exec": true
+        }
+      ],
+      "capabilities": [],
+      "description": "内核维护钩子可被普通用户改写时，可借 root 执行路径注入恶意代码，导致提权。",
       "source": {
         "sheet": "文件属主与基础权限位",
         "row": 31
@@ -1744,6 +1778,44 @@
       "source": {
         "sheet": "文件属主与基础权限位",
         "row": 61
+      }
+    },
+    {
+      "id": "dac-0062",
+      "checker": "dac",
+      "reference": "common",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/etc/resolv.conf"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "file",
+          "mode": "0644"
+        },
+        {
+          "kind": "any",
+          "mode": "0644"
+        },
+        {
+          "kind": "any",
+          "mode": "0600"
+        }
+      ],
+      "managed_targets": [
+        {
+          "path": "/run/systemd/resolve/resolv.conf",
+          "owner": "systemd-resolve",
+          "group": "systemd-resolve"
+        }
+      ],
+      "capabilities": [],
+      "description": "systemd-resolved 托管的名称解析配置被篡改或替换指向时，可劫持认证和名称解析，造成凭据泄露或提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 21
       }
     },
     {
@@ -2812,6 +2884,1093 @@
       "source": {
         "sheet": "Capabilities白名单",
         "row": 14
+      }
+    },
+    {
+      "id": "device_nodes-0001",
+      "checker": "device_nodes",
+      "reference": "ubuntu",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/tty[0-9]*",
+        "/dev/console"
+      ],
+      "owner": "root",
+      "group": "tty",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "终端承载登录会话与内核消息；组或其他用户可写时可注入输入或读取屏幕内容，造成会话劫持或信息泄露。",
+      "selector": {
+        "paths": [
+          "/dev/tty[0-9]*",
+          "/dev/console"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 4
+      }
+    },
+    {
+      "id": "device_nodes-0001",
+      "checker": "device_nodes",
+      "reference": "centos",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/console"
+      ],
+      "owner": "root",
+      "group": "tty",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0620"
+        }
+      ],
+      "capabilities": [],
+      "description": "终端承载登录会话与内核消息；组或其他用户可写时可注入输入或读取屏幕内容，造成会话劫持或信息泄露。",
+      "selector": {
+        "paths": [
+          "/dev/console"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 4
+      }
+    },
+    {
+      "id": "device_nodes-0001b",
+      "checker": "device_nodes",
+      "reference": "centos",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/tty[0-9]*"
+      ],
+      "owner": "root",
+      "group": "tty",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0620"
+        }
+      ],
+      "capabilities": [],
+      "description": "终端承载登录会话与内核消息；组或其他用户可写时可注入输入或读取屏幕内容，造成会话劫持或信息泄露。",
+      "selector": {
+        "paths": [
+          "/dev/tty[0-9]*"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 4
+      }
+    },
+    {
+      "id": "device_nodes-0002",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/vcs*",
+        "/dev/vcsa*",
+        "/dev/vcsu*"
+      ],
+      "owner": "root",
+      "group": "tty",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0660"
+        }
+      ],
+      "capabilities": [],
+      "description": "虚拟控制台快照可泄露当前屏幕中的凭据或敏感信息。",
+      "selector": {
+        "paths": [
+          "/dev/vcs*",
+          "/dev/vcsa*",
+          "/dev/vcsu*"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 5
+      }
+    },
+    {
+      "id": "device_nodes-0003",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/ttyS*",
+        "/dev/ttyUSB*",
+        "/dev/ttyACM*"
+      ],
+      "owner": "root",
+      "group": "dialout",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0660"
+        }
+      ],
+      "capabilities": [],
+      "description": "串口可直连设备、调试口或管理控制台；普通用户可读写时可接管通信或向控制台注入输入。",
+      "selector": {
+        "paths": [
+          "/dev/ttyS*",
+          "/dev/ttyUSB*",
+          "/dev/ttyACM*"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 6
+      }
+    },
+    {
+      "id": "device_nodes-0004",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/mem",
+        "/dev/port"
+      ],
+      "owner": "root",
+      "group": "kmem",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0640"
+        }
+      ],
+      "capabilities": [],
+      "description": "可直接访问物理内存或 I/O 端口；普通用户可读写时可提取内核数据或篡改设备状态，直接威胁系统完整性。",
+      "selector": {
+        "paths": [
+          "/dev/mem",
+          "/dev/port"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 7
+      }
+    },
+    {
+      "id": "device_nodes-0005",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/nvram"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "普通用户可写时可篡改固件启动参数，影响安全启动或下次引导。",
+      "selector": {
+        "paths": [
+          "/dev/nvram"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 8
+      }
+    },
+    {
+      "id": "device_nodes-0006",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/kmsg",
+        "/dev/autofs"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0644"
+        }
+      ],
+      "capabilities": [],
+      "description": "kmsg 可写时可伪造内核日志，可读可能暴露内核地址和调试信息；autofs 权限放宽时可干扰自动挂载请求或触发异常内核处理。",
+      "selector": {
+        "paths": [
+          "/dev/kmsg",
+          "/dev/autofs"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 9
+      }
+    },
+    {
+      "id": "device_nodes-0007",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/uinput",
+        "/dev/uhid"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "普通用户可写时可注入输入事件或伪造 HID 设备，绕过交互式授权。",
+      "selector": {
+        "paths": [
+          "/dev/uinput",
+          "/dev/uhid"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 10
+      }
+    },
+    {
+      "id": "device_nodes-0008",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/cpu_dma_latency",
+        "/dev/cpu_wakeup_latency"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "普通用户可写时可影响 CPU 实时性和计时精度，造成拒绝服务。",
+      "selector": {
+        "paths": [
+          "/dev/cpu_dma_latency",
+          "/dev/cpu_wakeup_latency"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 11
+      }
+    },
+    {
+      "id": "device_nodes-0009",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/snapshot",
+        "/dev/hw_random",
+        "/dev/hwrng",
+        "/dev/mcelog"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "snapshot 可读写休眠镜像，其他节点暴露硬件随机源或硬件错误信息；权限放宽可泄露或替换内存内容。",
+      "selector": {
+        "paths": [
+          "/dev/snapshot",
+          "/dev/hw_random",
+          "/dev/hwrng",
+          "/dev/mcelog"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 12
+      }
+    },
+    {
+      "id": "device_nodes-0010",
+      "checker": "device_nodes",
+      "reference": "centos",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/rtc0"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "普通用户可写时可修改硬件时钟或精密时间源，破坏日志时间线、证书校验和依赖时间的认证。",
+      "selector": {
+        "paths": [
+          "/dev/rtc0"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 13
+      }
+    },
+    {
+      "id": "device_nodes-0010",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/rtc[0-9]*",
+        "/dev/ptp[0-9]*"
+      ],
+      "owner": "root",
+      "group": "clock",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0660"
+        }
+      ],
+      "capabilities": [],
+      "description": "普通用户可写时可修改硬件时钟或精密时间源，破坏日志时间线、证书校验和依赖时间的认证。",
+      "selector": {
+        "paths": [
+          "/dev/rtc[0-9]*",
+          "/dev/ptp[0-9]*"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 13
+      }
+    },
+    {
+      "id": "device_nodes-0011",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/sd*",
+        "/dev/vd*",
+        "/dev/nvme*",
+        "/dev/mmcblk*",
+        "/dev/dm-*",
+        "/dev/mapper/*"
+      ],
+      "owner": "root",
+      "group": "disk",
+      "modes": [
+        {
+          "kind": "block",
+          "mode": "0660"
+        }
+      ],
+      "capabilities": [],
+      "description": "disk 组可绕过文件系统直接读写整盘，等同绕开全部 DAC，可篡改系统或窃取数据。/dev/mapper/control 是设备映射管理接口，单独按控制节点校验。",
+      "selector": {
+        "paths": [
+          "/dev/sd*",
+          "/dev/vd*",
+          "/dev/nvme*",
+          "/dev/mmcblk*",
+          "/dev/dm-*",
+          "/dev/mapper/*"
+        ],
+        "exclude_paths": [
+          "/dev/mapper/control"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 14
+      }
+    },
+    {
+      "id": "device_nodes-0012",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/loop[0-9]*",
+        "/dev/loop-control",
+        "/dev/rawctl",
+        "/dev/raw[0-9]*"
+      ],
+      "owner": "root",
+      "group": "disk",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0660"
+        },
+        {
+          "kind": "block",
+          "mode": "0660"
+        }
+      ],
+      "capabilities": [],
+      "description": "普通用户可写时可挂载任意镜像，或经 raw 设备绕过页缓存读写块设备。",
+      "selector": {
+        "paths": [
+          "/dev/loop[0-9]*",
+          "/dev/loop-control",
+          "/dev/rawctl",
+          "/dev/raw[0-9]*"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 15
+      }
+    },
+    {
+      "id": "device_nodes-0025",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/btrfs-control",
+        "/dev/mapper/control"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "设备映射与文件系统控制接口。普通用户可写时可下发设备映射或 btrfs 管理命令，绕过块设备访问控制、破坏存储数据，严重时可提权。",
+      "selector": {
+        "paths": [
+          "/dev/btrfs-control",
+          "/dev/mapper/control"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 16
+      }
+    },
+    {
+      "id": "device_nodes-0013",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/sr*",
+        "/dev/sg*"
+      ],
+      "owner": "root",
+      "group": "cdrom",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0660"
+        },
+        {
+          "kind": "block",
+          "mode": "0660"
+        }
+      ],
+      "capabilities": [],
+      "description": "cdrom 组可读取光盘介质，sg 还可下发 SCSI 命令；权限过宽时可影响设备固件或存储状态。",
+      "selector": {
+        "paths": [
+          "/dev/sr*",
+          "/dev/sg*"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 17
+      }
+    },
+    {
+      "id": "device_nodes-0014",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/input/event*",
+        "/dev/input/mouse*",
+        "/dev/input/mice"
+      ],
+      "owner": "root",
+      "group": "input",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0660"
+        }
+      ],
+      "capabilities": [],
+      "description": "input 组可读取全部键盘和鼠标输入，等同记录口令与操作。",
+      "selector": {
+        "paths": [
+          "/dev/input/event*",
+          "/dev/input/mouse*",
+          "/dev/input/mice"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 18
+      }
+    },
+    {
+      "id": "device_nodes-0015",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/dri/card*",
+        "/dev/fb*"
+      ],
+      "owner": "root",
+      "group": "video",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0660"
+        }
+      ],
+      "capabilities": [],
+      "description": "video 组可读写显存和帧缓冲，截获画面或破坏显示内容。",
+      "selector": {
+        "paths": [
+          "/dev/dri/card*",
+          "/dev/fb*"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 19
+      }
+    },
+    {
+      "id": "device_nodes-0016",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/dri/renderD*"
+      ],
+      "owner": "root",
+      "group": "render",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0660"
+        }
+      ],
+      "capabilities": [],
+      "description": "render 组可提交 GPU 任务；跨用户共享会带来资源争用和 GPU 侧数据泄露风险。",
+      "selector": {
+        "paths": [
+          "/dev/dri/renderD*"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 20
+      }
+    },
+    {
+      "id": "device_nodes-0017",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/snd/*"
+      ],
+      "owner": "root",
+      "group": "audio",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0660"
+        }
+      ],
+      "capabilities": [],
+      "description": "普通用户可读写时可录音、放音并修改混音控制，窃听麦克风或破坏音频服务。",
+      "selector": {
+        "paths": [
+          "/dev/snd/*"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 21
+      }
+    },
+    {
+      "id": "device_nodes-0018",
+      "checker": "device_nodes",
+      "reference": "ubuntu",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/kvm",
+        "/dev/vhost-net",
+        "/dev/vhost-vsock",
+        "/dev/udmabuf",
+        "/dev/vfio/vfio"
+      ],
+      "owner": "root",
+      "group": "kvm",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0660"
+        }
+      ],
+      "capabilities": [],
+      "description": "普通用户可访问时可创建虚拟机或承载虚拟化数据面，绕过设备隔离、读取虚拟机内存或劫持网络数据。",
+      "selector": {
+        "paths": [
+          "/dev/kvm",
+          "/dev/vhost-net",
+          "/dev/vhost-vsock",
+          "/dev/udmabuf",
+          "/dev/vfio/vfio"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 22
+      }
+    },
+    {
+      "id": "device_nodes-0018",
+      "checker": "device_nodes",
+      "reference": "centos",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/kvm",
+        "/dev/vhost-net",
+        "/dev/vhost-vsock",
+        "/dev/udmabuf",
+        "/dev/vfio/vfio"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "普通用户可访问时可创建虚拟机或承载虚拟化数据面，绕过设备隔离、读取虚拟机内存或劫持网络数据。",
+      "selector": {
+        "paths": [
+          "/dev/kvm",
+          "/dev/vhost-net",
+          "/dev/vhost-vsock",
+          "/dev/udmabuf",
+          "/dev/vfio/vfio"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 22
+      }
+    },
+    {
+      "id": "device_nodes-0019",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/rfkill"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0664"
+        }
+      ],
+      "capabilities": [],
+      "description": "其他用户可写时可关闭管理网络、蓝牙或无线连接，造成拒绝服务。",
+      "selector": {
+        "paths": [
+          "/dev/rfkill"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 23
+      }
+    },
+    {
+      "id": "device_nodes-0020",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/tpm[0-9]*"
+      ],
+      "owner": "tss",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0660"
+        }
+      ],
+      "capabilities": [],
+      "description": "tss 用户可直接向 TPM 发送命令或占用会话，若账户被复用可读取或干扰密钥、度量和证明服务。",
+      "selector": {
+        "paths": [
+          "/dev/tpm[0-9]*"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 24
+      }
+    },
+    {
+      "id": "device_nodes-0021",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/tpmrm[0-9]*"
+      ],
+      "owner": "tss",
+      "group": "tss",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0660"
+        }
+      ],
+      "capabilities": [],
+      "description": "tss 用户可直接向 TPM 发送命令或占用会话，若账户被复用可读取或干扰密钥、度量和证明服务。",
+      "selector": {
+        "paths": [
+          "/dev/tpmrm[0-9]*"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 24
+      }
+    },
+    {
+      "id": "device_nodes-0022",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/sgx_enclave",
+        "/dev/sgx_vepc"
+      ],
+      "owner": "root",
+      "group": "sgx",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0660"
+        }
+      ],
+      "capabilities": [],
+      "description": "sgx 组可创建 enclave 或分配 EPC 页，涉及机密计算数据和平台资源，只应授予专用运行时账户。",
+      "selector": {
+        "paths": [
+          "/dev/sgx_enclave",
+          "/dev/sgx_vepc"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 25
+      }
+    },
+    {
+      "id": "device_nodes-0023",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/bus/usb/**"
+      ],
+      "owner": "usbmux",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0664"
+        }
+      ],
+      "capabilities": [],
+      "description": "普通用户获得写权限后可访问 Apple 设备服务和用户数据。",
+      "selector": {
+        "paths": [
+          "/dev/bus/usb/**"
+        ],
+        "products": [
+          "5ac/12[9a][0-9a-f]/*",
+          "5ac/8600/*"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 26
+      }
+    },
+    {
+      "id": "device_nodes-0026",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/lp[0-9]*"
+      ],
+      "owner": "root",
+      "group": "lp",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0660"
+        }
+      ],
+      "capabilities": [],
+      "description": "lp 组可向打印机发送作业和控制命令；权限放宽到普通用户时可注入打印内容或破坏打印服务。",
+      "selector": {
+        "paths": [
+          "/dev/lp[0-9]*"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 27
+      }
+    },
+    {
+      "id": "device_nodes-0027",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/bus/usb/**"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0664"
+        }
+      ],
+      "capabilities": [],
+      "description": "普通用户获得写权限后可向 USB 设备发送控制请求，伪造设备操作或破坏外设通信；仅允许其他用户只读。",
+      "selector": {
+        "paths": [
+          "/dev/bus/usb/**"
+        ],
+        "devtypes": [
+          "usb_device"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 28
+      }
+    },
+    {
+      "id": "device_nodes-0028",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/cpu/[0-9]*/cpuid",
+        "/dev/cpu/[0-9]*/msr",
+        "/dev/usbmon[0-9]*",
+        "/dev/hidraw*",
+        "/dev/dma_heap/*",
+        "/dev/ppp",
+        "/dev/vhci"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "CPU/MSR、USB 监控、HID 原始设备、DMA 堆和 PPP 等控制节点可读取高敏感数据或直接操作内核与硬件；普通用户可访问时可扩大信息泄露、拒绝服务或提权攻击面。",
+      "selector": {
+        "paths": [
+          "/dev/cpu/[0-9]*/cpuid",
+          "/dev/cpu/[0-9]*/msr",
+          "/dev/usbmon[0-9]*",
+          "/dev/hidraw*",
+          "/dev/dma_heap/*",
+          "/dev/ppp",
+          "/dev/vhci"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 29
+      }
+    },
+    {
+      "id": "device_nodes-0024",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/**"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0600"
+        }
+      ],
+      "capabilities": [],
+      "description": "普通用户可写时可改变专用硬件状态、注入 I2C/PPP 流量或破坏系统可用性。",
+      "selector": {
+        "fallback": true,
+        "subsystems": [
+          "misc",
+          "i2c-dev",
+          "ppp"
+        ],
+        "exclude_paths": [
+          "/dev/fuse",
+          "/dev/net/tun"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 30
+      }
+    },
+    {
+      "id": "udev-0001",
+      "checker": "udev",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "TAG+=uaccess"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [],
+      "description": "匹配过宽时，本地登录用户可获得设备长期访问权，绕过 video、audio、input、kvm 等组的授权设计。",
+      "directives": [
+        "TAG+=uaccess"
+      ],
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 33
+      }
+    },
+    {
+      "id": "udev-0002",
+      "checker": "udev",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "RUN{builtin}+=uaccess"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [],
+      "description": "该内建项本身不提供 root 权限；被替换或规则被放宽时会导致会话 ACL 不生效或残留。",
+      "directives": [
+        "RUN{builtin}+=uaccess"
+      ],
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 34
+      }
+    },
+    {
+      "id": "udev-0003",
+      "checker": "udev",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "RUN+=external"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [],
+      "description": "程序或其依赖可被普通用户替换时，插拔设备即可形成 root 代码执行，直接提权。",
+      "directives": [
+        "RUN+=external"
+      ],
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 35
+      }
+    },
+    {
+      "id": "udev-0004",
+      "checker": "udev",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "IMPORT{program}=external"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [],
+      "description": "程序可控或输出可注入属性时可改变后续规则匹配和权限决策，间接造成设备越权或 root 代码执行。",
+      "directives": [
+        "IMPORT{program}=external"
+      ],
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 36
       }
     }
   ]

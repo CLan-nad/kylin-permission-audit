@@ -1,13 +1,23 @@
+import json
+
 from kylin_audit.checkers.capabilities import check_capabilities
 from kylin_audit.checkers.dac import check_dac
+from kylin_audit.checkers.device_nodes import check_device_nodes, selector_matches
 from kylin_audit.checkers.suid import check_suid
+from kylin_audit.checkers.udev import check_udev
 from kylin_audit.checkers.utils import mode_result, mode_specs_result, path_matches
-from kylin_audit.models import ActualResource, BaselineRule, ModeSpec, Status
+from kylin_audit.models import ActualResource, BaselineRule, ManagedTarget, ModeSpec, Status
 from kylin_audit.checkers.utils import parse_capabilities
 from kylin_audit.collector.collect import (
+    CAPABILITY_COMMAND,
+    DEVICE_COMMAND,
+    SUID_COMMAND,
     SYSTEM_COMMAND,
+    UDEV_COMMAND,
     _capability_resources,
+    _dac_command,
     _dac_resources,
+    _json_resources,
     collect,
 )
 from kylin_audit.collector.runner import Runner
@@ -28,6 +38,8 @@ def make_rule(**kwargs):
         "capabilities": (),
         "note": "",
         "row_number": 2,
+        "group_policy": "exact",
+        "managed_targets": (),
     }
     values.update(kwargs)
     return BaselineRule(**values)
@@ -39,6 +51,13 @@ def test_mode_result_basic() -> None:
     assert mode_result(0o777, 0o755) is Status.FAIL
 
 
+def test_allow_extra_exec_only_relaxes_extra_execute_bits() -> None:
+    assert mode_result(0o755, 0o644, allow_extra_exec=True) is Status.PASS
+    assert mode_result(0o555, 0o644, allow_extra_exec=True) is Status.STRICTER
+    assert mode_result(0o775, 0o644, allow_extra_exec=True) is Status.FAIL
+    assert mode_result(0o675, 0o644, allow_extra_exec=True) is Status.FAIL
+
+
 def test_mode_specs_accepts_documented_alternatives() -> None:
     specs = (ModeSpec("file", 0o644), ModeSpec("file", 0o755))
     assert mode_specs_result(0o755, "file", specs) is Status.PASS
@@ -46,9 +65,35 @@ def test_mode_specs_accepts_documented_alternatives() -> None:
     assert mode_specs_result(0o777, "file", specs) is Status.FAIL
 
 
+def test_mode_specs_distinguish_directory_and_file_rules() -> None:
+    specs = (ModeSpec("dir", 0o755), ModeSpec("file", 0o644))
+    assert mode_specs_result(0o755, "dir", specs) is Status.PASS
+    assert mode_specs_result(0o644, "file", specs) is Status.PASS
+    assert mode_specs_result(0o755, "file", specs) is Status.FAIL
+
+
 def test_dac_parser_supports_literal_stat_tabs() -> None:
     resources = _dac_resources("/usr\\troot\\troot\\t755\\t目录\n")
     assert resources == [ActualResource("/usr", "root", "root", 0o755, "dir")]
+
+
+def test_dac_parser_supports_mixed_stat_separators() -> None:
+    stdout = (
+        "/usr/lib/systemd/system/example.service\\tkylin\\tkylin\\t666"
+        "\\tcharacter special file\t/dev/null\tfollowed-symlink\n"
+    )
+    resources = _dac_resources(stdout)
+
+    assert resources == [
+        ActualResource(
+            "/usr/lib/systemd/system/example.service",
+            "kylin",
+            "kylin",
+            0o666,
+            "other",
+            target="/dev/null",
+        )
+    ]
 
 
 def test_path_wildcard_does_not_cross_directory_boundary() -> None:
@@ -71,6 +116,36 @@ def test_dac_parser_maps_empty_files_and_broken_links() -> None:
     resources = _dac_resources(stdout)
     assert resources[0].kind == "file"
     assert resources[1].kind == "symlink"
+
+
+def test_dac_parser_extracts_symlink_target() -> None:
+    stdout = (
+        "/usr/lib/systemd/system/example.service\troot\troot\t777\tsymbolic link\t"
+        "'/usr/lib/systemd/system/example.service' -> '/dev/null'\n"
+    )
+    resources = _dac_resources(stdout)
+
+    assert resources[0].kind == "symlink"
+    assert resources[0].target == "/dev/null"
+
+
+def test_dac_parser_keeps_target_for_followed_symlink() -> None:
+    stdout = (
+        "/usr/lib/systemd/system/example.service\troot\troot\t644\tregular file\t"
+        "/dev/null\tfollowed-symlink\n"
+    )
+    resources = _dac_resources(stdout)
+
+    assert resources[0].kind == "file"
+    assert resources[0].target == "/dev/null"
+
+
+def test_dac_command_follows_existing_symlink_and_keeps_target() -> None:
+    command = _dac_command(["/usr/lib/systemd/system/*"])
+
+    assert "readlink --" in command
+    assert "stat -Lc" in command
+    assert "stat -c" in command
 
 
 def test_collect_keeps_partial_dac_results() -> None:
@@ -113,6 +188,39 @@ def test_capability_parser_ignores_assignment_marker() -> None:
     assert resources[0].capabilities == ("cap_net_raw+ep",)
 
 
+def test_collect_keeps_partial_capability_results() -> None:
+    class PartialCapabilityRunner(Runner):
+        def run(self, command: str, input_text: str | None = None) -> Evidence:
+            if command == SYSTEM_COMMAND:
+                return Evidence(command, 0, "hostname=host\n", "", 1)
+            if command == SUID_COMMAND:
+                return Evidence(command, 0, "", "", 1)
+            if command == CAPABILITY_COMMAND:
+                return Evidence(
+                    command,
+                    1,
+                    "/usr/bin/ping = cap_net_raw+ep\n",
+                    "find: '/etc/kyexectl': Operation not permitted\n",
+                    2,
+                )
+            return Evidence(command, 0, "", "", 1)
+
+    _, actual, evidence = collect(PartialCapabilityRunner(), [])
+
+    assert actual["capabilities"] == [
+        ActualResource(
+            "/usr/bin/ping",
+            "",
+            "",
+            0,
+            "file",
+            capabilities=("cap_net_raw+ep",),
+        )
+    ]
+    assert evidence[-1].exit_code == 1
+    assert "Operation not permitted" in evidence[-1].stderr
+
+
 def test_baseline_capability_syntax_is_normalized() -> None:
     assert parse_capabilities("cap_net_raw=ep") == ("cap_net_raw+ep",)
     assert parse_capabilities("cap_net_admin,cap_net_raw+p") == (
@@ -135,6 +243,216 @@ def test_dac_checker_flags_broken_link_for_review() -> None:
     findings = check_dac([rule], actual)
     assert findings[0].status is Status.NEED_REVIEW
     assert findings[0].message == "悬空符号链接，目标不存在，需人工确认。"
+
+
+def test_dac_checker_accepts_masked_systemd_unit() -> None:
+    rule = make_rule(
+        patterns=("/usr/lib/systemd/system/*",),
+        modes=(ModeSpec("dir", 0o755), ModeSpec("file", 0o644)),
+    )
+    actual = [
+        ActualResource(
+            "/usr/lib/systemd/system/example.service",
+            "kylin",
+            "kylin",
+            0o666,
+            "other",
+            target="/dev/null",
+        )
+    ]
+
+    findings = check_dac([rule], actual)
+
+    assert findings[0].status is Status.PASS
+    assert "已屏蔽系统单元" in findings[0].message
+
+
+def test_dac_checker_reviews_symlink_to_other_target() -> None:
+    rule = make_rule(patterns=("/usr/lib/systemd/system/*",))
+    actual = [
+        ActualResource(
+            "/usr/lib/systemd/system/example.service",
+            "root",
+            "root",
+            0o777,
+            "symlink",
+            target="/opt/example.service",
+        )
+    ]
+
+    findings = check_dac([rule], actual)
+
+    assert findings[0].status is Status.NEED_REVIEW
+    assert "/opt/example.service" in findings[0].message
+    assert "悬空符号链接" in findings[0].message
+
+
+def test_dac_group_no_write_allows_read_only_group_difference() -> None:
+    rule = make_rule(group_policy="no_write")
+    actual = [ActualResource("/usr/bin/test", "root", "pegasus", 0o755, "file")]
+    findings = check_dac([rule], actual)
+
+    assert findings[0].status is Status.PASS
+    assert findings[0].baseline["group_policy"] == "no_write"
+    assert "属组不同于默认值，但非属主用户不具有写权限" in findings[0].message
+
+
+def test_dac_group_no_write_rejects_writable_group() -> None:
+    rule = make_rule(group_policy="no_write")
+    actual = [ActualResource("/usr/bin/test", "root", "pegasus", 0o775, "file")]
+    findings = check_dac([rule], actual)
+
+    assert findings[0].status is Status.FAIL
+    assert "非属主用户仍具有写权限" in findings[0].message
+
+
+def test_dac_group_no_write_rejects_writable_other_users() -> None:
+    rule = make_rule(group_policy="no_write")
+    actual = [ActualResource("/usr/bin/test", "root", "pegasus", 0o757, "file")]
+    findings = check_dac([rule], actual)
+
+    assert findings[0].status is Status.FAIL
+    assert "非属主用户仍具有写权限" in findings[0].message
+
+
+def test_dac_group_no_write_still_requires_expected_owner() -> None:
+    rule = make_rule(group_policy="no_write")
+    actual = [ActualResource("/usr/bin/test", "kylin", "pegasus", 0o755, "file")]
+    findings = check_dac([rule], actual)
+
+    assert findings[0].status is Status.FAIL
+    assert "属主不符合基线" in findings[0].message
+
+
+def test_dac_keeps_owner_and_group_errors_in_message() -> None:
+    rule = make_rule()
+    actual = [ActualResource("/usr/bin/test", "kylin", "kylin", 0o755, "file")]
+    findings = check_dac([rule], actual)
+
+    assert findings[0].status is Status.FAIL
+    assert "属主不符合基线" in findings[0].message
+    assert "属组不符合基线" in findings[0].message
+    assert not findings[0].message.startswith("符合基线。")
+
+
+def _managed_resolv_rule() -> BaselineRule:
+    return make_rule(
+        patterns=("/etc/resolv.conf",),
+        modes=(ModeSpec("file", 0o644),),
+        managed_targets=(
+            ManagedTarget(
+                "/run/systemd/resolve/resolv.conf",
+                "systemd-resolve",
+                "systemd-resolve",
+            ),
+        ),
+    )
+
+
+def test_dac_managed_target_accepts_expected_ownership() -> None:
+    actual = [
+        ActualResource(
+            "/etc/resolv.conf",
+            "systemd-resolve",
+            "systemd-resolve",
+            0o644,
+            "file",
+            target="/run/systemd/resolve/resolv.conf",
+        )
+    ]
+
+    findings = check_dac([_managed_resolv_rule()], actual)
+
+    assert findings[0].status is Status.PASS
+    assert findings[0].baseline["managed_targets"] == [
+        {
+            "path": "/run/systemd/resolve/resolv.conf",
+            "owner": "systemd-resolve",
+            "group": "systemd-resolve",
+        }
+    ]
+
+
+def test_dac_managed_target_rejects_unexpected_link_target() -> None:
+    actual = [
+        ActualResource(
+            "/etc/resolv.conf",
+            "systemd-resolve",
+            "systemd-resolve",
+            0o644,
+            "file",
+            target="/tmp/resolv.conf",
+        )
+    ]
+
+    findings = check_dac([_managed_resolv_rule()], actual)
+
+    assert findings[0].status is Status.FAIL
+    assert "属主不符合基线" in findings[0].message
+    assert "属组不符合基线" in findings[0].message
+
+
+def test_dac_managed_target_still_checks_group() -> None:
+    actual = [
+        ActualResource(
+            "/etc/resolv.conf",
+            "systemd-resolve",
+            "kylin",
+            0o644,
+            "file",
+            target="/run/systemd/resolve/resolv.conf",
+        )
+    ]
+
+    findings = check_dac([_managed_resolv_rule()], actual)
+
+    assert findings[0].status is Status.FAIL
+    assert "属组不符合基线" in findings[0].message
+
+
+def test_dac_managed_target_still_checks_mode() -> None:
+    actual = [
+        ActualResource(
+            "/etc/resolv.conf",
+            "systemd-resolve",
+            "systemd-resolve",
+            0o664,
+            "file",
+            target="/run/systemd/resolve/resolv.conf",
+        )
+    ]
+
+    findings = check_dac([_managed_resolv_rule()], actual)
+
+    assert findings[0].status is Status.FAIL
+    assert "权限位比基线宽松" in findings[0].message
+
+
+def test_dac_managed_rule_accepts_plain_root_owned_file() -> None:
+    actual = [
+        ActualResource("/etc/resolv.conf", "root", "root", 0o644, "file")
+    ]
+
+    findings = check_dac([_managed_resolv_rule()], actual)
+
+    assert findings[0].status is Status.PASS
+
+
+def test_dac_managed_target_resolves_relative_link() -> None:
+    actual = [
+        ActualResource(
+            "/etc/resolv.conf",
+            "systemd-resolve",
+            "systemd-resolve",
+            0o644,
+            "file",
+            target="../run/systemd/resolve/resolv.conf",
+        )
+    ]
+
+    findings = check_dac([_managed_resolv_rule()], actual)
+
+    assert findings[0].status is Status.PASS
 
 
 def test_suid_checker_rejects_extra_resource() -> None:
@@ -174,3 +492,249 @@ def test_capability_checker_rejects_extra_capability() -> None:
     ]
     findings = check_capabilities([rule], actual, "centos")
     assert findings[0].status is Status.FAIL
+
+
+def _device_rule(**kwargs) -> BaselineRule:
+    values = {
+        "id": "device-test",
+        "checker": "device_nodes",
+        "sheet": "设备节点权限基线",
+        "patterns": ("/dev/ttyS0",),
+        "owner": "root",
+        "group": "tty",
+        "modes": (ModeSpec("char", 0o620),),
+        "selector": {"paths": ["/dev/ttyS0"]},
+    }
+    values.update(kwargs)
+    return make_rule(**values)
+
+
+def test_device_selector_matches_udev_metadata_and_excludes_paths() -> None:
+    resource = ActualResource(
+        "/dev/some-device",
+        "root",
+        "root",
+        0o600,
+        "char",
+        attributes={"subsystem": "misc", "kernel": "some-device"},
+    )
+    selector = {
+        "subsystems": ["misc"],
+        "kernel": ["some-*"],
+        "exclude_paths": ["/dev/fuse"],
+    }
+
+    assert selector_matches(resource, selector)
+    assert not selector_matches(
+        ActualResource(
+            "/dev/fuse",
+            "root",
+            "root",
+            0o666,
+            "char",
+            attributes={"subsystem": "misc", "kernel": "fuse"},
+        ),
+        selector,
+    )
+
+
+def test_specific_device_rule_wins_before_fallback() -> None:
+    fallback = _device_rule(
+        id="device-fallback",
+        owner="root",
+        group="root",
+        modes=(ModeSpec("char", 0o600),),
+        selector={"fallback": True, "subsystems": ["tty"]},
+    )
+    specific = _device_rule(id="device-specific")
+    resource = ActualResource(
+        "/dev/ttyS0",
+        "root",
+        "tty",
+        0o620,
+        "char",
+        attributes={"subsystem": "tty", "kernel": "ttyS0"},
+    )
+
+    findings = check_device_nodes([fallback, specific], [resource])
+
+    assert findings[0].status is Status.PASS
+    assert findings[0].baseline["id"] == "device-specific"
+
+
+def test_device_fallback_can_exclude_path() -> None:
+    fallback = _device_rule(
+        id="device-fallback",
+        owner="root",
+        group="root",
+        modes=(ModeSpec("char", 0o600),),
+        selector={
+            "fallback": True,
+            "subsystems": ["misc"],
+            "exclude_paths": ["/dev/fuse"],
+        },
+    )
+    resource = ActualResource(
+        "/dev/fuse",
+        "root",
+        "root",
+        0o666,
+        "char",
+        attributes={"subsystem": "misc", "kernel": "fuse"},
+    )
+
+    findings = check_device_nodes([fallback], [resource])
+
+    assert findings[0].status is Status.NEED_REVIEW
+    assert findings[0].baseline == {}
+
+
+def test_device_checker_checks_owner_group_and_mode() -> None:
+    rule = _device_rule()
+    good = ActualResource(
+        "/dev/ttyS0",
+        "root",
+        "tty",
+        0o620,
+        "char",
+        attributes={"subsystem": "tty", "kernel": "ttyS0"},
+    )
+    bad = ActualResource(
+        "/dev/ttyS0",
+        "kylin",
+        "kylin",
+        0o666,
+        "char",
+        attributes={"subsystem": "tty", "kernel": "ttyS0"},
+    )
+
+    good_finding = check_device_nodes([rule], [good])[0]
+    bad_finding = check_device_nodes([rule], [bad])[0]
+
+    assert good_finding.status is Status.PASS
+    assert bad_finding.status is Status.FAIL
+    assert "权限位比基线宽松" in bad_finding.message
+    assert "属主不符合基线" in bad_finding.message
+    assert "属组不符合基线" in bad_finding.message
+
+
+def _udev_rule() -> BaselineRule:
+    return make_rule(
+        id="udev-test",
+        checker="udev",
+        sheet="设备节点权限基线",
+        patterns=("RUN+=external",),
+        owner=None,
+        group=None,
+        modes=(),
+        directives=("RUN+=external",),
+    )
+
+
+def test_udev_checker_reports_external_program_problem() -> None:
+    resource = ActualResource(
+        "/etc/udev/rules.d/99-test.rules",
+        "",
+        "",
+        0,
+        "file",
+        attributes={
+            "kind": "run_external",
+            "line": "8",
+            "problems": ["程序未使用绝对路径：helper"],
+            "reviews": [],
+        },
+    )
+
+    finding = check_udev([_udev_rule()], [resource])[0]
+
+    assert finding.status is Status.FAIL
+    assert "可被非 root 用户替换" in finding.message
+    assert "99-test.rules:8" in finding.message
+
+
+def test_udev_checker_reports_dynamic_rule_for_review() -> None:
+    resource = ActualResource(
+        "/etc/udev/rules.d/50-test.rules",
+        "",
+        "",
+        0,
+        "file",
+        attributes={
+            "kind": "run_external",
+            "line": "3",
+            "problems": [],
+            "reviews": ["命令包含 shell 变量或命令替换：/bin/sh -c $CMD"],
+        },
+    )
+
+    finding = check_udev([_udev_rule()], [resource])[0]
+
+    assert finding.status is Status.NEED_REVIEW
+    assert "需人工确认" in finding.message
+
+
+def test_udev_checker_returns_not_applicable_without_entries() -> None:
+    finding = check_udev([_udev_rule()], [])[0]
+
+    assert finding.status is Status.NOT_APPLICABLE
+    assert finding.actual == {"count": 0, "entries": []}
+
+
+def test_json_resource_parser_skips_invalid_modes() -> None:
+    resources = _json_resources(
+        json.dumps(
+            [
+                {"path": "/dev/bad", "mode": "not-octal", "kind": "char"},
+                {
+                    "path": "/dev/good",
+                    "mode": "660",
+                    "kind": "char",
+                    "attributes": {"subsystem": "misc"},
+                },
+            ]
+        )
+    )
+
+    assert [resource.path for resource in resources] == ["/dev/good"]
+    assert resources[0].mode == 0o660
+    assert resources[0].attributes["subsystem"] == "misc"
+
+
+def test_collect_routes_device_and_udev_inventories() -> None:
+    class InventoryRunner(Runner):
+        def run(self, command: str, input_text: str | None = None) -> Evidence:
+            if command == DEVICE_COMMAND:
+                output = json.dumps(
+                    [
+                        {
+                            "path": "/dev/ttyS0",
+                            "owner": "root",
+                            "group": "tty",
+                            "mode": "620",
+                            "kind": "char",
+                            "attributes": {"subsystem": "tty", "kernel": "ttyS0"},
+                        }
+                    ]
+                )
+                return Evidence(command, 0, output, "", 1)
+            if command == UDEV_COMMAND:
+                output = json.dumps(
+                    [
+                        {
+                            "path": "/etc/udev/rules.d/99-test.rules",
+                            "line": 2,
+                            "kind": "run_external",
+                            "problems": [],
+                            "reviews": [],
+                        }
+                    ]
+                )
+                return Evidence(command, 0, output, "", 1)
+            return Evidence(command, 0, "", "", 1)
+
+    rules = [_device_rule(), _udev_rule()]
+    _, actual, _ = collect(InventoryRunner(), rules)
+
+    assert actual["device_nodes"][0].path == "/dev/ttyS0"
+    assert actual["udev"][0].attributes["kind"] == "run_external"

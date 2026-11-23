@@ -3,7 +3,7 @@
 Kylin Linux 权限基线工程化排查工具。
 
 - 运行期只读取 JSON 基线，不依赖 Excel 解析库
-- 支持 DAC、SUID/SGID、文件 capability 三类检查
+- 支持 DAC、SUID/SGID、文件 capability、设备节点、udev 规则五类检查
 - 根据系统标识自动选择桌面版或服务器版参考基线
 - 在目标系统内只读采集并输出 JSON / HTML 报告
 
@@ -11,10 +11,10 @@ Kylin Linux 权限基线工程化排查工具。
 
 项目同时保留两份基线文件，用途不同：
 
-- `baselines/kylin-permission-baseline.xlsx`：人工查看、评审和维护的完整基线，包含尚未工程化的设备节点、systemd、cron、polkit 等内容。
-- `baselines/kylin-permission-baseline.json`：运行时唯一事实源，只包含当前已实现的 DAC、SUID/SGID、capability 规则。
+- `baselines/kylin-permission-baseline.xlsx`：人工查看、评审和维护的完整基线，同时包含 systemd、cron、polkit 等尚未工程化的内容。
+- `baselines/kylin-permission-baseline.json`：运行时唯一事实源，当前包含已实现的 DAC、SUID/SGID、capability、设备节点和 udev 规则。
 
-Excel 修改后不会在运行时自动转换。需要人工对照修改 JSON，再执行校验和回归测试。待基线结构稳定后，再考虑统一事实源或增加转换工具。
+Excel 修改后不会在运行时自动转换。需要人工对照修改 JSON，再执行校验和回归测试。当前尚未工程化的是 systemd 服务配置、cron 定时任务和 polkit 策略；待基线结构稳定后，再考虑统一事实源或增加转换工具。
 
 默认参考口径：
 

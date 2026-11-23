@@ -8,7 +8,7 @@
     h1 { font-size: 24px; }
     h2 { font-size: 18px; margin-top: 28px; }
     .meta { color: #555; font-size: 13px; }
-    .summary { display: grid; grid-template-columns: repeat(6, minmax(110px, 1fr)); gap: 8px; margin: 18px 0; }
+    .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 18px 0; }
     .summary div { border: 1px solid #ddd; padding: 10px; text-align: center; background: #fff; }
     .PASS { color: #0d6efd; }
     .STRICTER { color: #198754; }
@@ -30,6 +30,8 @@
     th { background: #f5f5f5; }
     code { white-space: pre-wrap; word-break: break-all; }
     .muted { color: #666; }
+    .cell-label { color: #555; font-weight: 600; }
+    .finding-impact { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #ddd; color: #333; }
   </style>
 </head>
 <body>
@@ -67,11 +69,11 @@
     <div class="group-body">
       <table>
         <thead>
-          <tr><th>类型</th><th>资源</th><th>基线</th><th>实测</th><th>说明</th></tr>
+          <tr><th>类型</th><th>资源</th><th>基线</th><th>实测</th><th>判定与影响</th></tr>
         </thead>
         <colgroup>
-          <col style="width: 12%"><col style="width: 31%"><col style="width: 21%">
-          <col style="width: 18%"><col style="width: 18%">
+          <col style="width: 12%"><col style="width: 27%"><col style="width: 19%">
+          <col style="width: 16%"><col style="width: 26%">
         </colgroup>
         <tbody>
           {% for finding in group.issues %}
@@ -80,7 +82,12 @@
               <td><code>{{ finding.resource }}</code></td>
               <td>{{ finding.baseline_text }}</td>
               <td>{{ finding.actual_text }}</td>
-              <td>{{ finding.message }}</td>
+              <td>
+                <div><span class="cell-label">判定：</span>{{ finding.message_text }}</div>
+                <div class="finding-impact">
+                  <span class="cell-label">{{ finding.impact_label }}：</span>{{ finding.impact_text }}
+                </div>
+              </td>
             </tr>
           {% endfor %}
         </tbody>

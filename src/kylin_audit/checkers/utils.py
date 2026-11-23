@@ -32,9 +32,11 @@ def _segments_match(path_parts: list[str], pattern_parts: list[str]) -> bool:
     return _segments_match(path_parts[1:], pattern_parts[1:])
 
 
-def mode_result(actual: int, expected: int) -> Status:
+def mode_result(actual: int, expected: int, *, allow_extra_exec: bool = False) -> Status:
     actual &= 0o7777
     expected &= 0o7777
+    if allow_extra_exec:
+        actual &= ~(0o111 & ~expected)
     if actual == expected:
         return Status.PASS
     if actual & ~expected:
@@ -72,7 +74,10 @@ def mode_specs_result(actual: int, kind: str, specs: tuple[ModeSpec, ...]) -> St
     candidates = [spec for spec in specs if spec.kind == "any" or spec.kind == kind]
     if not candidates:
         return Status.NEED_REVIEW
-    statuses = [mode_result(actual, spec.mode) for spec in candidates]
+    statuses = [
+        mode_result(actual, spec.mode, allow_extra_exec=spec.allow_extra_exec)
+        for spec in candidates
+    ]
     if Status.PASS in statuses:
         return Status.PASS
     if all(status is Status.FAIL for status in statuses):
@@ -88,6 +93,8 @@ def actual_dict(resource: ActualResource) -> dict[str, object]:
         "mode": format(resource.mode, "04o"),
         "kind": resource.kind,
         "capabilities": list(resource.capabilities),
+        "target": resource.target,
+        "attributes": dict(resource.attributes),
     }
 
 
@@ -101,14 +108,26 @@ def baseline_dict(rule: BaselineRule) -> dict[str, object]:
         "patterns": list(rule.patterns),
         "owner": rule.owner,
         "group": rule.group,
+        "group_policy": rule.group_policy,
+        "managed_targets": [
+            {
+                "path": target.path,
+                "owner": target.owner,
+                "group": target.group,
+            }
+            for target in rule.managed_targets
+        ],
         "modes": [
             {
                 "kind": spec.kind,
                 "mode": format(spec.mode, "04o"),
+                "allow_extra_exec": spec.allow_extra_exec,
             }
             for spec in rule.modes
         ],
         "capabilities": list(rule.capabilities),
+        "selector": rule.selector,
+        "directives": list(rule.directives),
         "note": rule.note,
         "row_number": rule.row_number,
     }

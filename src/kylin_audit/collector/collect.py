@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+import re
 import shlex
 from typing import Iterable, Sequence
 
 from kylin_audit.collector.runner import Runner
+from kylin_audit.collector.scripts import DEVICE_SCRIPT, UDEV_SCRIPT
 from kylin_audit.checkers.utils import parse_capabilities
 from kylin_audit.models import ActualResource, BaselineRule, Evidence
 
@@ -38,6 +40,9 @@ CAPABILITY_COMMAND = (
     "-o -path /sysroot \\) -prune -o -type f -exec getcap {} +"
 )
 
+DEVICE_COMMAND = "python3 - # kylin-device-inventory"
+UDEV_COMMAND = "python3 - # kylin-udev-inventory"
+
 
 def _json_resources(stdout: str) -> list[ActualResource]:
     try:
@@ -50,16 +55,51 @@ def _json_resources(stdout: str) -> list[ActualResource]:
     for value in values:
         if not isinstance(value, dict) or "path" not in value:
             continue
-        mode = value.get("mode", "0000")
-        if isinstance(mode, str):
-            mode = int(mode, 8)
+        raw_mode = value.get("mode", "0000")
+        try:
+            mode = int(raw_mode, 8) if isinstance(raw_mode, str) else int(raw_mode)
+        except (TypeError, ValueError):
+            continue
+        attributes = value.get("attributes")
+        if not isinstance(attributes, dict):
+            attributes = {}
+        for key in (
+            "line",
+            "condition",
+            "directive",
+            "kind",
+            "program",
+            "problems",
+            "reviews",
+            "subsystem",
+            "kernel",
+            "devtype",
+            "product",
+            "major",
+            "minor",
+        ):
+            if key in value and key not in attributes:
+                attributes[key] = value[key]
+        raw_capabilities = value.get("capabilities")
+        capabilities = (
+            tuple(str(item) for item in raw_capabilities)
+            if isinstance(raw_capabilities, list)
+            else ()
+        )
         resources.append(
             ActualResource(
                 path=str(value["path"]),
                 owner=str(value.get("owner", "")),
                 group=str(value.get("group", "")),
-                mode=int(mode),
+                mode=mode,
                 kind=str(value.get("kind", "other")),
+                capabilities=capabilities,
+                target=(
+                    str(value["target"])
+                    if isinstance(value.get("target"), str)
+                    else None
+                ),
+                attributes=attributes,
             )
         )
     return resources
@@ -79,10 +119,12 @@ def _dac_resources(stdout: str) -> list[ActualResource]:
     resources: list[ActualResource] = []
     seen: set[str] = set()
     for line in stdout.splitlines():
-        parts = line.split("\t") if "\t" in line else line.split("\\t")
-        if len(parts) != 5:
+        # ``stat -c`` leaves the two-character ``\t`` in its format, while the
+        # followed-symlink branch uses printf and emits real tabs. Support both.
+        parts = re.split(r"\\t|\t", line)
+        if len(parts) < 5:
             continue
-        path, owner, group, mode, file_type = parts
+        path, owner, group, mode, file_type = parts[:5]
         if path in seen:
             continue
         seen.add(path)
@@ -98,6 +140,13 @@ def _dac_resources(stdout: str) -> list[ActualResource]:
             kind = "symlink"
         else:
             kind = "other"
+        marker = parts[6] if len(parts) > 6 else ""
+        if marker == "followed-symlink":
+            target = parts[5].strip() or None
+        elif kind == "symlink" and len(parts) > 5:
+            target = _stat_link_target(parts[5])
+        else:
+            target = None
         resources.append(
             ActualResource(
                 path=path,
@@ -105,9 +154,21 @@ def _dac_resources(stdout: str) -> list[ActualResource]:
                 group=group,
                 mode=mode_value,
                 kind=kind,
+                target=target,
             )
         )
     return resources
+
+
+def _stat_link_target(stat_name: str) -> str | None:
+    """Extract the target from GNU stat's %N output."""
+    marker = " -> "
+    if marker not in stat_name:
+        return None
+    target = stat_name.split(marker, 1)[1].strip()
+    if len(target) >= 2 and target[0] == target[-1] and target[0] in "'\"`":
+        target = target[1:-1]
+    return target or None
 
 
 def _dac_command(patterns: list[str]) -> str:
@@ -117,8 +178,12 @@ def _dac_command(patterns: list[str]) -> str:
         f"for pattern in {quoted_patterns}; do "
         "for path in $pattern; do "
         "if [ -e \"$path\" ] || [ -L \"$path\" ]; then "
-        "stat -Lc '%n\\t%U\\t%G\\t%a\\t%F' -- \"$path\" || "
-        "stat -c '%n\\t%U\\t%G\\t%a\\t%F' -- \"$path\" || status=1; "
+        "if [ -L \"$path\" ]; then "
+        "target=$(readlink -- \"$path\" 2>/dev/null || true); "
+        "if line=$(stat -Lc '%n\\t%U\\t%G\\t%a\\t%F' -- \"$path\" 2>/dev/null); then "
+        "printf '%s\\t%s\\tfollowed-symlink\\n' \"$line\" \"$target\"; "
+        "else stat -c '%n\\t%U\\t%G\\t%a\\t%F\\t%N' -- \"$path\" || status=1; fi; "
+        "else stat -c '%n\\t%U\\t%G\\t%a\\t%F\\t%N' -- \"$path\" || status=1; fi; "
         "fi; done; done; exit $status"
     )
 
@@ -210,7 +275,26 @@ def collect(
 
     capability_evidence = runner.run(CAPABILITY_COMMAND)
     evidence.append(capability_evidence)
-    capabilities = _capability_resources(capability_evidence.stdout) if capability_evidence.exit_code == 0 else []
+    # find returns 1 when a protected directory cannot be traversed.  Its
+    # stdout still contains every capability result discovered before that
+    # error, so discarding it on a non-zero exit would create false negatives.
+    capabilities = _capability_resources(capability_evidence.stdout)
+
+    device_rules = [rule for rule in applicable_rules if rule.checker == "device_nodes"]
+    if device_rules:
+        device_evidence = runner.run(DEVICE_COMMAND, input_text=DEVICE_SCRIPT)
+        evidence.append(device_evidence)
+        devices = _json_resources(device_evidence.stdout)
+    else:
+        devices = []
+
+    udev_rules = [rule for rule in applicable_rules if rule.checker == "udev"]
+    if udev_rules:
+        udev_evidence = runner.run(UDEV_COMMAND, input_text=UDEV_SCRIPT)
+        evidence.append(udev_evidence)
+        udev = _json_resources(udev_evidence.stdout)
+    else:
+        udev = []
 
     return (
         system_info,
@@ -218,6 +302,8 @@ def collect(
             "dac": dac,
             "suid_sgid": suid,
             "capabilities": capabilities,
+            "device_nodes": devices,
+            "udev": udev,
         },
         evidence,
     )

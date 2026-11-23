@@ -12,11 +12,15 @@ import click
 from kylin_audit.baseline.loader import iter_rules, load_baseline, summarize
 from kylin_audit.checkers.capabilities import check_capabilities
 from kylin_audit.checkers.dac import check_dac
+from kylin_audit.checkers.device_nodes import check_device_nodes
 from kylin_audit.checkers.suid import check_suid
+from kylin_audit.checkers.udev import check_udev
 from kylin_audit.collector.collect import (
     CAPABILITY_COMMAND,
+    DEVICE_COMMAND,
     SUID_COMMAND,
     SYSTEM_COMMAND,
+    UDEV_COMMAND,
     collect,
     parse_system_info,
 )
@@ -85,13 +89,51 @@ def _command_checker(command: str) -> str:
         return "suid_sgid"
     if command == CAPABILITY_COMMAND:
         return "capabilities"
+    if command.startswith(DEVICE_COMMAND):
+        return "device_nodes"
+    if command.startswith(UDEV_COMMAND):
+        return "udev"
     if command.startswith("LC_ALL=C; shopt -s globstar"):
         return "dac"
     return command.split(None, 1)[0] if command else "unknown"
 
 
+_COLLECTION_RESOURCE_LABELS = {
+    "system": "系统信息采集",
+    "dac": "文件属主与权限位采集",
+    "suid_sgid": "SUID/SGID 全盘扫描",
+    "capabilities": "文件 capability 全盘扫描",
+    "device_nodes": "设备节点权限采集",
+    "udev": "udev 特殊指令采集",
+}
+
+
+def _collection_finding(item, reference: str) -> Finding | None:
+    if item.exit_code == 0:
+        return None
+    checker = _command_checker(item.command)
+    detail = item.stderr.strip() or "命令未提供错误详情。"
+    status = Status.COLLECT_ERROR
+    message = f"采集失败（退出码 {item.exit_code}）：{detail}"
+    return Finding(
+        checker=checker,
+        reference=reference,
+        resource=_COLLECTION_RESOURCE_LABELS.get(checker, item.command),
+        baseline={},
+        actual={},
+        status=status,
+        message=message,
+    )
+
+
 def _rules_by_checker(rules: list[BaselineRule]) -> dict[str, list[BaselineRule]]:
-    grouped = {"dac": [], "suid_sgid": [], "capabilities": []}
+    grouped = {
+        "dac": [],
+        "suid_sgid": [],
+        "capabilities": [],
+        "device_nodes": [],
+        "udev": [],
+    }
     for rule in rules:
         grouped[rule.checker].append(rule)
     return grouped
@@ -212,20 +254,15 @@ def scan(
             resolved.reference,
         )
     )
+    findings.extend(
+        check_device_nodes(grouped_rules["device_nodes"], actual["device_nodes"])
+    )
+    findings.extend(check_udev(grouped_rules["udev"], actual["udev"]))
 
     for item in evidence:
-        if item.exit_code != 0:
-            findings.append(
-                Finding(
-                    checker=_command_checker(item.command),
-                    reference=resolved.reference,
-                    resource=item.command,
-                    baseline={},
-                    actual={},
-                    status=Status.COLLECT_ERROR,
-                    message=item.stderr or "采集命令执行失败。",
-                )
-            )
+        collection_finding = _collection_finding(item, resolved.reference)
+        if collection_finding is not None:
+            findings.append(collection_finding)
 
     scan_time = datetime.now(timezone.utc).isoformat()
     output = Path(output_dir or f"outputs/scan-{datetime.now().strftime('%Y%m%d-%H%M%S')}")

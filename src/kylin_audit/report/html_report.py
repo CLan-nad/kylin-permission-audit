@@ -21,10 +21,19 @@ CHECKER_LABELS = {
     "dac": "文件属主与权限位",
     "suid_sgid": "SUID/SGID",
     "capabilities": "capability",
+    "device_nodes": "设备节点权限",
+    "udev": "udev 规则",
     "system": "系统信息",
 }
 
-_KIND_LABELS = {"any": "任意", "file": "文件", "dir": "目录"}
+_KIND_LABELS = {
+    "any": "任意",
+    "file": "文件",
+    "dir": "目录",
+    "symlink": "符号链接",
+    "char": "字符设备",
+    "block": "块设备",
+}
 
 _STATUS_ORDER = {
     "FAIL": 0,
@@ -45,6 +54,14 @@ _SUMMARY_ORDER = (
 
 _EXPANDED_STATUSES = {"FAIL", "COLLECT_ERROR", "NEED_REVIEW"}
 
+_IMPACT_FALLBACKS = {
+    "dac": "该资源的属主或权限偏离基线，可能导致未授权读取、篡改或替换；具体后果需结合资源用途评估。",
+    "suid_sgid": "该文件带有白名单外的 SUID/SGID 权限；若程序存在缺陷或可被替换，可能被用于提升权限。",
+    "capabilities": "该文件拥有白名单外的 capability；若程序可被利用，可能绕过文件权限限制或执行特权操作。",
+    "device_nodes": "该设备节点的属主、属组或权限位偏离基线，可能让普通用户读写设备，造成数据泄露、系统篡改或提权。",
+    "udev": "udev 特殊指令可能执行可被普通用户替换的程序，或以过宽条件授予设备访问权限，严重时可导致 root 代码执行。",
+}
+
 
 def _kind_label(kind: Any) -> str:
     return _KIND_LABELS.get(str(kind), str(kind))
@@ -55,22 +72,38 @@ def _baseline_text(baseline: dict[str, Any]) -> str:
     owner = baseline.get("owner")
     group = baseline.get("group")
     if owner or group:
-        parts.append(f"属主 {owner or '-'}:{group or '-'}")
+        group_text = group or '-'
+        if baseline.get("group_policy") == "no_write":
+            group_text = f"{group_text}（属组允许只读差异）"
+        parts.append(f"属主 {owner or '-'}:{group_text}")
     modes = " / ".join(
         f"{_kind_label(item.get('kind'))} {item.get('mode')}"
+        + ("（允许额外 x 位）" if item.get("allow_extra_exec") else "")
         for item in baseline.get("modes", [])
     )
     if modes:
         parts.append(f"权限位 {modes}")
+    managed_targets = baseline.get("managed_targets") or []
+    if managed_targets:
+        targets = " / ".join(
+            f"{item.get('path')}（期望 {item.get('owner') or '-'}:{item.get('group') or '-'}）"
+            for item in managed_targets
+        )
+        parts.append(f"托管目标 {targets}")
     capabilities = ", ".join(baseline.get("capabilities") or [])
     if capabilities:
         parts.append(f"权能 {capabilities}")
+    directives = ", ".join(baseline.get("directives") or [])
+    if directives:
+        parts.append(f"指令 {directives}")
     return "；".join(parts) or "-"
 
 
 def _actual_text(actual: dict[str, Any]) -> str:
     if not actual:
         return "不存在"
+    if "entries" in actual and "mode" not in actual:
+        return f"命中 {actual.get('count', 0)} 条指令"
     parts = [
         f"属主 {actual.get('owner') or '-'}:{actual.get('group') or '-'}",
         f"权限 {actual.get('mode')}（{_kind_label(actual.get('kind'))}）",
@@ -78,7 +111,50 @@ def _actual_text(actual: dict[str, Any]) -> str:
     capabilities = ", ".join(actual.get("capabilities") or [])
     if capabilities:
         parts.append(f"权能 {capabilities}")
+    if actual.get("target"):
+        parts.append(f"链接目标 {actual['target']}")
     return "，".join(parts)
+
+
+def _impact_text(finding: dict[str, Any]) -> tuple[str, str]:
+    """Return impact text and the source label used by the report."""
+    status = finding.get("status", "")
+    if status == "STRICTER":
+        return "实测权限比基线更严格，不构成当前基线下的额外暴露。", "影响（本次判定）"
+    if status == "NOT_APPLICABLE":
+        return "目标系统未发现该资源，本次不形成实际暴露判断。", "影响（本次判定）"
+    if status == "COLLECT_ERROR":
+        return "采集未完成，当前状态未知；需补齐采集后再判断实际影响。", "影响（本次判定）"
+
+    baseline = finding.get("baseline") or {}
+    note = str(baseline.get("note") or "").strip()
+    if note:
+        rule_id = baseline.get("id")
+        source = f"影响（基线 {rule_id}）" if rule_id else "影响（基线表）"
+        return note, source
+
+    fallback = _IMPACT_FALLBACKS.get(str(finding.get("checker") or ""))
+    if fallback:
+        return fallback, "影响（通用规则）"
+    return "基线未提供影响说明，需补充对应规则后评估。", "影响（基线表）"
+
+
+def _display_finding(finding: dict[str, Any]) -> dict[str, Any]:
+    impact_text, impact_label = _impact_text(finding)
+    return {
+        **finding,
+        "checker_label": CHECKER_LABELS.get(
+            finding.get("checker", ""), finding.get("checker", "")
+        ),
+        "status_label": STATUS_LABELS.get(
+            finding.get("status", ""), finding.get("status", "")
+        ),
+        "baseline_text": _baseline_text(finding.get("baseline") or {}),
+        "actual_text": _actual_text(finding.get("actual") or {}),
+        "message_text": str(finding.get("message") or "").replace("。；", "；"),
+        "impact_text": impact_text,
+        "impact_label": impact_label,
+    }
 
 
 def _issue_groups(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -117,21 +193,8 @@ def write_html(result: dict[str, Any], path: str | Path) -> Path:
 
     findings = result.get("findings", [])
     issues = [finding for finding in findings if finding.get("status") != PASS]
-    display_issues = [
-        {
-            **finding,
-            "checker_label": CHECKER_LABELS.get(
-                finding.get("checker", ""), finding.get("checker", "")
-            ),
-            "status_label": STATUS_LABELS.get(
-                finding.get("status", ""), finding.get("status", "")
-            ),
-            "baseline_text": _baseline_text(finding.get("baseline") or {}),
-            "actual_text": _actual_text(finding.get("actual") or {}),
-        }
-        for finding in issues
-    ]
-    issues.sort(
+    display_issues = [_display_finding(finding) for finding in issues]
+    display_issues.sort(
         key=lambda finding: (
             _STATUS_ORDER.get(finding.get("status", ""), 9),
             finding.get("checker", ""),

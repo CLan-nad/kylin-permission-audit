@@ -19,7 +19,7 @@ class LocalRunner(Runner):
 
     def run(self, command: str, input_text: str | None = None) -> Evidence:
         started = time.monotonic()
-        if command == "python3 -":
+        if command.startswith("python3 -"):
             process = subprocess.run(
                 [sys.executable, "-"],
                 input=input_text,
