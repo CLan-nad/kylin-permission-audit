@@ -468,3 +468,34 @@ def iter_rules(baseline: Baseline, references: Iterable[str]) -> Iterable[Baseli
     for rule in baseline.rules:
         if rule.reference in allowed or rule.reference == "common":
             yield rule
+
+
+_COMPANION_REFERENCES = {"ubuntu": "centos", "centos": "ubuntu"}
+_CROSS_REFERENCE_CHECKERS = frozenset({"suid_sgid", "capabilities"})
+
+
+def iter_audit_rules(baseline: Baseline, reference: str) -> Iterable[BaselineRule]:
+    """Select rules used for scanning one Kylin profile.
+
+    DAC, device and udev rules remain tied to the detected platform family.
+    SUID/SGID and capability inventories are distribution-independent global
+    scans, while Kylin installations can mix Ubuntu and CentOS layouts. Their
+    whitelist rules therefore need both open-source references.
+    """
+    primary = reference.lower()
+    companion = _COMPANION_REFERENCES.get(primary)
+    selected = list(iter_rules(baseline, {primary}))
+    if companion:
+        selected.extend(
+            rule
+            for rule in iter_rules(baseline, {companion})
+            if rule.checker in _CROSS_REFERENCE_CHECKERS
+        )
+
+    seen: set[tuple[str, str]] = set()
+    for rule in selected:
+        key = (rule.id, rule.reference)
+        if key in seen:
+            continue
+        seen.add(key)
+        yield rule

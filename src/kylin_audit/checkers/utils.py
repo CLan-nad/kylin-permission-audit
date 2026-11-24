@@ -70,12 +70,25 @@ def choose_mode_spec(kind: str, specs: tuple[ModeSpec, ...]) -> ModeSpec | None:
     return candidates[0]
 
 
-def mode_specs_result(actual: int, kind: str, specs: tuple[ModeSpec, ...]) -> Status:
+def mode_specs_result(
+    actual: int,
+    kind: str,
+    specs: tuple[ModeSpec, ...],
+    *,
+    allow_file_extra_exec: bool = False,
+) -> Status:
     candidates = [spec for spec in specs if spec.kind == "any" or spec.kind == kind]
     if not candidates:
-        return Status.NEED_REVIEW
+        return Status.NOT_APPLICABLE
     statuses = [
-        mode_result(actual, spec.mode, allow_extra_exec=spec.allow_extra_exec)
+        mode_result(
+            actual,
+            spec.mode,
+            allow_extra_exec=(
+                spec.allow_extra_exec
+                or (allow_file_extra_exec and kind == "file")
+            ),
+        )
         for spec in candidates
     ]
     if Status.PASS in statuses:

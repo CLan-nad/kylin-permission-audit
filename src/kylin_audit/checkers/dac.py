@@ -81,31 +81,37 @@ def check_dac(
             if _is_masked_systemd_unit(path, resource.target):
                 status = Status.PASS
                 messages.append("符号链接指向 /dev/null，视为已屏蔽系统单元。")
-            else:
-                if resource.kind == "symlink" and resource.target:
-                    status = Status.NEED_REVIEW
+            elif resource.kind == "symlink":
+                status = Status.NOT_APPLICABLE
+                if resource.target:
                     messages.append(
-                        f"悬空符号链接，目标 {resource.target} 不存在或无法解析，需人工确认。"
+                        f"悬空符号链接，目标 {resource.target} 不存在或无法解析，跳过权限判定。"
                     )
-                elif resource.kind == "symlink":
-                    status = Status.NEED_REVIEW
-                    messages.append("悬空符号链接，目标不存在，需人工确认。")
                 else:
-                    status = mode_specs_result(resource.mode, resource.kind, rule.modes)
-                    if status is Status.NEED_REVIEW:
-                        messages.append("基线权限位不适用于该文件类型。")
-                    elif status is Status.PASS:
-                        messages.append("符合基线。")
-                    elif status is Status.STRICTER:
-                        messages.append("权限位比基线更严格。")
-                    else:
-                        messages.append("权限位比基线宽松。")
+                    messages.append("悬空符号链接，目标不存在，跳过权限判定。")
+            else:
+                status = mode_specs_result(
+                    resource.mode,
+                    resource.kind,
+                    rule.modes,
+                    allow_file_extra_exec=True,
+                )
+                if status is Status.NOT_APPLICABLE:
+                    messages.append("基线未设置该文件类型的权限位，跳过权限位判定。")
+                elif status is Status.PASS:
+                    messages.append("符合基线。")
+                elif status is Status.STRICTER:
+                    messages.append("权限位比基线更严格。")
+                else:
+                    messages.append("权限位比基线宽松。")
                 if expected_owner and resource.owner != expected_owner:
                     status = Status.FAIL
                     messages.append("属主不符合基线。")
                 if expected_group and resource.group != expected_group:
                     if group_policy == "no_write" and (resource.mode & 0o022) == 0:
                         messages.append("属组不同于默认值，但非属主用户不具有写权限。")
+                        if status is Status.PASS:
+                            status = Status.STRICTER
                     else:
                         status = Status.FAIL
                         if group_policy == "no_write":

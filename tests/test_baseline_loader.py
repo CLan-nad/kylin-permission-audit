@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from kylin_audit.baseline import load_baseline, summarize
-from kylin_audit.baseline.loader import iter_rules
+from kylin_audit.baseline.loader import iter_audit_rules, iter_rules
 from kylin_audit.checkers.device_nodes import check_device_nodes
 from kylin_audit.models import ActualResource, Status
 
@@ -27,9 +27,9 @@ def test_load_real_json_baseline() -> None:
     baseline = load_baseline(BASELINE)
     assert baseline.sha256
     assert baseline.schema_version == 1
-    assert baseline.baseline_version == "2026.11.23"
+    assert baseline.baseline_version == "2026.11.24"
     assert baseline.source_workbook == "kylin-permission-baseline.xlsx"
-    assert len(baseline.rules) == 147
+    assert len(baseline.rules) == 148
     assert baseline.profiles["desktop"].reference == "ubuntu"
     assert baseline.profiles["server"].reference == "centos"
     assert "设备节点权限基线" in baseline.implemented_sheets
@@ -49,7 +49,7 @@ def test_rule_counts_are_split_by_explicit_checker() -> None:
         "dac": 64,
         "suid_sgid": 36,
         "capabilities": 11,
-        "device_nodes": 32,
+        "device_nodes": 33,
         "udev": 4,
     }
 
@@ -115,7 +115,61 @@ def test_iter_rules_selects_common_and_one_reference() -> None:
     baseline = load_baseline(BASELINE)
     selected = list(iter_rules(baseline, {"ubuntu"}))
     assert {rule.reference for rule in selected} == {"common", "ubuntu"}
-    assert len(selected) == 106
+    assert len(selected) == 107
+
+
+def test_audit_rules_only_merge_suid_and_capability_whitelists() -> None:
+    baseline = load_baseline(BASELINE)
+    selected = list(iter_audit_rules(baseline, "ubuntu"))
+
+    assert any(
+        rule.reference == "centos" and rule.checker == "suid_sgid"
+        for rule in selected
+    )
+    assert any(
+        rule.reference == "centos" and rule.checker == "capabilities"
+        for rule in selected
+    )
+    assert all(
+        rule.reference != "centos"
+        for rule in selected
+        if rule.checker in {"dac", "device_nodes", "udev"}
+    )
+
+
+@pytest.mark.parametrize(
+    ("path", "mode", "kernel", "rule_id"),
+    [
+        ("/dev/console", 0o600, "console", "device_nodes-0001"),
+        ("/dev/tty0", 0o620, "tty0", "device_nodes-0001b"),
+    ],
+)
+def test_ubuntu_console_and_tty_have_distinct_modes(
+    path: str,
+    mode: int,
+    kernel: str,
+    rule_id: str,
+) -> None:
+    baseline = load_baseline(BASELINE)
+    rules = [
+        rule
+        for rule in iter_rules(baseline, {"ubuntu"})
+        if rule.checker == "device_nodes"
+    ]
+    resource = ActualResource(
+        path,
+        "root",
+        "tty",
+        mode,
+        "char",
+        attributes={"subsystem": "tty", "kernel": kernel},
+    )
+
+    finding = check_device_nodes(rules, [resource])[0]
+
+    assert finding.status is Status.PASS
+    assert finding.baseline["id"] == rule_id
+    assert finding.baseline["reference"] == "ubuntu"
 
 
 def test_server_reference_includes_centos_specific_device_rules() -> None:

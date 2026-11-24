@@ -9,7 +9,7 @@ from pathlib import Path
 
 import click
 
-from kylin_audit.baseline.loader import iter_rules, load_baseline, summarize
+from kylin_audit.baseline.loader import iter_audit_rules, load_baseline, summarize
 from kylin_audit.checkers.capabilities import check_capabilities
 from kylin_audit.checkers.dac import check_dac
 from kylin_audit.checkers.device_nodes import check_device_nodes
@@ -231,7 +231,7 @@ def scan(
     except (ProfileDetectionError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
 
-    applicable_rules = list(iter_rules(loaded, {resolved.reference}))
+    applicable_rules = list(iter_audit_rules(loaded, resolved.reference))
     grouped_rules = _rules_by_checker(applicable_rules)
     try:
         system_info, actual, evidence = collect(

@@ -4,7 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from kylin_audit.collector.scripts import DEVICE_SCRIPT, UDEV_SCRIPT
+from kylin_audit.collector.scripts import CAPABILITY_SCRIPT, DEVICE_SCRIPT, UDEV_SCRIPT
+
+
+def test_capability_script_parses_as_python_38() -> None:
+    ast.parse(CAPABILITY_SCRIPT, feature_version=(3, 8))
 
 
 def _udev_namespace() -> dict:

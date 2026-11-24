@@ -426,3 +426,114 @@ for path in rule_files():
 
 print(json.dumps(entries, ensure_ascii=False))
 """
+
+
+CAPABILITY_SCRIPT = r"""
+import grp
+import os
+import pwd
+import stat
+import subprocess
+import sys
+
+SKIP_PATHS = {"/proc", "/sys", "/dev", "/run", "/sysroot"}
+BATCH_SIZE = 256
+failed = False
+
+
+def name_for_uid(uid):
+    try:
+        return pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return str(uid)
+
+
+def name_for_gid(gid):
+    try:
+        return grp.getgrgid(gid).gr_name
+    except KeyError:
+        return str(gid)
+
+
+def walk_errors(error):
+    global failed
+    failed = True
+    print(str(error), file=sys.stderr)
+
+
+def emit_batch(paths):
+    global failed
+    if not paths:
+        return
+    try:
+        process = subprocess.run(
+            ["getcap"] + paths,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            env=dict(os.environ, LC_ALL="C"),
+            check=False,
+        )
+    except OSError as error:
+        print("getcap failed: %s" % error, file=sys.stderr)
+        failed = True
+        return
+    if process.returncode != 0:
+        failed = True
+        if process.stderr:
+            sys.stderr.write(process.stderr)
+    for line in process.stdout.splitlines():
+        if " = " in line:
+            path, capabilities = line.rsplit(" = ", 1)
+        else:
+            fields = line.rsplit(None, 1)
+            if len(fields) != 2:
+                continue
+            path, capabilities = fields
+        capabilities = capabilities.strip()
+        if not capabilities or capabilities == "-":
+            continue
+        try:
+            info = os.lstat(path)
+        except OSError as error:
+            print(str(error), file=sys.stderr)
+            failed = True
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            continue
+        print(
+            "%s\t%s\t%s\t%04o\t%s"
+            % (
+                path,
+                name_for_uid(info.st_uid),
+                name_for_gid(info.st_gid),
+                stat.S_IMODE(info.st_mode),
+                capabilities,
+            )
+        )
+
+
+batch = []
+for root, dirs, files in os.walk("/", topdown=True, onerror=walk_errors):
+    dirs[:] = [
+        name
+        for name in dirs
+        if os.path.join(root, name) not in SKIP_PATHS
+    ]
+    for name in files:
+        path = os.path.join(root, name)
+        if "\t" in path or "\n" in path:
+            continue
+        try:
+            info = os.lstat(path)
+        except OSError:
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            continue
+        batch.append(path)
+        if len(batch) >= BATCH_SIZE:
+            emit_batch(batch)
+            batch = []
+emit_batch(batch)
+sys.exit(1 if failed else 0)
+"""

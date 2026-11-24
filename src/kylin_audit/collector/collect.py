@@ -6,7 +6,7 @@ import shlex
 from typing import Iterable, Sequence
 
 from kylin_audit.collector.runner import Runner
-from kylin_audit.collector.scripts import DEVICE_SCRIPT, UDEV_SCRIPT
+from kylin_audit.collector.scripts import CAPABILITY_SCRIPT, DEVICE_SCRIPT, UDEV_SCRIPT
 from kylin_audit.checkers.utils import parse_capabilities
 from kylin_audit.models import ActualResource, BaselineRule, Evidence
 
@@ -35,10 +35,7 @@ SUID_COMMAND = (
     "-printf '%p\\t%u\\t%g\\t%m\\n'"
 )
 
-CAPABILITY_COMMAND = (
-    "LC_ALL=C find / \\( -path /proc -o -path /sys -o -path /dev -o -path /run "
-    "-o -path /sysroot \\) -prune -o -type f -exec getcap {} +"
-)
+CAPABILITY_COMMAND = "python3 - # kylin-capability-inventory"
 
 DEVICE_COMMAND = "python3 - # kylin-device-inventory"
 UDEV_COMMAND = "python3 - # kylin-udev-inventory"
@@ -216,18 +213,30 @@ def _capability_resources(stdout: str) -> list[ActualResource]:
     for line in stdout.splitlines():
         if not line.strip():
             continue
-        parts = line.split(None, 1)
-        if len(parts) != 2:
-            continue
-        path, capability = parts
+        parts = line.split("\t")
+        if len(parts) >= 5:
+            path, owner, group, mode, capability = parts[:5]
+            try:
+                mode_value = int(mode, 8)
+            except ValueError:
+                continue
+        else:
+            if " = " in line:
+                path, capability = line.rsplit(" = ", 1)
+            else:
+                fields = line.split(None, 1)
+                if len(fields) != 2:
+                    continue
+                path, capability = fields
+            owner, group, mode_value = "", "", 0
         capability = capability.strip().lstrip("=").strip()
         capabilities = parse_capabilities(capability)
         resources.append(
             ActualResource(
                 path=path,
-                owner="",
-                group="",
-                mode=0,
+                owner=owner,
+                group=group,
+                mode=mode_value,
                 kind="file",
                 capabilities=capabilities,
             )
@@ -273,7 +282,7 @@ def collect(
     # already-discovered SUID/SGID files are still valid evidence.
     suid = _suid_resources(suid_evidence.stdout)
 
-    capability_evidence = runner.run(CAPABILITY_COMMAND)
+    capability_evidence = runner.run(CAPABILITY_COMMAND, input_text=CAPABILITY_SCRIPT)
     evidence.append(capability_evidence)
     # find returns 1 when a protected directory cannot be traversed.  Its
     # stdout still contains every capability result discovered before that

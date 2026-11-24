@@ -13,6 +13,48 @@ def _special_bits(mode: int) -> int:
     return mode & 0o7000
 
 
+_CANDIDATE_PRIORITY = {
+    Status.PASS: 4,
+    Status.STRICTER: 3,
+    Status.NEED_REVIEW: 2,
+    Status.FAIL: 1,
+}
+
+
+def _evaluate_candidate(
+    resource: ActualResource,
+    rule: BaselineRule,
+) -> tuple[Status, list[str]]:
+    messages: list[str] = []
+    expected_spec = next((spec for spec in rule.modes if spec.kind in {"any", "file"}), None)
+    if expected_spec is None:
+        status = Status.NEED_REVIEW
+        messages.append("白名单条目缺少可用的权限位。")
+    else:
+        expected_mode = expected_spec.mode
+        actual_mode = resource.mode
+        if _special_bits(actual_mode) != _special_bits(expected_mode):
+            status = Status.FAIL
+            messages.append("SUID/SGID 位与白名单不一致。")
+        else:
+            status = mode_result(actual_mode, expected_mode)
+            if status is Status.PASS:
+                messages.append("符合 SUID/SGID 白名单。")
+            elif status is Status.STRICTER:
+                messages.append("访问位比白名单更严格。")
+            else:
+                messages.append("访问位比白名单宽松。")
+    if rule.owner and resource.owner != rule.owner:
+        status = Status.FAIL
+        messages.append("属主不符合白名单。")
+    if rule.group and resource.group != rule.group:
+        status = Status.FAIL
+        messages.append("属组不符合白名单。")
+    if status is Status.FAIL:
+        messages = [message for message in messages if message != "符合 SUID/SGID 白名单。"]
+    return status, messages
+
+
 def check_suid(
     rules: list[BaselineRule],
     actual_resources: list[ActualResource],
@@ -33,36 +75,28 @@ def check_suid(
                     resource=resource.path,
                     baseline={},
                     actual=actual_dict(resource),
-                    status=Status.FAIL,
-                    message="存在 SUID/SGID 位，但不在白名单内。",
+                    status=Status.NEED_REVIEW,
+                    message=(
+                        "SUID/SGID 资源不在白名单内，需复核发行版差异、"
+                        "镜像层或自研组件。"
+                    ),
                 )
             )
             continue
-        rule = candidates[0]
-        expected_spec = next((spec for spec in rule.modes if spec.kind in {"any", "file"}), None)
-        if expected_spec is None:
-            status = Status.NEED_REVIEW
-            message = "白名单条目缺少可用的权限位。"
-        else:
-            expected_mode = expected_spec.mode
-            actual_mode = resource.mode
-            if _special_bits(actual_mode) != _special_bits(expected_mode):
-                status = Status.FAIL
-                message = "SUID/SGID 位与白名单不一致。"
-            else:
-                status = mode_result(actual_mode, expected_mode)
-                if status is Status.PASS:
-                    message = "符合 SUID/SGID 白名单。"
-                elif status is Status.STRICTER:
-                    message = "访问位比白名单更严格。"
-                else:
-                    message = "访问位比白名单宽松。"
-        if rule.owner and resource.owner != rule.owner:
-            status = Status.FAIL
-            message = "属主不符合白名单。"
-        if rule.group and resource.group != rule.group:
-            status = Status.FAIL
-            message = "属组不符合白名单。"
+        evaluated = [
+            (index, rule, *_evaluate_candidate(resource, rule))
+            for index, rule in enumerate(candidates)
+        ]
+        # Kylin can combine Ubuntu and CentOS layouts. A resource is valid when
+        # any matching distribution whitelist accepts it.
+        _, rule, status, messages = max(
+            evaluated,
+            key=lambda item: (
+                _CANDIDATE_PRIORITY.get(item[2], 0),
+                item[1].reference == reference,
+                -item[0],
+            ),
+        )
         findings.append(
             Finding(
                 checker="suid_sgid",
@@ -71,7 +105,7 @@ def check_suid(
                 baseline=baseline_dict(rule),
                 actual=actual_dict(resource),
                 status=status,
-                message=message,
+                message="；".join(dict.fromkeys(messages)),
             )
         )
     return findings

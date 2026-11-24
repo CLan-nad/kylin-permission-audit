@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pkgutil
+import posixpath
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,8 @@ _SUMMARY_ORDER = (
 )
 
 _EXPANDED_STATUSES = {"FAIL", "COLLECT_ERROR", "NEED_REVIEW"}
+_ACTIONABLE_STATUSES = {"FAIL", "COLLECT_ERROR", "NEED_REVIEW"}
+_OTHER_STATUSES = {"STRICTER", "NOT_APPLICABLE"}
 
 _IMPACT_FALLBACKS = {
     "dac": "该资源的属主或权限偏离基线，可能导致未授权读取、篡改或替换；具体后果需结合资源用途评估。",
@@ -116,6 +119,33 @@ def _actual_text(actual: dict[str, Any]) -> str:
     return "，".join(parts)
 
 
+def _mode_has_group_or_other_write(actual: dict[str, Any]) -> bool:
+    try:
+        mode = int(str(actual.get("mode") or "0000"), 8)
+    except ValueError:
+        return True
+    return bool(mode & 0o022)
+
+
+def _managed_target_mismatch(finding: dict[str, Any]) -> bool:
+    baseline = finding.get("baseline") or {}
+    targets = baseline.get("managed_targets") or []
+    if not targets:
+        return False
+    actual_target = (finding.get("actual") or {}).get("target")
+    if not actual_target:
+        return True
+    target = str(actual_target)
+    if not target.startswith("/"):
+        resource = str(finding.get("resource") or "")
+        target = posixpath.join(posixpath.dirname(resource), target)
+    resolved = posixpath.normpath(target)
+    return all(
+        posixpath.normpath(str(item.get("path") or "")) != resolved
+        for item in targets
+    )
+
+
 def _impact_text(finding: dict[str, Any]) -> tuple[str, str]:
     """Return impact text and the source label used by the report."""
     status = finding.get("status", "")
@@ -125,6 +155,21 @@ def _impact_text(finding: dict[str, Any]) -> tuple[str, str]:
         return "目标系统未发现该资源，本次不形成实际暴露判断。", "影响（本次判定）"
     if status == "COLLECT_ERROR":
         return "采集未完成，当前状态未知；需补齐采集后再判断实际影响。", "影响（本次判定）"
+
+    message = str(finding.get("message") or "")
+    has_ownership_error = any(
+        marker in message for marker in ("属主不符合", "属组不符合")
+    )
+    has_mode_error = "权限位比基线宽松" in message
+    if (
+        status == "FAIL"
+        and finding.get("checker") in {"dac", "device_nodes"}
+        and has_ownership_error
+        and not has_mode_error
+        and not _mode_has_group_or_other_write(finding.get("actual") or {})
+        and not _managed_target_mismatch(finding)
+    ):
+        return "归属错误，但当前不能据此认定可篡改或提权。", "影响（本次判定）"
 
     baseline = finding.get("baseline") or {}
     note = str(baseline.get("note") or "").strip()
@@ -192,15 +237,27 @@ def write_html(result: dict[str, Any], path: str | Path) -> Path:
     template = environment.get_template("report.html.j2")
 
     findings = result.get("findings", [])
-    issues = [finding for finding in findings if finding.get("status") != PASS]
+    issues = [
+        finding
+        for finding in findings
+        if finding.get("status") in _ACTIONABLE_STATUSES
+    ]
+    other_records = [
+        finding
+        for finding in findings
+        if finding.get("status") in _OTHER_STATUSES
+    ]
     display_issues = [_display_finding(finding) for finding in issues]
-    display_issues.sort(
-        key=lambda finding: (
-            _STATUS_ORDER.get(finding.get("status", ""), 9),
-            finding.get("checker", ""),
-            finding.get("resource", ""),
-        )
+    display_other_records = [
+        _display_finding(finding) for finding in other_records
+    ]
+    sort_key = lambda finding: (
+        _STATUS_ORDER.get(finding.get("status", ""), 9),
+        finding.get("checker", ""),
+        finding.get("resource", ""),
     )
+    display_issues.sort(key=sort_key)
+    display_other_records.sort(key=sort_key)
     summary_items = [
         {
             "status": status,
@@ -209,6 +266,7 @@ def write_html(result: dict[str, Any], path: str | Path) -> Path:
         }
         for status in _SUMMARY_ORDER
     ]
+    summary = result.get("summary", {})
     profile = result.get("profile") or {}
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -218,10 +276,12 @@ def write_html(result: dict[str, Any], path: str | Path) -> Path:
             profile=profile,
             issues=display_issues,
             issue_groups=_issue_groups(display_issues),
+            other_records=display_other_records,
+            other_groups=_issue_groups(display_other_records),
             status_labels=STATUS_LABELS,
             summary_items=summary_items,
-            passed_count=len(findings) - len(issues),
-            total_count=len(findings),
+            passed_count=summary.get("PASS", 0),
+            total_count=sum(item["count"] for item in summary_items),
         ),
         encoding="utf-8",
     )

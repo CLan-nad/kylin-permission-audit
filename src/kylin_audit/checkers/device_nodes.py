@@ -8,7 +8,7 @@ from kylin_audit.checkers.utils import (
     mode_specs_result,
     path_matches,
 )
-from kylin_audit.models import ActualResource, BaselineRule, Finding, ModeSpec, Status
+from kylin_audit.models import ActualResource, BaselineRule, Finding, Status
 
 
 def _string_any(value: str, patterns: list[str]) -> bool:
@@ -59,24 +59,29 @@ def _select_rule(
     resource: ActualResource,
     rules: list[BaselineRule],
 ) -> BaselineRule | None:
-    for rule in rules:
-        selector = rule.selector or {}
-        if selector.get("fallback"):
-            continue
-        if selector_matches(resource, selector):
-            return rule
-    for rule in rules:
-        selector = rule.selector or {}
-        if not selector.get("fallback"):
-            continue
-        if selector_matches(resource, selector):
-            return rule
-    return None
+    def matching_rule(allow_fallback: bool) -> BaselineRule | None:
+        candidates = [
+            (index, rule)
+            for index, rule in enumerate(rules)
+            if bool((rule.selector or {}).get("fallback")) is allow_fallback
+            and selector_matches(resource, rule.selector or {})
+        ]
+        if not candidates:
+            return None
 
+        def specificity(item: tuple[int, BaselineRule]) -> int:
+            selector = item[1].selector or {}
+            return sum(
+                1
+                for key, value in selector.items()
+                if key != "fallback" and value not in (None, "", [], {})
+            )
 
-def _mode_spec(rule: BaselineRule, kind: str) -> ModeSpec | None:
-    return next((spec for spec in rule.modes if spec.kind == kind), None)
+        # A path, kernel, or product constraint makes a rule more specific than
+        # a broad subsystem-only match. Python's max() keeps JSON order on ties.
+        return max(candidates, key=specificity)[1]
 
+    return matching_rule(False) or matching_rule(True)
 
 def check_device_nodes(
     rules: list[BaselineRule],
@@ -104,28 +109,47 @@ def check_device_nodes(
             continue
 
         messages: list[str] = []
-        spec = _mode_spec(rule, resource.kind)
-        if spec is None:
-            status = Status.NEED_REVIEW
-            messages.append("基线未提供该设备类型的权限位。")
+        status = mode_specs_result(resource.mode, resource.kind, rule.modes)
+        if status is Status.NOT_APPLICABLE:
+            messages.append("基线未提供该设备类型的权限位，跳过权限位判定。")
+        elif status is Status.PASS:
+            messages.append("符合基线。")
+        elif status is Status.STRICTER:
+            messages.append("权限位比基线更严格。")
         else:
-            status = mode_specs_result(resource.mode, resource.kind, rule.modes)
-            if status is Status.PASS:
-                messages.append("符合基线。")
-            elif status is Status.STRICTER:
-                messages.append("权限位比基线更严格。")
-            elif status is Status.FAIL:
-                messages.append("权限位比基线宽松。")
-            else:
-                messages.append("基线权限位不适用于该设备类型。")
+            messages.append("权限位比基线宽松。")
 
-        if rule.owner and resource.owner != rule.owner:
+        owner_matches = not rule.owner or resource.owner == rule.owner
+        group_matches = not rule.group or resource.group == rule.group
+        if not owner_matches:
             status = Status.FAIL
             messages.append("属主不符合基线。")
-        if rule.group and resource.group != rule.group:
-            status = Status.FAIL
-            messages.append("属组不符合基线。")
-        if status is Status.FAIL:
+        if rule.group and not group_matches:
+            if (
+                owner_matches
+                and resource.group == "root"
+                and rule.group != "root"
+            ):
+                narrowed_status = mode_specs_result(
+                    resource.mode & ~0o070,
+                    resource.kind,
+                    rule.modes,
+                )
+                if narrowed_status is Status.FAIL:
+                    status = Status.FAIL
+                elif status is not Status.NOT_APPLICABLE:
+                    status = Status.STRICTER
+                messages.append(
+                    "实际属组为 root，组权限仅对 root 可用，按更严格处理。"
+                )
+            elif (resource.mode & 0o077) == 0:
+                messages.append("属组不同于基线，但组和其他用户无访问权限。")
+                if status is Status.PASS:
+                    status = Status.STRICTER
+            else:
+                status = Status.FAIL
+                messages.append("属组不符合基线。")
+        if status is not Status.PASS:
             messages = [message for message in messages if message != "符合基线。"]
         findings.append(
             Finding(

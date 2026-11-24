@@ -78,8 +78,9 @@ def test_html_skips_passed_findings(tmp_path: Path) -> None:
     assert "/usr/bin/passwd" not in html
     assert "共检查 2 项" in html
     assert "1 项通过" in html
+    assert "1 项需要关注或人工复核" in html
     assert "不合规" in html
-    assert "明细从略" in html
+    assert "其他检查记录" not in html
     assert "系统类型：桌面" in html
     assert "参考基线：Ubuntu 26.04" in html
     assert "基线版本：2026.11.20" in html
@@ -111,7 +112,128 @@ def test_html_groups_non_actionable_statuses_collapsed(tmp_path: Path) -> None:
     assert "不适用 1 项" not in html
     assert ">1 项</span>" in html
     assert "该危害不应出现在不适用结果中" not in html
-    assert "本次不形成实际暴露判断" in html
+    assert "其他检查记录" in html
+    assert "不计入需关注项" in html
+
+
+def test_html_separates_actionable_findings_from_other_records(tmp_path: Path) -> None:
+    result = make_result()
+    result["summary"]["STRICTER"] = 1
+    result["summary"]["NOT_APPLICABLE"] = 1
+    result["findings"].extend(
+        [
+            {
+                "checker": "dac",
+                "reference": "common",
+                "resource": "/usr/bin/stricter",
+                "baseline": {"mode": "0755"},
+                "actual": {"mode": "0700", "kind": "file"},
+                "status": "STRICTER",
+                "message": "权限位比基线更严格。",
+                "evidence": None,
+            },
+            {
+                "checker": "dac",
+                "reference": "centos",
+                "resource": "/etc/dnf",
+                "baseline": {"mode": "0755"},
+                "actual": {},
+                "status": "NOT_APPLICABLE",
+                "message": "目标系统未匹配到该基线资源。",
+                "evidence": None,
+            },
+        ]
+    )
+
+    path = write_html(result, tmp_path / "report.html")
+    html = path.read_text(encoding="utf-8")
+
+    actionable = html.split("其他检查记录", 1)[0]
+    other = html.split("其他检查记录", 1)[1]
+    assert "/etc/shadow" in actionable
+    assert "/usr/bin/stricter" not in actionable
+    assert "/etc/dnf" not in actionable
+    assert "<details class=\"status-group\" data-status=\"STRICTER\">" in other
+    assert "<details class=\"status-group\" data-status=\"NOT_APPLICABLE\">" in other
+    assert "共检查 4 项" in html
+    assert "1 项通过" in html
+    assert "1 项需要关注或人工复核" in html
+
+
+def test_html_uses_low_exposure_impact_for_ownership_only_dac_failure(
+    tmp_path: Path,
+) -> None:
+    result = make_result()
+    result["summary"]["FAIL"] = 2
+    result["findings"].append(
+        {
+            "checker": "dac",
+            "reference": "common",
+            "resource": "/usr/lib/example.so",
+            "baseline": {
+                "id": "dac-0006",
+                "owner": "root",
+                "group": "root",
+                "mode": "0644",
+                "note": "不应直接引用这条基线说明。",
+            },
+            "actual": {
+                "owner": "kylin",
+                "group": "kylin",
+                "mode": "0644",
+                "kind": "file",
+            },
+            "status": "FAIL",
+            "message": "属主不符合基线；属组不符合基线。",
+            "evidence": None,
+        }
+    )
+
+    path = write_html(result, tmp_path / "report.html")
+    html = path.read_text(encoding="utf-8")
+
+    assert "归属错误，但当前不能据此认定可篡改或提权" in html
+    assert "不应直接引用这条基线说明" not in html
+
+
+def test_html_keeps_baseline_impact_for_managed_target_mismatch(
+    tmp_path: Path,
+) -> None:
+    result = make_result()
+    result["summary"]["FAIL"] = 2
+    result["findings"].append(
+        {
+            "checker": "dac",
+            "reference": "common",
+            "resource": "/etc/resolv.conf",
+            "baseline": {
+                "id": "dac-0062",
+                "owner": "root",
+                "group": "root",
+                "mode": "0644",
+                "note": "链接目标错误时可被替换，导致解析劫持或提权。",
+                "managed_targets": [
+                    {"path": "/run/systemd/resolve/resolv.conf"}
+                ],
+            },
+            "actual": {
+                "owner": "root",
+                "group": "root",
+                "mode": "0644",
+                "kind": "file",
+                "target": "/home/kylin/resolv.conf",
+            },
+            "status": "FAIL",
+            "message": "属组不符合基线。",
+            "evidence": None,
+        }
+    )
+
+    path = write_html(result, tmp_path / "report.html")
+    html = path.read_text(encoding="utf-8")
+
+    assert "链接目标错误时可被替换" in html
+    assert "归属错误，但当前不能据此认定可篡改或提权" not in html
 
 
 def test_html_uses_generic_impact_for_unlisted_special_bits(tmp_path: Path) -> None:

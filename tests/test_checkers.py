@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from kylin_audit.checkers.capabilities import check_capabilities
 from kylin_audit.checkers.dac import check_dac
 from kylin_audit.checkers.device_nodes import check_device_nodes, selector_matches
@@ -70,6 +72,7 @@ def test_mode_specs_distinguish_directory_and_file_rules() -> None:
     assert mode_specs_result(0o755, "dir", specs) is Status.PASS
     assert mode_specs_result(0o644, "file", specs) is Status.PASS
     assert mode_specs_result(0o755, "file", specs) is Status.FAIL
+    assert mode_specs_result(0o755, "other", specs) is Status.NOT_APPLICABLE
 
 
 def test_dac_parser_supports_literal_stat_tabs() -> None:
@@ -188,6 +191,23 @@ def test_capability_parser_ignores_assignment_marker() -> None:
     assert resources[0].capabilities == ("cap_net_raw+ep",)
 
 
+def test_capability_parser_reads_tsv_with_owner_and_mode() -> None:
+    resources = _capability_resources(
+        "/usr/lib/helper with space\troot\troot\t0755\tcap_net_raw+ep\n"
+    )
+
+    assert resources == [
+        ActualResource(
+            "/usr/lib/helper with space",
+            "root",
+            "root",
+            0o755,
+            "file",
+            capabilities=("cap_net_raw+ep",),
+        )
+    ]
+
+
 def test_collect_keeps_partial_capability_results() -> None:
     class PartialCapabilityRunner(Runner):
         def run(self, command: str, input_text: str | None = None) -> Evidence:
@@ -237,12 +257,12 @@ def test_dac_checker_pass_and_fail() -> None:
     assert findings[0].status is Status.STRICTER
 
 
-def test_dac_checker_flags_broken_link_for_review() -> None:
+def test_dac_checker_marks_broken_link_not_applicable() -> None:
     rule = make_rule()
     actual = [ActualResource("/usr/bin/test", "root", "root", 0o777, "symlink")]
     findings = check_dac([rule], actual)
-    assert findings[0].status is Status.NEED_REVIEW
-    assert findings[0].message == "悬空符号链接，目标不存在，需人工确认。"
+    assert findings[0].status is Status.NOT_APPLICABLE
+    assert findings[0].message == "悬空符号链接，目标不存在，跳过权限判定。"
 
 
 def test_dac_checker_accepts_masked_systemd_unit() -> None:
@@ -267,7 +287,7 @@ def test_dac_checker_accepts_masked_systemd_unit() -> None:
     assert "已屏蔽系统单元" in findings[0].message
 
 
-def test_dac_checker_reviews_symlink_to_other_target() -> None:
+def test_dac_checker_marks_unresolved_symlink_target_not_applicable() -> None:
     rule = make_rule(patterns=("/usr/lib/systemd/system/*",))
     actual = [
         ActualResource(
@@ -282,9 +302,31 @@ def test_dac_checker_reviews_symlink_to_other_target() -> None:
 
     findings = check_dac([rule], actual)
 
-    assert findings[0].status is Status.NEED_REVIEW
+    assert findings[0].status is Status.NOT_APPLICABLE
     assert "/opt/example.service" in findings[0].message
     assert "悬空符号链接" in findings[0].message
+    assert "跳过权限判定" in findings[0].message
+
+
+def test_dac_wildcard_does_not_require_review_for_unconfigured_kind() -> None:
+    rule = make_rule(
+        patterns=("/usr/lib/systemd/system/*",),
+        modes=(ModeSpec("file", 0o644),),
+    )
+    actual = [
+        ActualResource(
+            "/usr/lib/systemd/system/example.service.d",
+            "root",
+            "root",
+            0o755,
+            "dir",
+        )
+    ]
+
+    finding = check_dac([rule], actual)[0]
+
+    assert finding.status is Status.NOT_APPLICABLE
+    assert "基线未设置该文件类型的权限位" in finding.message
 
 
 def test_dac_group_no_write_allows_read_only_group_difference() -> None:
@@ -292,7 +334,7 @@ def test_dac_group_no_write_allows_read_only_group_difference() -> None:
     actual = [ActualResource("/usr/bin/test", "root", "pegasus", 0o755, "file")]
     findings = check_dac([rule], actual)
 
-    assert findings[0].status is Status.PASS
+    assert findings[0].status is Status.STRICTER
     assert findings[0].baseline["group_policy"] == "no_write"
     assert "属组不同于默认值，但非属主用户不具有写权限" in findings[0].message
 
@@ -467,9 +509,78 @@ def test_suid_checker_rejects_extra_resource() -> None:
         ActualResource("/usr/bin/test", "root", "root", 0o4755, "file"),
     ]
     findings = check_suid([rule], actual, "ubuntu")
-    assert findings[0].status is Status.FAIL
+    assert findings[0].status is Status.NEED_REVIEW
+    assert "需复核发行版差异" in findings[0].message
     assert findings[0].reference == "ubuntu"
     assert findings[1].status is Status.PASS
+
+
+def test_suid_checker_rejects_extra_special_bit_on_whitelisted_path() -> None:
+    rule = make_rule(
+        id="suid-test",
+        checker="suid_sgid",
+        sheet="SUID-SGID白名单",
+        modes=(ModeSpec("file", 0o4755),),
+    )
+    actual = [
+        ActualResource("/usr/bin/test", "root", "root", 0o6755, "file"),
+    ]
+
+    finding = check_suid([rule], actual, "ubuntu")[0]
+
+    assert finding.status is Status.FAIL
+    assert "SUID/SGID 位与白名单不一致" in finding.message
+
+
+def test_suid_checker_accepts_a_matching_companion_whitelist() -> None:
+    ubuntu_rule = make_rule(
+        id="suid-ubuntu",
+        checker="suid_sgid",
+        sheet="SUID-SGID白名单",
+        reference="ubuntu",
+        modes=(ModeSpec("file", 0o6755),),
+    )
+    centos_rule = make_rule(
+        id="suid-centos",
+        checker="suid_sgid",
+        sheet="SUID-SGID白名单",
+        reference="centos",
+        modes=(ModeSpec("file", 0o4755),),
+    )
+    actual = [
+        ActualResource("/usr/bin/test", "root", "root", 0o4755, "file"),
+    ]
+
+    finding = check_suid([ubuntu_rule, centos_rule], actual, "ubuntu")[0]
+
+    assert finding.status is Status.PASS
+    assert finding.reference == "centos"
+    assert finding.baseline["id"] == "suid-centos"
+
+
+def test_suid_checker_keeps_failure_when_all_candidates_fail() -> None:
+    ubuntu_rule = make_rule(
+        id="suid-ubuntu",
+        checker="suid_sgid",
+        sheet="SUID-SGID白名单",
+        reference="ubuntu",
+        modes=(ModeSpec("file", 0o4755),),
+    )
+    centos_rule = make_rule(
+        id="suid-centos",
+        checker="suid_sgid",
+        sheet="SUID-SGID白名单",
+        reference="centos",
+        modes=(ModeSpec("file", 0o2755),),
+    )
+    actual = [
+        ActualResource("/usr/bin/test", "root", "root", 0o6755, "file"),
+    ]
+
+    finding = check_suid([ubuntu_rule, centos_rule], actual, "ubuntu")[0]
+
+    assert finding.status is Status.FAIL
+    assert finding.reference == "ubuntu"
 
 
 def test_capability_checker_rejects_extra_capability() -> None:
@@ -492,6 +603,151 @@ def test_capability_checker_rejects_extra_capability() -> None:
     ]
     findings = check_capabilities([rule], actual, "centos")
     assert findings[0].status is Status.FAIL
+
+
+def test_capability_checker_compares_names_without_flags() -> None:
+    rule = make_rule(
+        id="cap-test",
+        checker="capabilities",
+        sheet="Capabilities白名单",
+        modes=(),
+        capabilities=("cap_net_raw+p",),
+    )
+    actual = [
+        ActualResource(
+            "/usr/bin/test",
+            "root",
+            "root",
+            0,
+            "file",
+            ("cap_net_raw+ep",),
+        )
+    ]
+
+    finding = check_capabilities([rule], actual, "centos")[0]
+
+    assert finding.status is Status.PASS
+
+
+@pytest.mark.parametrize(
+    ("capability", "expected_status"),
+    [
+        ("cap_net_bind_service+ep", Status.NEED_REVIEW),
+        ("cap_dac_override+ep", Status.FAIL),
+    ],
+)
+def test_capability_checker_classifies_unlisted_capabilities(
+    capability: str,
+    expected_status: Status,
+) -> None:
+    actual = [
+        ActualResource(
+            "/usr/local/bin/helper",
+            "root",
+            "root",
+            0o755,
+            "file",
+            (capability,),
+        )
+    ]
+
+    finding = check_capabilities([], actual, "ubuntu")[0]
+
+    assert finding.status is expected_status
+
+
+def test_capability_checker_rejects_extra_capability_on_whitelisted_path() -> None:
+    rule = make_rule(
+        id="cap-test",
+        checker="capabilities",
+        sheet="Capabilities白名单",
+        modes=(),
+        capabilities=("cap_net_raw+ep",),
+    )
+    actual = [
+        ActualResource(
+            "/usr/bin/test",
+            "root",
+            "root",
+            0o755,
+            "file",
+            ("cap_net_raw+ep", "cap_sys_admin+ep"),
+        )
+    ]
+
+    finding = check_capabilities([rule], actual, "ubuntu")[0]
+
+    assert finding.status is Status.FAIL
+    assert "cap_sys_admin" in finding.message
+
+
+def test_capability_checker_accepts_a_matching_companion_whitelist() -> None:
+    ubuntu_rule = make_rule(
+        id="cap-ubuntu",
+        checker="capabilities",
+        sheet="Capabilities白名单",
+        reference="ubuntu",
+        modes=(),
+        capabilities=("cap_net_admin+ep",),
+    )
+    centos_rule = make_rule(
+        id="cap-centos",
+        checker="capabilities",
+        sheet="Capabilities白名单",
+        reference="centos",
+        modes=(),
+        capabilities=("cap_net_raw+ep",),
+    )
+    actual = [
+        ActualResource(
+            "/usr/bin/test",
+            "root",
+            "root",
+            0o755,
+            "file",
+            ("cap_net_raw+ep",),
+        )
+    ]
+
+    finding = check_capabilities([ubuntu_rule, centos_rule], actual, "ubuntu")[0]
+
+    assert finding.status is Status.PASS
+    assert finding.reference == "centos"
+    assert finding.baseline["id"] == "cap-centos"
+
+
+def test_capability_checker_keeps_failure_when_all_candidates_fail() -> None:
+    ubuntu_rule = make_rule(
+        id="cap-ubuntu",
+        checker="capabilities",
+        sheet="Capabilities白名单",
+        reference="ubuntu",
+        modes=(),
+        capabilities=("cap_net_admin+ep",),
+    )
+    centos_rule = make_rule(
+        id="cap-centos",
+        checker="capabilities",
+        sheet="Capabilities白名单",
+        reference="centos",
+        modes=(),
+        capabilities=("cap_net_raw+ep",),
+    )
+    actual = [
+        ActualResource(
+            "/usr/bin/test",
+            "root",
+            "root",
+            0o755,
+            "file",
+            ("cap_net_raw+ep", "cap_sys_admin+ep"),
+        )
+    ]
+
+    finding = check_capabilities([ubuntu_rule, centos_rule], actual, "ubuntu")[0]
+
+    assert finding.status is Status.FAIL
+    assert finding.reference == "ubuntu"
 
 
 def _device_rule(**kwargs) -> BaselineRule:
@@ -616,6 +872,46 @@ def test_device_checker_checks_owner_group_and_mode() -> None:
     assert "权限位比基线宽松" in bad_finding.message
     assert "属主不符合基线" in bad_finding.message
     assert "属组不符合基线" in bad_finding.message
+
+
+def test_device_checker_accepts_stricter_mode_with_different_group() -> None:
+    rule = _device_rule(modes=(ModeSpec("char", 0o660),))
+    resource = ActualResource(
+        "/dev/ttyS0",
+        "root",
+        "root",
+        0o600,
+        "char",
+        attributes={"subsystem": "tty", "kernel": "ttyS0"},
+    )
+
+    finding = check_device_nodes([rule], [resource])[0]
+
+    assert finding.status is Status.STRICTER
+    assert "权限位比基线更严格" in finding.message
+    assert "实际属组为 root" in finding.message
+    assert "符合基线" not in finding.message
+
+
+def test_device_owner_failure_survives_read_only_group_difference() -> None:
+    rule = _device_rule(
+        group="root",
+        modes=(ModeSpec("char", 0o600),),
+    )
+    resource = ActualResource(
+        "/dev/ttyS0",
+        "kylin",
+        "tty",
+        0o600,
+        "char",
+        attributes={"subsystem": "tty", "kernel": "ttyS0"},
+    )
+
+    finding = check_device_nodes([rule], [resource])[0]
+
+    assert finding.status is Status.FAIL
+    assert "属主不符合基线" in finding.message
+    assert "属组不同于基线" in finding.message
 
 
 def _udev_rule() -> BaselineRule:

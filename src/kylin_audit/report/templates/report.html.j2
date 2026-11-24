@@ -35,32 +35,8 @@
   </style>
 </head>
 <body>
-  <h1>麒麟权限基线检查报告</h1>
-  <div class="meta">
-    <div>扫描时间：{{ result.scan_time }}</div>
-    <div>主机：{{ result.host.hostname }} / {{ result.host.ip }}</div>
-    <div>系统：{{ result.host.NAME }} {{ result.host.VERSION_ID }}</div>
-    <div>系统类型：{{ profile.system_type_label or "未记录" }}</div>
-    <div>参考基线：{{ profile.reference_label or result.reference }}</div>
-    <div>基线：{{ result.baseline.path }}</div>
-    <div>基线版本：{{ result.baseline.version or "未记录" }}</div>
-    <div>基线 SHA256：{{ result.baseline.sha256 }}</div>
-  </div>
-  <div class="summary">
-    {% for item in summary_items %}
-      <div><strong class="{{ item.status }}">{{ item.label }}</strong><br>{{ item.count }}</div>
-    {% endfor %}
-  </div>
-  <h2>需要关注的发现</h2>
-  <p class="meta">
-    共检查 {{ total_count }} 项，其中 {{ passed_count }} 项通过，明细从略；需关注或人工复核 {{ issues | length }} 项，以下按状态分组列出。
-  </p>
-  {% if issues %}
-  <div class="toolbar">
-    <button type="button" id="expand-all">全部展开</button>
-    <button type="button" id="collapse-all">全部收起</button>
-  </div>
-  {% for group in issue_groups %}
+  {% macro render_groups(groups) -%}
+  {% for group in groups %}
   <details class="status-group" data-status="{{ group.status }}"{% if group.open %} open{% endif %}>
     <summary>
       <strong class="{{ group.status }}">{{ group.label }}</strong>
@@ -95,11 +71,45 @@
     </div>
   </details>
   {% endfor %}
+  {%- endmacro %}
+  <h1>麒麟权限基线检查报告</h1>
+  <div class="meta">
+    <div>扫描时间：{{ result.scan_time }}</div>
+    <div>主机：{{ result.host.hostname }} / {{ result.host.ip }}</div>
+    <div>系统：{{ result.host.NAME }} {{ result.host.VERSION_ID }}</div>
+    <div>系统类型：{{ profile.system_type_label or "未记录" }}</div>
+    <div>参考基线：{{ profile.reference_label or result.reference }}</div>
+    <div>基线：{{ result.baseline.path }}</div>
+    <div>基线版本：{{ result.baseline.version or "未记录" }}</div>
+    <div>基线 SHA256：{{ result.baseline.sha256 }}</div>
+  </div>
+  <div class="summary">
+    {% for item in summary_items %}
+      <div><strong class="{{ item.status }}">{{ item.label }}</strong><br>{{ item.count }}</div>
+    {% endfor %}
+  </div>
+  <h2>需要关注的发现</h2>
+  <p class="meta">
+    共检查 {{ total_count }} 项，其中 {{ passed_count }} 项通过；{{ issues | length }} 项需要关注或人工复核。
+  </p>
+  {% if issues or other_records %}
+  <div class="toolbar">
+    <button type="button" id="expand-all">全部展开</button>
+    <button type="button" id="collapse-all">全部收起</button>
+  </div>
+  {% endif %}
+  {% if issues %}
+  {{ render_groups(issue_groups) }}
   {% else %}
-  <p>全部检查项均通过。</p>
+  <p>未发现需要关注的问题。</p>
+  {% endif %}
+  {% if other_records %}
+  <h2>其他检查记录</h2>
+  <p class="meta">更严格与不适用结果仅作为核查记录，不计入需关注项。</p>
+  {{ render_groups(other_groups) }}
   {% endif %}
   <p class="meta">各条命令的原始输出与退出码见同目录 result.json。</p>
-  {% if issues %}
+  {% if issues or other_records %}
   <script>
     const statusGroups = () => document.querySelectorAll("details.status-group");
     document.getElementById("expand-all").addEventListener("click", () => {
