@@ -8,7 +8,7 @@ Output layout:
         click/ jinja2/ ...             (vendored pure-Python dependencies)
     dist/kylin-audit.tar.gz
 
-The target host only needs python3 (>= 3.10); nothing is installed and no
+The target host only needs python3 (>= 3.8); nothing is installed and no
 network access is required.
 
 Usage:
@@ -32,9 +32,9 @@ LEGACY_BUNDLE = DIST / "kylin-audit.pyz"
 BASELINE = ROOT / "baselines" / "kylin-permission-baseline.json"
 
 VENDORED = (
-    "click==8.5.1",
-    "Jinja2==3.1.6",
-    "MarkupSafe==3.0.4",
+    "click==8.1.7",
+    "Jinja2==3.1.4",
+    "MarkupSafe==2.1.5",
 )
 PACKAGES = ("click", "jinja2", "markupsafe")
 

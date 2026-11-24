@@ -220,7 +220,7 @@ def _capability_resources(stdout: str) -> list[ActualResource]:
         if len(parts) != 2:
             continue
         path, capability = parts
-        capability = capability.strip().removeprefix("=").strip()
+        capability = capability.strip().lstrip("=").strip()
         capabilities = parse_capabilities(capability)
         resources.append(
             ActualResource(
