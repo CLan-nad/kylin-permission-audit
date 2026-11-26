@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from kylin_audit.collector.systemd_inventory import SYSTEMD_SCRIPT
+
 
 DEVICE_SCRIPT = r"""
 import grp

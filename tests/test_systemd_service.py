@@ -1,0 +1,727 @@
+import json
+
+import pytest
+
+from kylin_audit.checkers.systemd_service import check_systemd_service
+from kylin_audit.models import ContentRule, Status
+
+
+def make_content_rule(
+    check: str = "exec_target",
+    services=("*",),
+    **kwargs,
+) -> ContentRule:
+    values = {
+        "id": "systemd-test",
+        "checker": "systemd_service",
+        "sheet": "systemd 服务配置基线",
+        "category": "test",
+        "reference": "common",
+        "check": check,
+        "description": "test description",
+        "services": tuple(services),
+        "row_number": 4,
+    }
+    values.update(kwargs)
+    return ContentRule(**values)
+
+
+def make_unit(unit_id: str = "demo.service", **kwargs) -> dict:
+    unit = {
+        "id": unit_id,
+        "canonical": unit_id,
+        "names": [unit_id],
+        "masked": False,
+        "root": True,
+        "fields": {"User": ["root"], "UMask": ["0022"]},
+        "exec": [],
+        "issues": [],
+        "path_refs": [],
+    }
+    unit.update(kwargs)
+    return unit
+
+
+def make_resource(
+    path: str = "/usr/bin/demo",
+    owner: str = "root",
+    group: str = "root",
+    mode=0o755,
+    kind: str = "file",
+    refs=None,
+    target=None,
+) -> dict:
+    return {
+        "path": path,
+        "owner": owner,
+        "group": group,
+        "mode": mode,
+        "kind": kind,
+        "target": target,
+        "refs": refs
+        if refs is not None
+        else [
+            {
+                "unit": "demo.service",
+                "field": "ExecStart",
+                "role": "executable",
+                "scope": "main",
+            }
+        ],
+    }
+
+
+def run_check(rule, units, resources=None, errors=None):
+    return check_systemd_service(
+        [rule],
+        {
+            "units": units,
+            "resources": resources or [],
+            "errors": errors or [],
+        },
+    )
+
+
+def test_exec_target_passes_for_normal_service() -> None:
+    unit = make_unit(
+        exec=[
+            {
+                "field": "ExecStart",
+                "scope": "main",
+                "value": "/usr/bin/demo",
+            }
+        ]
+    )
+
+    findings = run_check(make_content_rule(), [unit], [make_resource()])
+
+    assert len(findings) == 1
+    finding = findings[0]
+    assert finding.status is Status.PASS
+    assert finding.actual["unit"] == "demo.service"
+    assert finding.actual["field"] is None
+    assert finding.actual["path"] is None
+
+
+def test_template_instance_matches_template_rule() -> None:
+    unit = make_unit(
+        "demo@blue.service",
+        canonical="demo@.service",
+        names=["demo@blue.service", "demo@.service"],
+        exec=[
+            {
+                "field": "ExecStart",
+                "scope": "main",
+                "value": "/usr/bin/demo",
+            }
+        ],
+    )
+
+    findings = run_check(make_content_rule(services=("demo@.service",)), [unit])
+
+    assert findings[0].status is Status.PASS
+    assert findings[0].actual["unit"] == "demo@blue.service"
+
+
+def test_alias_matches_rule() -> None:
+    unit = make_unit(
+        names=["demo.service", "demo-alias.service"],
+        exec=[
+            {
+                "field": "ExecStart",
+                "scope": "main",
+                "value": "/usr/bin/demo",
+            }
+        ],
+    )
+
+    findings = run_check(
+        make_content_rule(services=("demo-alias.service",)),
+        [unit],
+    )
+
+    assert findings[0].status is Status.PASS
+
+
+def test_non_matching_service_is_not_applicable() -> None:
+    unit = make_unit(
+        "other.service",
+        exec=[
+            {
+                "field": "ExecStart",
+                "scope": "main",
+                "value": "/usr/bin/other",
+            }
+        ],
+    )
+
+    findings = run_check(make_content_rule(services=("demo.service",)), [unit])
+
+    assert len(findings) == 1
+    assert findings[0].status is Status.NOT_APPLICABLE
+    assert findings[0].resource == "systemd 服务"
+    assert findings[0].actual["unit"] is None
+
+
+def test_masked_service_is_skipped() -> None:
+    unit = make_unit(
+        masked=True,
+        exec=[
+            {
+                "field": "ExecStart",
+                "scope": "main",
+                "value": "/usr/bin/demo",
+            }
+        ],
+    )
+
+    findings = run_check(make_content_rule(), [unit])
+
+    assert findings[0].status is Status.NOT_APPLICABLE
+
+
+def test_root_whitelist_accepts_exact_and_wildcard_services() -> None:
+    rule = make_content_rule(
+        "root_service_whitelist",
+        services=("systemd-journald.service", "lvm2-*.service"),
+    )
+    units = [
+        make_unit("systemd-journald.service"),
+        make_unit("lvm2-lvmetad.service"),
+    ]
+
+    findings = run_check(rule, units)
+
+    assert [finding.status for finding in findings] == [Status.PASS, Status.PASS]
+    assert [finding.resource for finding in findings] == [
+        "systemd-journald.service",
+        "lvm2-lvmetad.service",
+    ]
+
+
+def test_root_whitelist_rejects_unknown_root_service() -> None:
+    rule = make_content_rule(
+        "root_service_whitelist",
+        services=("systemd-journald.service",),
+    )
+
+    findings = run_check(rule, [make_unit("demo.service")])
+
+    assert len(findings) == 1
+    assert findings[0].status is Status.FAIL
+    assert "不在 systemd 服务白名单内" in findings[0].message
+    assert findings[0].actual["services"] == ["systemd-journald.service"]
+
+
+def test_root_whitelist_skips_masked_and_non_root_units() -> None:
+    rule = make_content_rule(
+        "root_service_whitelist",
+        services=("systemd-journald.service",),
+    )
+    units = [
+        make_unit("masked.service", masked=True),
+        make_unit("user.service", root=False),
+    ]
+
+    findings = run_check(rule, units)
+
+    assert len(findings) == 1
+    assert findings[0].status is Status.NOT_APPLICABLE
+    assert findings[0].resource == "root systemd 服务"
+    assert "未采集到以 root 运行的服务" in findings[0].message
+
+
+def test_root_whitelist_without_root_units_is_not_applicable() -> None:
+    rule = make_content_rule("root_service_whitelist")
+
+    findings = run_check(rule, [])
+
+    assert len(findings) == 1
+    assert findings[0].status is Status.NOT_APPLICABLE
+    assert findings[0].actual["unit"] is None
+
+
+@pytest.mark.parametrize(
+    "kind",
+    ["shell_interpolation", "dynamic_script", "dynamic_interpreter"],
+)
+def test_shell_dynamic_issue_kinds_need_review(kind: str) -> None:
+    unit = make_unit(
+        exec=[
+            {
+                "field": "ExecStart",
+                "scope": "main",
+                "value": "/bin/sh -c 'echo $HOME'",
+            }
+        ],
+        issues=[
+            {
+                "field": "ExecStart",
+                "kind": kind,
+                "value": "/bin/sh -c 'echo $HOME'",
+                "message": f"{kind} 需要人工确认",
+                "role": "shell",
+            }
+        ],
+    )
+
+    findings = run_check(make_content_rule("shell_interpolation"), [unit])
+
+    assert findings[0].status is Status.NEED_REVIEW
+    assert kind in findings[0].message
+
+
+def test_plain_variable_arguments_do_not_trigger_shell_check() -> None:
+    unit = make_unit(
+        exec=[
+            {
+                "field": "ExecStart",
+                "scope": "main",
+                "value": "/usr/sbin/sshd -D $SSHD_OPTS",
+            }
+        ]
+    )
+
+    findings = run_check(make_content_rule("shell_interpolation"), [unit])
+
+    assert findings[0].status is Status.PASS
+
+
+def test_exec_target_dynamic_path_needs_review() -> None:
+    unit = make_unit(
+        exec=[
+            {
+                "field": "ExecStart",
+                "scope": "main",
+                "value": "$BIN --daemon",
+            }
+        ],
+        issues=[
+            {
+                "field": "ExecStart",
+                "kind": "dynamic_path",
+                "value": "$BIN",
+                "message": "可执行文件路径含变量、说明符或命令替换，无法静态确认",
+                "role": "executable",
+            }
+        ],
+    )
+
+    findings = run_check(make_content_rule(), [unit])
+
+    assert findings[0].status is Status.NEED_REVIEW
+    assert "无法静态确认" in findings[0].message
+
+
+def test_missing_exec_path_needs_review() -> None:
+    unit = make_unit(
+        exec=[
+            {
+                "field": "ExecStart",
+                "scope": "main",
+                "value": "/opt/demo/bin/demo",
+            }
+        ],
+        issues=[
+            {
+                "field": "ExecStart",
+                "kind": "path_missing",
+                "value": "/opt/demo/bin/demo",
+                "message": "路径当前不存在；未据此判定权限失败",
+                "role": "executable",
+            }
+        ],
+        path_refs=[
+            {
+                "path": "/opt/demo/bin/demo",
+                "field": "ExecStart",
+                "role": "executable",
+                "scope": "main",
+                "optional": False,
+            }
+        ],
+    )
+
+    findings = run_check(make_content_rule(), [unit])
+
+    assert findings[0].status is Status.NEED_REVIEW
+    assert "路径当前不存在" in findings[0].message
+
+
+def test_optional_missing_exec_path_is_ignored() -> None:
+    unit = make_unit(
+        exec=[
+            {
+                "field": "ExecStart",
+                "scope": "main",
+                "value": "/opt/demo/bin/demo",
+            }
+        ],
+        issues=[
+            {
+                "field": "ExecStart",
+                "kind": "path_missing",
+                "value": "/opt/demo/bin/demo",
+                "message": "路径当前不存在；未据此判定权限失败",
+                "role": "executable",
+            }
+        ],
+        path_refs=[
+            {
+                "path": "/opt/demo/bin/demo",
+                "field": "ExecStart",
+                "role": "executable",
+                "scope": "main",
+                "optional": True,
+            }
+        ],
+    )
+
+    findings = run_check(make_content_rule(), [unit])
+
+    assert findings[0].status is Status.PASS
+
+
+def test_environment_file_issue_needs_review() -> None:
+    unit = make_unit(
+        issues=[
+            {
+                "field": "EnvironmentFile",
+                "kind": "path_missing",
+                "value": "/etc/demo.env",
+                "message": "环境文件不存在",
+                "role": "environment_file",
+            }
+        ]
+    )
+
+    findings = run_check(make_content_rule("environment"), [unit])
+
+    assert findings[0].status is Status.NEED_REVIEW
+    assert "环境文件不存在" in findings[0].message
+
+
+def test_auxiliary_exec_issue_needs_review() -> None:
+    unit = make_unit(
+        exec=[
+            {
+                "field": "ExecStartPre",
+                "scope": "auxiliary",
+                "value": "/usr/bin/prepare",
+            }
+        ],
+        issues=[
+            {
+                "field": "ExecStartPre",
+                "kind": "path_missing",
+                "value": "/usr/bin/prepare",
+                "message": "辅助执行项不存在",
+                "role": "executable",
+            }
+        ],
+    )
+
+    findings = run_check(make_content_rule("auxiliary_exec"), [unit])
+
+    assert findings[0].status is Status.NEED_REVIEW
+    assert "辅助执行项不存在" in findings[0].message
+
+
+@pytest.mark.parametrize(
+    ("mode", "owner", "expected", "message"),
+    [
+        (0o755, "root", Status.PASS, ""),
+        (0o775, "root", Status.FAIL, "允许属组或其他用户写入"),
+        (0o757, "root", Status.FAIL, "允许属组或其他用户写入"),
+        (0o755, "kylin", Status.FAIL, "不是 root"),
+        (0o755, "", Status.FAIL, "属主信息缺失"),
+        ("not-octal", "root", Status.NEED_REVIEW, "无法解析"),
+    ],
+)
+def test_directory_resource_permissions(
+    mode,
+    owner: str,
+    expected: Status,
+    message: str,
+) -> None:
+    unit = make_unit(fields={"User": ["root"]})
+    resource = make_resource(
+        path="/var/lib/demo",
+        owner=owner,
+        group="root",
+        mode=mode,
+        kind="dir",
+        refs=[
+            {
+                "unit": "demo.service",
+                "field": "StateDirectory",
+                "role": "directory",
+                "scope": "directories_umask",
+            }
+        ],
+    )
+
+    findings = run_check(
+        make_content_rule("directories_umask"),
+        [unit],
+        [resource],
+    )
+
+    assert findings[0].status is expected
+    if message:
+        assert message in findings[0].message
+
+
+def test_symlink_mode_is_not_checked_directly() -> None:
+    unit = make_unit(fields={"User": ["root"]})
+    resource = make_resource(
+        path="/var/lib/demo",
+        mode=0o777,
+        kind="symlink",
+        target="/srv/demo",
+        refs=[
+            {
+                "unit": "demo.service",
+                "field": "StateDirectory",
+                "role": "directory",
+                "scope": "directories_umask",
+            }
+        ],
+    )
+
+    findings = run_check(
+        make_content_rule("directories_umask"),
+        [unit],
+        [resource],
+    )
+
+    assert findings[0].status is Status.PASS
+
+
+def test_dynamic_directory_issue_needs_review() -> None:
+    unit = make_unit(
+        fields={"User": ["root"]},
+        issues=[
+            {
+                "field": "ReadWritePaths",
+                "kind": "dynamic_path",
+                "value": "/srv/%i",
+                "message": "可写路径含变量或通配符，无法静态确认",
+                "role": "read_write_path",
+            }
+        ],
+    )
+
+    findings = run_check(make_content_rule("directories_umask"), [unit])
+
+    assert findings[0].status is Status.NEED_REVIEW
+    assert "可写路径" in findings[0].message
+
+
+@pytest.mark.parametrize(
+    ("umask", "expected", "expected_actual"),
+    [
+        (None, Status.PASS, "0022"),
+        ("0022", Status.PASS, "0022"),
+        ("0027", Status.PASS, "0027"),
+        ("0077", Status.PASS, "0077"),
+        ("0002", Status.FAIL, "0002"),
+        ("0777", Status.PASS, "0777"),
+        ("abc", Status.NEED_REVIEW, None),
+    ],
+)
+def test_umask_policy(umask, expected: Status, expected_actual) -> None:
+    fields = {"User": ["root"]}
+    if umask is not None:
+        fields["UMask"] = [umask]
+    unit = make_unit(fields=fields)
+
+    findings = run_check(make_content_rule("directories_umask"), [unit])
+
+    assert findings[0].status is expected
+    assert findings[0].actual.get("umask") == expected_actual
+    if expected is Status.FAIL:
+        assert "未同时屏蔽属组和其他用户的写权限" in findings[0].message
+
+
+@pytest.mark.parametrize(
+    ("capabilities", "expected"),
+    [
+        (None, Status.PASS),
+        ("cap_net_bind_service", Status.NEED_REVIEW),
+        ("cap_chown cap_net_raw", Status.NEED_REVIEW),
+        ("cap_sys_admin", Status.FAIL),
+        ("+CAP_DAC_OVERRIDE", Status.FAIL),
+        ("cap_sys_ptrace", Status.FAIL),
+    ],
+)
+def test_identity_capabilities(capabilities, expected: Status) -> None:
+    fields = {"User": ["demo"], "Group": ["demo"], "DynamicUser": ["no"]}
+    if capabilities:
+        fields["AmbientCapabilities"] = [capabilities]
+    unit = make_unit(fields=fields)
+
+    findings = run_check(make_content_rule("identity_capabilities"), [unit])
+
+    finding = findings[0]
+    assert finding.status is expected
+    assert finding.actual["user"] == "demo"
+    assert finding.actual["group"] == "demo"
+    assert finding.actual["dynamic_user"] == "no"
+    if capabilities:
+        assert finding.actual["capabilities"] == [
+            token.lower().lstrip("+-~") for token in capabilities.split()
+        ]
+    else:
+        assert finding.actual["capabilities"] == []
+
+
+def test_issue_and_resource_failures_use_highest_status() -> None:
+    unit = make_unit(
+        exec=[
+            {
+                "field": "ExecStart",
+                "scope": "main",
+                "value": "$BIN --daemon",
+            }
+        ],
+        issues=[
+            {
+                "field": "ExecStart",
+                "kind": "dynamic_path",
+                "value": "$BIN",
+                "message": "可执行文件路径含变量、说明符或命令替换，无法静态确认",
+                "role": "executable",
+            }
+        ],
+    )
+
+    findings = run_check(
+        make_content_rule(),
+        [unit],
+        [make_resource(mode=0o775)],
+    )
+
+    assert len(findings) == 1
+    finding = findings[0]
+    assert finding.status is Status.FAIL
+    assert "无法静态确认" in finding.message
+    assert "允许属组或其他用户写入" in finding.message
+    assert len(finding.actual["issues"]) == 2
+
+
+def test_collection_error_outranks_rule_results() -> None:
+    unit = make_unit(
+        exec=[
+            {
+                "field": "ExecStart",
+                "scope": "main",
+                "value": "/usr/bin/demo",
+            }
+        ]
+    )
+
+    findings = run_check(
+        make_content_rule(),
+        [unit],
+        errors=[
+            {
+                "unit": "demo.service",
+                "kind": "metadata",
+                "message": "读取 unit 属性失败",
+            }
+        ],
+    )
+
+    assert findings[0].status is Status.COLLECT_ERROR
+    assert findings[0].resource == "demo.service"
+    assert "读取 unit 属性失败" in findings[0].message
+    assert findings[1].status is Status.PASS
+
+
+def test_duplicate_rules_are_merged_per_unit_and_check() -> None:
+    unit = make_unit(
+        exec=[
+            {
+                "field": "ExecStart",
+                "scope": "main",
+                "value": "/usr/bin/demo",
+            }
+        ]
+    )
+
+    findings = check_systemd_service(
+        [
+            make_content_rule(id="systemd-a"),
+            make_content_rule(id="systemd-b"),
+        ],
+        {
+            "units": [unit],
+            "resources": [make_resource(mode=0o775)],
+            "errors": [],
+        },
+    )
+
+    assert len(findings) == 1
+    assert findings[0].status is Status.FAIL
+    assert findings[0].baseline["id"] == "systemd-a"
+
+
+@pytest.mark.parametrize(
+    ("inventory", "message"),
+    [
+        ([], "根节点不是对象"),
+        ({"units": {}}, "字段 units 不是数组"),
+        ({"units": ["bad"]}, "units[0] 不是对象"),
+        ({"units": [{"id": ""}]}, "缺少有效 id"),
+        ({"units": [{"id": "demo.service", "fields": []}]}, "fields 不是对象"),
+        ({"resources": [{"path": ""}]}, "缺少有效 path"),
+        ({"errors": {}}, "字段 errors 不是数组"),
+        ({"errors": ["bad"]}, "采集错误条目不是对象"),
+    ],
+)
+def test_invalid_inventory_payloads_become_collect_errors(inventory, message: str) -> None:
+    findings = check_systemd_service([make_content_rule()], inventory)
+
+    assert any(
+        finding.status is Status.COLLECT_ERROR and message in finding.message
+        for finding in findings
+    )
+
+
+def test_non_systemd_content_rule_is_ignored() -> None:
+    rule = make_content_rule(checker="udev")
+
+    findings = check_systemd_service(
+        [rule],
+        {"units": [], "resources": [], "errors": []},
+    )
+
+    assert findings == []
+
+
+def test_unknown_check_is_rejected() -> None:
+    rule = make_content_rule("unknown")
+
+    with pytest.raises(ValueError, match="unsupported systemd content check"):
+        check_systemd_service(
+            [rule],
+            {"units": [make_unit()], "resources": [], "errors": []},
+        )
+
+
+def test_json_baseline_payload_is_accepted_as_inventory() -> None:
+    payload = json.dumps(
+        {
+            "units": [make_unit()],
+            "resources": [],
+            "errors": [],
+        }
+    )
+
+    findings = check_systemd_service(
+        [make_content_rule()],
+        json.loads(payload),
+    )
+
+    assert findings[0].status is Status.NOT_APPLICABLE

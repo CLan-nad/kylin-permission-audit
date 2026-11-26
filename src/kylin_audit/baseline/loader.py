@@ -6,11 +6,30 @@ import re
 from pathlib import Path
 from typing import Any, Iterable
 
-from kylin_audit.models import Baseline, BaselineRule, ManagedTarget, ModeSpec, ProfileSpec
+from kylin_audit.models import (
+    Baseline,
+    BaselineRule,
+    ContentRule,
+    ManagedTarget,
+    ModeSpec,
+    ProfileSpec,
+)
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 CHECKERS = frozenset({"dac", "suid_sgid", "capabilities", "device_nodes", "udev"})
+CONTENT_CHECKERS = frozenset({"systemd_service"})
+CONTENT_CHECKS = frozenset(
+    {
+        "root_service_whitelist",
+        "exec_target",
+        "auxiliary_exec",
+        "shell_interpolation",
+        "environment",
+        "directories_umask",
+        "identity_capabilities",
+    }
+)
 REFERENCES = frozenset({"common", "ubuntu", "centos"})
 MODE_KINDS = frozenset({"any", "file", "dir", "char", "block"})
 GROUP_POLICIES = frozenset({"exact", "no_write"})
@@ -30,6 +49,7 @@ _TOP_LEVEL_KEYS = {
     "profiles",
     "coverage",
     "rules",
+    "content_rules",
 }
 _PROFILE_KEYS = {"reference", "label"}
 _COVERAGE_KEYS = {"implemented_sheets", "deferred_sheets"}
@@ -49,6 +69,16 @@ _RULE_KEYS = {
 _MODE_KEYS = {"kind", "mode"}
 _MANAGED_TARGET_KEYS = {"path", "owner", "group"}
 _SOURCE_KEYS = {"sheet", "row"}
+_CONTENT_RULE_KEYS = {
+    "id",
+    "checker",
+    "reference",
+    "category",
+    "check",
+    "description",
+    "source",
+    "services",
+}
 _SELECTOR_KEYS = {
     "subsystems",
     "kernel",
@@ -60,6 +90,7 @@ _SELECTOR_KEYS = {
 }
 _MODE_PATTERN = re.compile(r"^[0-7]{3,4}$")
 _CAPABILITY_PATTERN = re.compile(r"^cap_[a-z0-9_]+(?:\+[a-z]+)?$")
+_SERVICE_PATTERN = re.compile(r"^[A-Za-z0-9:_.@*?\[\]!-]+\.service$")
 
 
 def _invalid(message: str) -> ValueError:
@@ -224,6 +255,20 @@ def _capabilities(value: Any, context: str) -> tuple[str, ...]:
         if not _CAPABILITY_PATTERN.fullmatch(capability):
             raise _invalid(f"{context}[{index}] is not a valid capability name")
     return values
+
+
+def _services(value: Any, context: str) -> tuple[str, ...]:
+    if not isinstance(value, list) or not value:
+        raise _invalid(f"{context} must be a non-empty array")
+    services = tuple(
+        _string(item, f"{context}[{index}]") for index, item in enumerate(value)
+    )
+    if len(set(services)) != len(services):
+        raise _invalid(f"{context} contains duplicate values")
+    for index, service in enumerate(services):
+        if service != "*" and not _SERVICE_PATTERN.fullmatch(service):
+            raise _invalid(f"{context}[{index}] must be a service unit name or '*'")
+    return services
 
 
 def _managed_targets(value: Any, context: str) -> tuple[ManagedTarget, ...]:
@@ -394,7 +439,6 @@ def _rules(
 
     keys: set[tuple[str, str]] = set()
     id_checkers: dict[str, str] = {}
-    seen_sheets: set[str] = set()
     for rule in parsed:
         key = (rule.id, rule.reference)
         if key in keys:
@@ -403,12 +447,69 @@ def _rules(
         previous_checker = id_checkers.setdefault(rule.id, rule.checker)
         if previous_checker != rule.checker:
             raise _invalid(f"rule id is reused by different checkers: {rule.id}")
-        seen_sheets.add(rule.sheet)
-    if seen_sheets != implemented:
-        missing = sorted(implemented - seen_sheets)
-        if missing:
-            raise _invalid(f"implemented sheets have no rules: {', '.join(missing)}")
     return parsed
+
+
+def _content_rule(
+    value: Any,
+    index: int,
+    implemented_sheets: set[str],
+) -> ContentRule:
+    rule = _object(value, f"content_rules[{index}]")
+    context = f"content_rules[{index}]"
+    _check_keys(rule, _CONTENT_RULE_KEYS, context)
+    checker = _string(rule["checker"], f"{context}.checker")
+    if checker not in CONTENT_CHECKERS:
+        raise _invalid(f"{context}.checker is not supported: {checker}")
+    check = _string(rule["check"], f"{context}.check")
+    if check not in CONTENT_CHECKS:
+        raise _invalid(f"{context}.check is not supported: {check}")
+    reference = _string(rule["reference"], f"{context}.reference")
+    if reference not in REFERENCES:
+        raise _invalid(f"{context}.reference is not supported: {reference}")
+    sheet, row = _source(rule["source"], f"{context}.source", implemented_sheets)
+    return ContentRule(
+        id=_string(rule["id"], f"{context}.id"),
+        checker=checker,
+        sheet=sheet,
+        category=_string(rule["category"], f"{context}.category", allow_empty=True),
+        reference=reference,
+        check=check,
+        description=_string(rule["description"], f"{context}.description"),
+        services=_services(rule["services"], f"{context}.services"),
+        row_number=row,
+    )
+
+
+def _content_rules(
+    value: Any,
+    implemented_sheets: tuple[str, ...],
+) -> tuple[ContentRule, ...]:
+    if not isinstance(value, list) or not value:
+        raise _invalid("content_rules must be a non-empty array")
+    implemented = set(implemented_sheets)
+    parsed = tuple(
+        _content_rule(item, index, implemented)
+        for index, item in enumerate(value)
+    )
+    seen_ids: set[str] = set()
+    for rule in parsed:
+        if rule.id in seen_ids:
+            raise _invalid(f"duplicate content rule id: {rule.id}")
+        seen_ids.add(rule.id)
+    return parsed
+
+
+def _validate_sheet_coverage(
+    rules: tuple[BaselineRule, ...],
+    content_rules: tuple[ContentRule, ...],
+    implemented_sheets: tuple[str, ...],
+) -> None:
+    seen_sheets = {rule.sheet for rule in rules}
+    seen_sheets.update(rule.sheet for rule in content_rules)
+    missing = sorted(set(implemented_sheets) - seen_sheets)
+    if missing:
+        raise _invalid(f"implemented sheets have no rules: {', '.join(missing)}")
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -441,6 +542,8 @@ def load_baseline(path: str | Path) -> Baseline:
     profiles = _profiles(root["profiles"])
     implemented_sheets, deferred_sheets = _coverage(root["coverage"])
     rules = _rules(root["rules"], implemented_sheets)
+    content_rules = _content_rules(root["content_rules"], implemented_sheets)
+    _validate_sheet_coverage(rules, content_rules, implemented_sheets)
 
     return Baseline(
         path=baseline_path,
@@ -450,6 +553,7 @@ def load_baseline(path: str | Path) -> Baseline:
         source_workbook=_string(root["source_workbook"], "source_workbook"),
         profiles=profiles,
         rules=rules,
+        content_rules=content_rules,
         implemented_sheets=implemented_sheets,
         deferred_sheets=deferred_sheets,
     )
@@ -460,12 +564,25 @@ def summarize(baseline: Baseline) -> dict[str, int]:
     for rule in baseline.rules:
         key = f"{rule.sheet}:{rule.reference}"
         summary[key] = summary.get(key, 0) + 1
+    for rule in baseline.content_rules:
+        key = f"{rule.sheet}:{rule.reference}"
+        summary[key] = summary.get(key, 0) + 1
     return dict(sorted(summary.items()))
 
 
 def iter_rules(baseline: Baseline, references: Iterable[str]) -> Iterable[BaselineRule]:
     allowed = {reference.lower() for reference in references}
     for rule in baseline.rules:
+        if rule.reference in allowed or rule.reference == "common":
+            yield rule
+
+
+def iter_content_rules(
+    baseline: Baseline,
+    references: Iterable[str],
+) -> Iterable[ContentRule]:
+    allowed = {reference.lower() for reference in references}
+    for rule in baseline.content_rules:
         if rule.reference in allowed or rule.reference == "common":
             yield rule
 

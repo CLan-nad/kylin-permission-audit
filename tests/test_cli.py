@@ -1,4 +1,5 @@
-from kylin_audit.cli import _collection_finding
+from kylin_audit.cli import _collection_finding, _command_checker
+from kylin_audit.collector.collect import SYSTEMD_COMMAND
 from kylin_audit.models import Evidence, Status
 
 
@@ -33,3 +34,24 @@ def test_collection_finding_ignores_successful_command() -> None:
     item = Evidence("find /", 0, "output\n", "", 10)
 
     assert _collection_finding(item, "ubuntu") is None
+
+
+def test_command_checker_routes_systemd_inventory() -> None:
+    assert _command_checker(SYSTEMD_COMMAND) == "systemd_service"
+
+
+def test_collection_finding_labels_systemd_failure() -> None:
+    item = Evidence(
+        SYSTEMD_COMMAND,
+        1,
+        "",
+        "systemctl: command not found\n",
+        10,
+    )
+
+    finding = _collection_finding(item, "ubuntu")
+
+    assert finding is not None
+    assert finding.checker == "systemd_service"
+    assert finding.resource == "systemd 服务配置采集"
+    assert finding.status is Status.COLLECT_ERROR

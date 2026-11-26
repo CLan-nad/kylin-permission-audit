@@ -1,0 +1,999 @@
+from __future__ import annotations
+
+import json
+import posixpath
+import re
+from fnmatch import fnmatchcase
+from typing import Any, Iterable
+
+from kylin_audit.models import ContentRule, Finding, Status
+
+
+_HIGH_RISK_CAPABILITIES = {
+    "cap_dac_override",
+    "cap_sys_admin",
+    "cap_sys_ptrace",
+    "cap_sys_rawio",
+    "cap_sys_module",
+}
+_EXEC_ROLES = {"executable", "interpreter", "script"}
+_SHELL_ISSUE_KINDS = {
+    "shell_interpolation",
+    "dynamic_script",
+    "dynamic_interpreter",
+}
+_ENVIRONMENT_ISSUE_ROLES = {
+    "environment_file",
+    "working_directory",
+    "filesystem",
+}
+_DIRECTORY_ISSUE_ROLES = {"directory", "read_write_path", "umask"}
+_STATUS_RANK = {
+    Status.NOT_APPLICABLE: 0,
+    Status.PASS: 1,
+    Status.NEED_REVIEW: 2,
+    Status.FAIL: 3,
+    Status.COLLECT_ERROR: 4,
+}
+
+
+def _status_rank(status: Status) -> int:
+    return _STATUS_RANK.get(status, 0)
+
+
+def _baseline_dict(rule: ContentRule) -> dict[str, object]:
+    return {
+        "id": rule.id,
+        "checker": rule.checker,
+        "sheet": rule.sheet,
+        "category": rule.category,
+        "check": rule.check,
+        "reference": rule.reference,
+        "description": rule.description,
+        "services": list(rule.services),
+        "row_number": rule.row_number,
+    }
+
+
+def _error_entry(
+    message: str,
+    *,
+    unit: object = "",
+    field: object = "",
+    role: object = "",
+    path: object = "",
+    kind: object = "inventory",
+) -> dict[str, str]:
+    return {
+        "unit": str(unit or ""),
+        "field": str(field or ""),
+        "role": str(role or ""),
+        "path": str(path or ""),
+        "kind": str(kind or "inventory"),
+        "message": str(message or ""),
+    }
+
+
+def _normalize_field_values(value: object) -> list[str]:
+    if isinstance(value, list):
+        return [str(item) for item in value if item is not None]
+    if isinstance(value, str):
+        return [value]
+    return []
+
+
+def _normalize_inventory(
+    inventory: object,
+) -> tuple[list[dict[str, object]], list[dict[str, object]], list[dict[str, str]]]:
+    errors: list[dict[str, str]] = []
+    if not isinstance(inventory, dict):
+        return (
+            [],
+            [],
+            [_error_entry("systemd 采集结果根节点不是对象", kind="invalid_payload")],
+        )
+
+    raw_units = inventory.get("units", [])
+    if not isinstance(raw_units, list):
+        errors.append(_error_entry("systemd 采集结果字段 units 不是数组", kind="invalid_payload"))
+        raw_units = []
+    raw_resources = inventory.get("resources", [])
+    if not isinstance(raw_resources, list):
+        errors.append(
+            _error_entry("systemd 采集结果字段 resources 不是数组", kind="invalid_payload")
+        )
+        raw_resources = []
+
+    units: list[dict[str, object]] = []
+    for index, raw_unit in enumerate(raw_units):
+        if not isinstance(raw_unit, dict):
+            errors.append(
+                _error_entry(
+                    f"systemd 采集结果 units[{index}] 不是对象",
+                    kind="invalid_payload",
+                )
+            )
+            continue
+        unit_id = raw_unit.get("id")
+        if not isinstance(unit_id, str) or not unit_id.strip():
+            errors.append(
+                _error_entry(
+                    f"systemd 采集结果 units[{index}] 缺少有效 id",
+                    kind="invalid_payload",
+                )
+            )
+            continue
+        unit_id = unit_id.strip()
+        unit = dict(raw_unit)
+        unit["id"] = unit_id
+
+        names = raw_unit.get("names", [])
+        if isinstance(names, list):
+            unit["names"] = [str(item) for item in names if str(item).strip()]
+        else:
+            unit["names"] = []
+            errors.append(
+                _error_entry("unit 字段 names 不是数组", unit=unit_id, kind="invalid_payload")
+            )
+
+        fields = raw_unit.get("fields", {})
+        if isinstance(fields, dict):
+            unit["fields"] = {
+                str(key): _normalize_field_values(value)
+                for key, value in fields.items()
+            }
+        else:
+            unit["fields"] = {}
+            errors.append(
+                _error_entry("unit 字段 fields 不是对象", unit=unit_id, kind="invalid_payload")
+            )
+
+        for key in ("exec", "issues", "path_refs"):
+            value = raw_unit.get(key, [])
+            if isinstance(value, list):
+                unit[key] = [item for item in value if isinstance(item, dict)]
+                if len(unit[key]) != len(value):
+                    errors.append(
+                        _error_entry(
+                            f"unit 字段 {key} 含非对象条目",
+                            unit=unit_id,
+                            kind="invalid_payload",
+                        )
+                    )
+            else:
+                unit[key] = []
+                errors.append(
+                    _error_entry(
+                        f"unit 字段 {key} 不是数组",
+                        unit=unit_id,
+                        kind="invalid_payload",
+                    )
+                )
+
+        unit["canonical"] = str(raw_unit.get("canonical") or "")
+        unit["fragment_path"] = str(raw_unit.get("fragment_path") or "")
+        unit["dropin_paths"] = (
+            [str(item) for item in raw_unit.get("dropin_paths", [])]
+            if isinstance(raw_unit.get("dropin_paths", []), list)
+            else []
+        )
+        unit["masked"] = raw_unit.get("masked") is True or unit["fragment_path"] == "/dev/null"
+        unit["root"] = _unit_is_root(unit)
+        units.append(unit)
+
+    resources: list[dict[str, object]] = []
+    for index, raw_resource in enumerate(raw_resources):
+        if not isinstance(raw_resource, dict):
+            errors.append(
+                _error_entry(
+                    f"systemd 采集结果 resources[{index}] 不是对象",
+                    kind="invalid_payload",
+                )
+            )
+            continue
+        path = raw_resource.get("path")
+        if not isinstance(path, str) or not path:
+            errors.append(
+                _error_entry(
+                    f"systemd 采集结果 resources[{index}] 缺少有效 path",
+                    kind="invalid_payload",
+                )
+            )
+            continue
+        resource = dict(raw_resource)
+        resource["path"] = path
+        resource["owner"] = str(raw_resource.get("owner") or "")
+        resource["group"] = str(raw_resource.get("group") or "")
+        resource["kind"] = str(raw_resource.get("kind") or "other")
+        target = raw_resource.get("target")
+        resource["target"] = str(target) if isinstance(target, str) else None
+        refs = raw_resource.get("refs", [])
+        if isinstance(refs, list):
+            resource["refs"] = [item for item in refs if isinstance(item, dict)]
+            if len(resource["refs"]) != len(refs):
+                errors.append(
+                    _error_entry(
+                        "resource 字段 refs 含非对象条目",
+                        path=path,
+                        kind="invalid_payload",
+                    )
+                )
+        else:
+            resource["refs"] = []
+            errors.append(
+                _error_entry(
+                    "resource 字段 refs 不是数组",
+                    path=path,
+                    kind="invalid_payload",
+                )
+            )
+        resources.append(resource)
+
+    raw_errors = inventory.get("errors", [])
+    if isinstance(raw_errors, list):
+        for index, raw_error in enumerate(raw_errors):
+            if isinstance(raw_error, dict):
+                errors.append(
+                    _error_entry(
+                        raw_error.get("message", ""),
+                        unit=raw_error.get("unit", ""),
+                        field=raw_error.get("field", ""),
+                        role=raw_error.get("role", ""),
+                        path=raw_error.get("path", ""),
+                        kind=raw_error.get("kind", "inventory"),
+                    )
+                )
+            else:
+                errors.append(
+                    _error_entry(
+                        f"systemd 采集错误条目不是对象：{raw_error}",
+                        kind="invalid_payload",
+                    )
+                )
+    else:
+        errors.append(_error_entry("systemd 采集结果字段 errors 不是数组", kind="invalid_payload"))
+
+    unique_errors: list[dict[str, str]] = []
+    seen_errors: set[str] = set()
+    for error in errors:
+        key = json.dumps(error, sort_keys=True, ensure_ascii=False)
+        if key in seen_errors:
+            continue
+        seen_errors.add(key)
+        unique_errors.append(error)
+    return units, resources, unique_errors
+
+
+def _last_field(unit: dict[str, object], name: str, default: str = "") -> str:
+    fields = unit.get("fields")
+    if not isinstance(fields, dict):
+        return default
+    values = fields.get(name)
+    if isinstance(values, list) and values:
+        return str(values[-1])
+    return default
+
+
+def _unit_is_root(unit: dict[str, object]) -> bool:
+    root = unit.get("root")
+    if isinstance(root, bool):
+        return root
+    user = _last_field(unit, "User").strip().lower()
+    dynamic_user = _last_field(unit, "DynamicUser").strip().lower()
+    return user in {"", "root", "0"} and dynamic_user not in {
+        "1",
+        "yes",
+        "true",
+        "on",
+    }
+
+
+def _unit_identifiers(unit: dict[str, object]) -> list[str]:
+    values: list[str] = []
+    for key in ("id", "canonical"):
+        value = unit.get(key)
+        if isinstance(value, str) and value:
+            values.append(value)
+    names = unit.get("names")
+    if isinstance(names, list):
+        values.extend(str(item) for item in names if str(item))
+    unit_id = str(unit.get("id") or "")
+    if "@" in unit_id:
+        template = unit_id.split("@", 1)[0] + "@.service"
+        values.append(template)
+    return list(dict.fromkeys(values))
+
+
+def _matches_services(unit: dict[str, object], services: Iterable[str]) -> bool:
+    patterns = tuple(services)
+    if "*" in patterns:
+        return True
+    identifiers = _unit_identifiers(unit)
+    return any(
+        fnmatchcase(identifier, pattern)
+        for identifier in identifiers
+        for pattern in patterns
+    )
+
+
+def _issue_scope(unit: dict[str, object], field: str) -> str:
+    exec_entries = unit.get("exec")
+    if isinstance(exec_entries, list):
+        for entry in exec_entries:
+            if isinstance(entry, dict) and str(entry.get("field") or "") == field:
+                scope = entry.get("scope")
+                if isinstance(scope, str) and scope:
+                    return scope
+    if field in {"ExecStart", "ExecStartEx"}:
+        return "main"
+    if field.startswith("Exec"):
+        return "auxiliary"
+    return ""
+
+
+def _issue_path(issue: dict[str, object]) -> str:
+    path = issue.get("path")
+    if isinstance(path, str) and path:
+        return path
+    value = issue.get("value")
+    if isinstance(value, str) and value.startswith("/"):
+        return value
+    return ""
+
+
+def _optional_missing(unit: dict[str, object], issue: dict[str, object]) -> bool:
+    if issue.get("kind") != "path_missing":
+        return False
+    path = _issue_path(issue)
+    field = str(issue.get("field") or "")
+    refs = unit.get("path_refs")
+    if not path or not isinstance(refs, list):
+        return False
+    for ref in refs:
+        if not isinstance(ref, dict):
+            continue
+        if str(ref.get("path") or "") != path:
+            continue
+        if field and str(ref.get("field") or "") != field:
+            continue
+        if ref.get("optional") is True:
+            return True
+    return False
+
+
+class _UnitResult:
+    def __init__(self, rule: ContentRule, unit: dict[str, object]) -> None:
+        self.rule = rule
+        self.unit = unit
+        self.statuses: list[Status] = []
+        self.messages: list[str] = []
+        self.details: list[dict[str, object]] = []
+        self.extra: dict[str, object] = {}
+        self.has_relevant_config = False
+
+    def relevant(self) -> None:
+        self.has_relevant_config = True
+
+    def add(
+        self,
+        status: Status,
+        message: str,
+        *,
+        field: object = "",
+        path: object = "",
+        issue: object = "",
+    ) -> None:
+        if not message:
+            return
+        self.statuses.append(status)
+        if message not in self.messages:
+            self.messages.append(message)
+        detail = {
+            "field": str(field or ""),
+            "path": str(path or ""),
+            "issue": str(issue or message),
+        }
+        if detail not in self.details:
+            self.details.append(detail)
+
+    def finish(
+        self,
+        default_status: Status,
+        default_message: str,
+    ) -> Finding:
+        if self.statuses:
+            status = max(self.statuses, key=_status_rank)
+            message = "；".join(self.messages)
+        else:
+            status = default_status if self.has_relevant_config else Status.NOT_APPLICABLE
+            message = default_message
+        first = self.details[0] if self.details else {}
+        actual: dict[str, object] = {
+            "unit": str(self.unit.get("id") or ""),
+            "field": first.get("field") or None,
+            "path": first.get("path") or None,
+            "issue": first.get("issue") or None,
+        }
+        if len(self.details) > 1:
+            actual["issues"] = list(self.details[:30])
+        actual.update(self.extra)
+        return Finding(
+            checker="systemd_service",
+            reference=self.rule.reference,
+            resource=str(self.unit.get("id") or "systemd 服务"),
+            baseline=_baseline_dict(self.rule),
+            actual=actual,
+            status=status,
+            message=message,
+        )
+
+
+def _add_unit_issue(
+    result: _UnitResult,
+    unit: dict[str, object],
+    issue: dict[str, object],
+) -> None:
+    if _optional_missing(unit, issue):
+        return
+    kind = str(issue.get("kind") or "unknown")
+    value = str(issue.get("value") or "")
+    message = str(issue.get("message") or "").strip()
+    if not message:
+        message = f"{kind}：{value}" if value else f"systemd 配置存在未决问题：{kind}"
+    result.add(
+        Status.NEED_REVIEW,
+        message,
+        field=issue.get("field", ""),
+        path=_issue_path(issue),
+        issue=message,
+    )
+
+
+def _mode_value(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value & 0o7777
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            return int(text, 8) & 0o7777
+        except ValueError:
+            return None
+    return None
+
+
+def _resource_role_scope_matches(
+    ref: dict[str, object],
+    unit_id: str,
+    roles: set[str],
+    scopes: set[str],
+) -> bool:
+    if str(ref.get("unit") or "") != unit_id:
+        return False
+    if str(ref.get("role") or "") not in roles:
+        return False
+    ref_scope = str(ref.get("scope") or "")
+    return not scopes or not ref_scope or ref_scope in scopes
+
+
+def _check_resources(
+    result: _UnitResult,
+    unit: dict[str, object],
+    resources: list[dict[str, object]],
+    roles: set[str],
+    scopes: set[str],
+) -> None:
+    unit_id = str(unit.get("id") or "")
+    seen_paths: set[str] = set()
+    for resource in resources:
+        refs = resource.get("refs")
+        if not isinstance(refs, list):
+            continue
+        matching_ref = next(
+            (
+                ref
+                for ref in refs
+                if isinstance(ref, dict)
+                and _resource_role_scope_matches(ref, unit_id, roles, scopes)
+            ),
+            None,
+        )
+        if matching_ref is None:
+            continue
+        result.relevant()
+        path = str(resource.get("path") or "")
+        if not path or path in seen_paths:
+            continue
+        seen_paths.add(path)
+        kind = str(resource.get("kind") or "other")
+        if kind == "symlink":
+            # A symlink's own mode is normally 0777; the target and every
+            # ancestor are separately inventoried and checked below.
+            continue
+        field = str(matching_ref.get("field") or "")
+        mode = _mode_value(resource.get("mode"))
+        if mode is None:
+            result.add(
+                Status.NEED_REVIEW,
+                f"无法解析资源 {path} 的权限位，需人工确认",
+                field=field,
+                path=path,
+            )
+            continue
+        owner = str(resource.get("owner") or "")
+        problems: list[str] = []
+        if not owner:
+            problems.append("属主信息缺失")
+        elif owner not in {"root", "0"}:
+            problems.append(f"属主为 {owner}，不是 root")
+        if mode & 0o022:
+            problems.append(f"权限位 {mode:04o} 允许属组或其他用户写入")
+        if problems:
+            result.add(
+                Status.FAIL,
+                f"{path} " + "，".join(problems),
+                field=field,
+                path=path,
+            )
+
+
+def _exec_issues_for_scope(
+    result: _UnitResult,
+    unit: dict[str, object],
+    scope: str,
+) -> None:
+    issues = unit.get("issues")
+    if not isinstance(issues, list):
+        return
+    for issue in issues:
+        if not isinstance(issue, dict):
+            continue
+        field = str(issue.get("field") or "")
+        if not field.startswith("Exec"):
+            continue
+        if _issue_scope(unit, field) != scope:
+            continue
+        _add_unit_issue(result, unit, issue)
+
+
+def _check_exec_target(
+    rule: ContentRule,
+    unit: dict[str, object],
+    resources: list[dict[str, object]],
+) -> Finding:
+    result = _UnitResult(rule, unit)
+    exec_entries = unit.get("exec")
+    if isinstance(exec_entries, list) and any(
+        isinstance(entry, dict) and entry.get("scope") == "main"
+        for entry in exec_entries
+    ):
+        result.relevant()
+    _exec_issues_for_scope(result, unit, "main")
+    _check_resources(result, unit, resources, _EXEC_ROLES, {"main"})
+    return result.finish(
+        Status.PASS,
+        "未发现主执行目标、解释器或脚本的权限风险。",
+    )
+
+
+def _check_auxiliary_exec(
+    rule: ContentRule,
+    unit: dict[str, object],
+    resources: list[dict[str, object]],
+) -> Finding:
+    result = _UnitResult(rule, unit)
+    exec_entries = unit.get("exec")
+    if isinstance(exec_entries, list) and any(
+        isinstance(entry, dict) and entry.get("scope") == "auxiliary"
+        for entry in exec_entries
+    ):
+        result.relevant()
+    _exec_issues_for_scope(result, unit, "auxiliary")
+
+    issues = unit.get("issues")
+    if isinstance(issues, list):
+        for issue in issues:
+            if not isinstance(issue, dict):
+                continue
+            if str(issue.get("role") or "") == "environment_file":
+                result.relevant()
+                _add_unit_issue(result, unit, issue)
+
+    _check_resources(result, unit, resources, _EXEC_ROLES, {"auxiliary"})
+    _check_resources(
+        result,
+        unit,
+        resources,
+        {"environment_file"},
+        {"environment"},
+    )
+    return result.finish(
+        Status.PASS,
+        "未发现辅助执行项或环境文件的权限风险。",
+    )
+
+
+def _check_shell_interpolation(
+    rule: ContentRule,
+    unit: dict[str, object],
+) -> Finding:
+    result = _UnitResult(rule, unit)
+    exec_entries = unit.get("exec")
+    if isinstance(exec_entries, list) and exec_entries:
+        result.relevant()
+    issues = unit.get("issues")
+    if isinstance(issues, list):
+        for issue in issues:
+            if not isinstance(issue, dict):
+                continue
+            if str(issue.get("kind") or "") not in _SHELL_ISSUE_KINDS:
+                continue
+            result.relevant()
+            _add_unit_issue(result, unit, issue)
+    return result.finish(
+        Status.PASS,
+        "未发现 shell -c 动态插值、动态脚本或动态解释器。",
+    )
+
+
+def _check_environment(
+    rule: ContentRule,
+    unit: dict[str, object],
+    resources: list[dict[str, object]],
+) -> Finding:
+    result = _UnitResult(rule, unit)
+    issues = unit.get("issues")
+    if isinstance(issues, list):
+        for issue in issues:
+            if not isinstance(issue, dict):
+                continue
+            if str(issue.get("role") or "") not in _ENVIRONMENT_ISSUE_ROLES:
+                continue
+            result.relevant()
+            _add_unit_issue(result, unit, issue)
+    _check_resources(
+        result,
+        unit,
+        resources,
+        {"environment_file", "working_directory"},
+        {"environment"},
+    )
+    return result.finish(
+        Status.PASS,
+        "未发现环境文件、工作目录或文件系统视图的风险。",
+    )
+
+
+def _check_directories_umask(
+    rule: ContentRule,
+    unit: dict[str, object],
+    resources: list[dict[str, object]],
+) -> Finding:
+    result = _UnitResult(rule, unit)
+    issues = unit.get("issues")
+    if isinstance(issues, list):
+        for issue in issues:
+            if not isinstance(issue, dict):
+                continue
+            role = str(issue.get("role") or "")
+            if role == "umask":
+                continue
+            if role not in _DIRECTORY_ISSUE_ROLES:
+                continue
+            result.relevant()
+            _add_unit_issue(result, unit, issue)
+    _check_resources(
+        result,
+        unit,
+        resources,
+        {"directory", "read_write_path"},
+        {"directories_umask"},
+    )
+
+    umask = _last_field(unit, "UMask")
+    if umask:
+        result.relevant()
+        mode = _mode_value(umask)
+        if mode is None:
+            result.add(
+                Status.NEED_REVIEW,
+                f"UMask 无法解析为八进制值：{umask}",
+                field="UMask",
+                issue=umask,
+            )
+        else:
+            result.extra["umask"] = format(mode, "04o")
+            if (mode & 0o022) != 0o022:
+                result.add(
+                    Status.FAIL,
+                    f"UMask {umask} 未同时屏蔽属组和其他用户的写权限",
+                    field="UMask",
+                    issue=umask,
+                )
+    else:
+        result.relevant()
+        result.extra["umask"] = "0022"
+    return result.finish(
+        Status.PASS,
+        "目录、可写路径和 UMask 未发现权限风险。",
+    )
+
+
+def _parse_capabilities(unit: dict[str, object]) -> list[str]:
+    fields = unit.get("fields")
+    if not isinstance(fields, dict):
+        return []
+    values = fields.get("AmbientCapabilities")
+    if not isinstance(values, list):
+        return []
+    capabilities: list[str] = []
+    for value in values:
+        for token in re.split(r"[\s,]+", str(value).strip()):
+            capability = token.lower().lstrip("+-~")
+            if capability and capability not in capabilities:
+                capabilities.append(capability)
+    return capabilities
+
+
+def _check_identity_capabilities(rule: ContentRule, unit: dict[str, object]) -> Finding:
+    result = _UnitResult(rule, unit)
+    result.relevant()
+    capabilities = _parse_capabilities(unit)
+    result.extra.update(
+        {
+            "user": _last_field(unit, "User", "root") or "root",
+            "group": _last_field(unit, "Group", "root") or "root",
+            "dynamic_user": _last_field(unit, "DynamicUser") or "no",
+            "capabilities": capabilities,
+        }
+    )
+    high_risk = [item for item in capabilities if item in _HIGH_RISK_CAPABILITIES]
+    if high_risk:
+        result.add(
+            Status.FAIL,
+            "AmbientCapabilities 含高风险能力：" + ", ".join(high_risk),
+            field="AmbientCapabilities",
+            issue=", ".join(high_risk),
+        )
+    elif capabilities:
+        result.add(
+            Status.NEED_REVIEW,
+            "AmbientCapabilities 含非白名单能力，需确认必要性：" + ", ".join(capabilities),
+            field="AmbientCapabilities",
+            issue=", ".join(capabilities),
+        )
+    return result.finish(
+        Status.PASS,
+        "运行身份和 AmbientCapabilities 未发现高风险配置。",
+    )
+
+
+def _check_root_whitelist(
+    rule: ContentRule,
+    units: list[dict[str, object]],
+) -> list[Finding]:
+    findings: list[Finding] = []
+    root_units = [
+        unit
+        for unit in units
+        if not unit.get("masked") and _unit_is_root(unit)
+    ]
+    if not root_units:
+        actual = {
+            "unit": None,
+            "field": None,
+            "path": None,
+            "issue": "未发现以 root 运行的服务",
+            "services": list(rule.services),
+        }
+        findings.append(
+            Finding(
+                checker="systemd_service",
+                reference=rule.reference,
+                resource="root systemd 服务",
+                baseline=_baseline_dict(rule),
+                actual=actual,
+                status=Status.NOT_APPLICABLE,
+                message="未采集到以 root 运行的服务。",
+            )
+        )
+        return findings
+
+    for unit in root_units:
+        unit_id = str(unit.get("id") or "")
+        result = _UnitResult(rule, unit)
+        result.relevant()
+        result.extra["services"] = list(rule.services)
+        if _matches_services(unit, rule.services):
+            status = Status.PASS
+            message = "root 服务在 systemd 服务白名单内。"
+        else:
+            status = Status.FAIL
+            message = "root 服务不在 systemd 服务白名单内。"
+            result.add(
+                status,
+                message,
+                field="unit",
+                issue=unit_id,
+            )
+        findings.append(result.finish(status, message))
+    return findings
+
+
+def _check_rule_for_unit(
+    rule: ContentRule,
+    unit: dict[str, object],
+    resources: list[dict[str, object]],
+) -> Finding:
+    if rule.check == "exec_target":
+        return _check_exec_target(rule, unit, resources)
+    if rule.check == "auxiliary_exec":
+        return _check_auxiliary_exec(rule, unit, resources)
+    if rule.check == "shell_interpolation":
+        return _check_shell_interpolation(rule, unit)
+    if rule.check == "environment":
+        return _check_environment(rule, unit, resources)
+    if rule.check == "directories_umask":
+        return _check_directories_umask(rule, unit, resources)
+    if rule.check == "identity_capabilities":
+        return _check_identity_capabilities(rule, unit)
+    raise ValueError(f"unsupported systemd content check: {rule.check}")
+
+
+def _not_applicable_finding(rule: ContentRule, message: str) -> Finding:
+    return Finding(
+        checker="systemd_service",
+        reference=rule.reference,
+        resource="systemd 服务",
+        baseline=_baseline_dict(rule),
+        actual={
+            "unit": None,
+            "field": None,
+            "path": None,
+            "issue": message,
+        },
+        status=Status.NOT_APPLICABLE,
+        message=message,
+    )
+
+
+def _error_findings(
+    errors: list[dict[str, str]],
+    rules: list[ContentRule],
+) -> list[Finding]:
+    reference = rules[0].reference if rules else "common"
+    findings: list[Finding] = []
+    for error in errors:
+        unit = error.get("unit", "")
+        message = error.get("message", "") or "systemd 采集失败但未提供错误详情。"
+        findings.append(
+            Finding(
+                checker="systemd_service",
+                reference=reference,
+                resource=unit or "systemd 服务配置采集",
+                baseline={},
+                actual={
+                    "unit": unit or None,
+                    "field": error.get("field") or None,
+                    "path": error.get("path") or None,
+                    "issue": message,
+                    "kind": error.get("kind") or "inventory",
+                    "role": error.get("role") or None,
+                },
+                status=Status.COLLECT_ERROR,
+                message=f"systemd 采集错误：{message}",
+            )
+        )
+    return findings
+
+
+def _merge_issue_details(
+    existing: dict[str, object],
+    incoming: dict[str, object],
+) -> list[dict[str, object]]:
+    merged: list[dict[str, object]] = []
+    for value in (existing.get("issues"), incoming.get("issues")):
+        if isinstance(value, list):
+            merged.extend(item for item in value if isinstance(item, dict))
+    if not merged and incoming.get("issue"):
+        merged.append(
+            {
+                "field": incoming.get("field") or "",
+                "path": incoming.get("path") or "",
+                "issue": incoming.get("issue"),
+            }
+        )
+    unique: list[dict[str, object]] = []
+    for item in merged:
+        if item not in unique:
+            unique.append(item)
+    return unique
+
+
+def _deduplicate_findings(findings: list[Finding]) -> list[Finding]:
+    result: list[Finding] = []
+    indexes: dict[tuple[str, str], int] = {}
+    for finding in findings:
+        check = str(finding.baseline.get("check") or "")
+        unit = str(finding.actual.get("unit") or "")
+        if finding.status is Status.COLLECT_ERROR or not check or not unit:
+            result.append(finding)
+            continue
+        key = (unit, check)
+        if key not in indexes:
+            indexes[key] = len(result)
+            result.append(finding)
+            continue
+        index = indexes[key]
+        previous = result[index]
+        status = (
+            finding.status
+            if _status_rank(finding.status) > _status_rank(previous.status)
+            else previous.status
+        )
+        message = previous.message
+        if finding.message and finding.message not in message:
+            message = f"{message}；{finding.message}" if message else finding.message
+        actual = dict(previous.actual)
+        details = _merge_issue_details(previous.actual, finding.actual)
+        if details:
+            actual["issues"] = details
+            actual["issue"] = actual.get("issue") or details[0].get("issue")
+            actual["field"] = actual.get("field") or details[0].get("field")
+            actual["path"] = actual.get("path") or details[0].get("path")
+        result[index] = Finding(
+            checker=previous.checker,
+            reference=previous.reference,
+            resource=previous.resource,
+            baseline=previous.baseline,
+            actual=actual,
+            status=status,
+            message=message,
+            evidence=previous.evidence,
+        )
+    return result
+
+
+def check_systemd_service(
+    content_rules: list[ContentRule],
+    inventory: dict[str, object],
+) -> list[Finding]:
+    """Check systemd service facts against JSON content rules.
+
+    The collector emits facts, not baseline decisions.  This checker therefore
+    keeps all rule outcomes and collection failures in the normal Finding model
+    so JSON and HTML reports require no special case.
+    """
+    rules = [
+        rule
+        for rule in content_rules
+        if rule.checker == "systemd_service"
+    ]
+    units, resources, errors = _normalize_inventory(inventory)
+    findings = _error_findings(errors, rules)
+
+    for rule in rules:
+        if rule.check == "root_service_whitelist":
+            findings.extend(_check_root_whitelist(rule, units))
+            continue
+
+        applicable_units = [
+            unit
+            for unit in units
+            if not unit.get("masked") and _matches_services(unit, rule.services)
+        ]
+        if not applicable_units:
+            findings.append(
+                _not_applicable_finding(
+                    rule,
+                    "未采集到适用于该 systemd 检查项的服务。",
+                )
+            )
+            continue
+        for unit in applicable_units:
+            findings.append(_check_rule_for_unit(rule, unit, resources))
+
+    return _deduplicate_findings(findings)

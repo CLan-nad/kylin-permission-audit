@@ -1,5 +1,8 @@
 import ast
 import os
+import sys
+import types
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -86,3 +89,299 @@ def test_missing_sysfs_subsystem_link_does_not_emit_literal_name(
     attributes = namespace["read_sysfs_data"]("char", 240, 7, root=str(tmp_path))
 
     assert "subsystem" not in attributes
+
+
+from kylin_audit.collector.scripts import SYSTEMD_SCRIPT
+
+
+def test_systemd_script_parses_as_python_38() -> None:
+    ast.parse(SYSTEMD_SCRIPT, feature_version=(3, 8))
+
+
+@contextmanager
+def _linux_stub_modules():
+    added = []
+    for name in ("grp", "pwd"):
+        if name in sys.modules:
+            continue
+        module = types.ModuleType(name)
+        module.getgrnam = lambda value: (_ for _ in ()).throw(KeyError(value))
+        module.getpwnam = lambda value: (_ for _ in ()).throw(KeyError(value))
+        sys.modules[name] = module
+        added.append(name)
+    try:
+        yield
+    finally:
+        for name in added:
+            del sys.modules[name]
+
+
+def _systemd_namespace() -> dict:
+    source = SYSTEMD_SCRIPT.rsplit("\ntry:\n    main()", 1)[0]
+    namespace: dict = {}
+    with _linux_stub_modules():
+        exec(compile(source, "<systemd-script>", "exec"), namespace)
+    return namespace
+
+
+def _systemd_record() -> dict:
+    return {
+        "id": "demo.service",
+        "canonical": "demo.service",
+        "names": ["demo.service"],
+        "fragment_path": "/etc/systemd/system/demo.service",
+        "dropin_paths": [],
+        "active_state": "active",
+        "sub_state": "running",
+        "unit_file_state": "enabled",
+        "masked": False,
+        "root": True,
+        "fields": {},
+        "exec": [],
+        "issues": [],
+        "path_refs": [],
+    }
+
+
+def test_systemd_logical_lines_joins_continuations() -> None:
+    namespace = _systemd_namespace()
+    text = (
+        "ExecStart=/usr/bin/demo \\\n"
+        "  --flag\n"
+        "# comment\n"
+        "ExecStop=/bin/true\n"
+        "ExecReload=/bin/true \\\n"
+    )
+
+    lines = namespace["logical_lines"](text)
+
+    assert lines == [
+        "ExecStart=/usr/bin/demo  --flag",
+        "# comment",
+        "ExecStop=/bin/true",
+        "ExecReload=/bin/true ",
+    ]
+
+
+def test_systemd_logical_lines_only_joins_odd_backslashes() -> None:
+    namespace = _systemd_namespace()
+
+    lines = namespace["logical_lines"](
+        "ExecStart=/usr/bin/demo C:\\\\path\nExecStop=/bin/true\n"
+    )
+
+    assert len(lines) == 2
+
+
+def test_systemd_parse_unit_file_collects_wanted_fields(tmp_path: Path) -> None:
+    namespace = _systemd_namespace()
+    unit = tmp_path / "demo.service"
+    unit.write_text(
+        "[Unit]\n"
+        "Description=demo\n"
+        "[Service]\n"
+        "ExecStart=/usr/bin/demo \\\n"
+        "  --flag\n"
+        "User=demo\n"
+        "Environment=DEMO=1\n"
+        "[Install]\n"
+        "WantedBy=multi-user.target\n",
+        encoding="utf-8",
+    )
+
+    assignments = namespace["parse_unit_file"](str(unit))
+
+    assert assignments == [
+        ("ExecStart", "/usr/bin/demo  --flag"),
+        ("User", "demo"),
+    ]
+
+
+def test_systemd_merge_fields_applies_dropin_overrides(tmp_path: Path) -> None:
+    namespace = _systemd_namespace()
+    base = tmp_path / "demo.service"
+    base.write_text(
+        "[Service]\n"
+        "ExecStart=/usr/bin/demo-base --one\n"
+        "EnvironmentFile=/etc/default/base\n"
+        "User=demo\n",
+        encoding="utf-8",
+    )
+    dropin = tmp_path / "override.conf"
+    dropin.write_text(
+        "[Service]\n"
+        "ExecStart=\n"
+        "ExecStart=/usr/bin/demo-override\n"
+        "EnvironmentFile=-/etc/default/override\n"
+        "User=root\n",
+        encoding="utf-8",
+    )
+
+    fields, errors = namespace["merge_fields"]([str(base), str(dropin)])
+
+    assert errors == []
+    assert fields["ExecStart"] == ["/usr/bin/demo-override"]
+    assert fields["EnvironmentFile"] == [
+        "/etc/default/base",
+        "-/etc/default/override",
+    ]
+    assert fields["User"] == ["root"]
+
+
+def test_systemd_merge_fields_reports_unreadable_files() -> None:
+    namespace = _systemd_namespace()
+
+    fields, errors = namespace["merge_fields"](["/nonexistent/demo.service"])
+
+    assert fields == {}
+    assert len(errors) == 1
+    assert errors[0][0] == "/nonexistent/demo.service"
+
+
+def test_systemd_collect_exec_resolves_absolute_command() -> None:
+    namespace = _systemd_namespace()
+    record = _systemd_record()
+
+    executions = namespace["collect_exec"](
+        record,
+        {"ExecStart": ["-/usr/bin/demo --flag"]},
+    )
+
+    assert executions[0]["command"] == "/usr/bin/demo"
+    assert executions[0]["arguments"] == ["--flag"]
+    assert executions[0]["scope"] == "main"
+    assert record["path_refs"] == [
+        {
+            "path": "/usr/bin/demo",
+            "field": "ExecStart",
+            "role": "executable",
+            "scope": "main",
+            "optional": False,
+        }
+    ]
+
+
+def test_systemd_collect_exec_resolves_bare_command() -> None:
+    namespace = _systemd_namespace()
+    namespace["resolve_bare_executable"] = lambda name: (
+        f"/usr/bin/{name}" if name == "demo" else None
+    )
+    record = _systemd_record()
+
+    namespace["collect_exec"](record, {"ExecStart": ["demo --flag"]})
+
+    assert record["exec"][0]["command"] == "/usr/bin/demo"
+    assert record["issues"] == []
+
+
+def test_systemd_collect_exec_prefers_extended_fields() -> None:
+    namespace = _systemd_namespace()
+    record = _systemd_record()
+
+    executions = namespace["collect_exec"](
+        record,
+        {
+            "ExecStart": ["/usr/bin/plain"],
+            "ExecStartEx": ["/usr/bin/extended"],
+        },
+    )
+
+    assert [item["command"] for item in executions] == ["/usr/bin/extended"]
+    assert executions[0]["field"] == "ExecStartEx"
+
+
+def test_systemd_collect_exec_marks_shell_interpolation() -> None:
+    namespace = _systemd_namespace()
+    record = _systemd_record()
+
+    executions = namespace["collect_exec"](
+        record,
+        {"ExecStart": ["/bin/sh -c 'logger $MAINPID'"]},
+    )
+
+    assert executions[0]["shell"] is True
+    assert executions[0]["shell_c"] is True
+    assert executions[0]["dynamic_shell"] is True
+    assert record["issues"][0]["kind"] == "shell_interpolation"
+
+
+def test_systemd_collect_exec_unresolved_bare_command_needs_review() -> None:
+    namespace = _systemd_namespace()
+    namespace["resolve_bare_executable"] = lambda name: None
+    record = _systemd_record()
+
+    namespace["collect_exec"](record, {"ExecStart": ["demo --flag"]})
+
+    assert record["exec"][0]["command"] == ""
+    assert record["issues"][0]["kind"] == "unresolved_path"
+
+
+def test_systemd_collect_field_refs_records_resolved_paths() -> None:
+    namespace = _systemd_namespace()
+    record = _systemd_record()
+
+    namespace["collect_field_refs"](
+        record,
+        {
+            "EnvironmentFile": ["-/etc/default/demo", "/run/demo.env"],
+            "WorkingDirectory": ["/var/lib/demo"],
+            "StateDirectory": ["demo"],
+            "CacheDirectory": ["demo/cache"],
+            "ReadWritePaths": ["-/srv/demo"],
+            "UMask": ["0777"],
+        },
+    )
+
+    refs = {
+        (item["field"], item["role"], item["path"]): item
+        for item in record["path_refs"]
+    }
+    assert ("EnvironmentFile", "environment_file", "/etc/default/demo") in refs
+    assert refs[("EnvironmentFile", "environment_file", "/etc/default/demo")][
+        "optional"
+    ] is True
+    assert ("EnvironmentFile", "environment_file", "/run/demo.env") in refs
+    assert ("WorkingDirectory", "working_directory", "/var/lib/demo") in refs
+    assert ("StateDirectory", "directory", "/var/lib/demo") in refs
+    assert ("CacheDirectory", "directory", "/var/cache/demo/cache") in refs
+    assert ("ReadWritePaths", "read_write_path", "/srv/demo") in refs
+    assert record["issues"] == []
+
+
+def test_systemd_collect_field_refs_flags_dynamic_paths() -> None:
+    namespace = _systemd_namespace()
+    record = _systemd_record()
+
+    namespace["collect_field_refs"](
+        record,
+        {
+            "EnvironmentFile": ["/etc/default/%N"],
+            "WorkingDirectory": ["/var/lib/*"],
+            "StateDirectory": ["demo-$USER"],
+            "ReadWritePaths": ["/srv/%i"],
+        },
+    )
+
+    kinds = [item["kind"] for item in record["issues"]]
+    assert kinds.count("dynamic_path") == 4
+    assert all(item["role"] for item in record["issues"])
+
+
+def test_systemd_collect_field_refs_flags_invalid_umask() -> None:
+    namespace = _systemd_namespace()
+    record = _systemd_record()
+
+    namespace["collect_field_refs"](record, {"UMask": ["not-octal"]})
+
+    assert record["issues"][0]["kind"] == "unresolved_value"
+    assert record["issues"][0]["role"] == "umask"
+
+
+def test_systemd_collect_field_refs_flags_filesystem_view() -> None:
+    namespace = _systemd_namespace()
+    record = _systemd_record()
+
+    namespace["collect_field_refs"](record, {"RootDirectory": ["/srv/chroot"]})
+
+    assert record["issues"][0]["kind"] == "filesystem_view"
+    assert record["issues"][0]["role"] == "filesystem"

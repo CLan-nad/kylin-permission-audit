@@ -9,17 +9,24 @@ from pathlib import Path
 
 import click
 
-from kylin_audit.baseline.loader import iter_audit_rules, load_baseline, summarize
+from kylin_audit.baseline.loader import (
+    iter_audit_rules,
+    iter_content_rules,
+    load_baseline,
+    summarize,
+)
 from kylin_audit.checkers.capabilities import check_capabilities
 from kylin_audit.checkers.dac import check_dac
 from kylin_audit.checkers.device_nodes import check_device_nodes
 from kylin_audit.checkers.suid import check_suid
+from kylin_audit.checkers.systemd_service import check_systemd_service
 from kylin_audit.checkers.udev import check_udev
 from kylin_audit.collector.collect import (
     CAPABILITY_COMMAND,
     DEVICE_COMMAND,
     SUID_COMMAND,
     SYSTEM_COMMAND,
+    SYSTEMD_COMMAND,
     UDEV_COMMAND,
     collect,
     parse_system_info,
@@ -93,6 +100,8 @@ def _command_checker(command: str) -> str:
         return "device_nodes"
     if command.startswith(UDEV_COMMAND):
         return "udev"
+    if command.startswith(SYSTEMD_COMMAND):
+        return "systemd_service"
     if command.startswith("LC_ALL=C; shopt -s globstar"):
         return "dac"
     return command.split(None, 1)[0] if command else "unknown"
@@ -105,6 +114,7 @@ _COLLECTION_RESOURCE_LABELS = {
     "capabilities": "文件 capability 全盘扫描",
     "device_nodes": "设备节点权限采集",
     "udev": "udev 特殊指令采集",
+    "systemd_service": "systemd 服务配置采集",
 }
 
 
@@ -232,12 +242,14 @@ def scan(
         raise click.ClickException(str(exc)) from exc
 
     applicable_rules = list(iter_audit_rules(loaded, resolved.reference))
+    content_rules = list(iter_content_rules(loaded, [resolved.reference]))
     grouped_rules = _rules_by_checker(applicable_rules)
     try:
         system_info, actual, evidence = collect(
             runner,
             applicable_rules,
             system_evidence=system_evidence,
+            content_rules=content_rules,
         )
     except Exception as exc:
         raise click.ClickException(f"Collection failed: {exc}") from exc
@@ -258,6 +270,9 @@ def scan(
         check_device_nodes(grouped_rules["device_nodes"], actual["device_nodes"])
     )
     findings.extend(check_udev(grouped_rules["udev"], actual["udev"]))
+    findings.extend(
+        check_systemd_service(content_rules, actual["systemd_service"])
+    )
 
     for item in evidence:
         collection_finding = _collection_finding(item, resolved.reference)

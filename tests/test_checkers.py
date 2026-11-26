@@ -8,18 +8,27 @@ from kylin_audit.checkers.device_nodes import check_device_nodes, selector_match
 from kylin_audit.checkers.suid import check_suid
 from kylin_audit.checkers.udev import check_udev
 from kylin_audit.checkers.utils import mode_result, mode_specs_result, path_matches
-from kylin_audit.models import ActualResource, BaselineRule, ManagedTarget, ModeSpec, Status
+from kylin_audit.models import (
+    ActualResource,
+    BaselineRule,
+    ContentRule,
+    ManagedTarget,
+    ModeSpec,
+    Status,
+)
 from kylin_audit.checkers.utils import parse_capabilities
 from kylin_audit.collector.collect import (
     CAPABILITY_COMMAND,
     DEVICE_COMMAND,
     SUID_COMMAND,
     SYSTEM_COMMAND,
+    SYSTEMD_COMMAND,
     UDEV_COMMAND,
     _capability_resources,
     _dac_command,
     _dac_resources,
     _json_resources,
+    _systemd_inventory,
     collect,
 )
 from kylin_audit.collector.runner import Runner
@@ -1034,3 +1043,127 @@ def test_collect_routes_device_and_udev_inventories() -> None:
 
     assert actual["device_nodes"][0].path == "/dev/ttyS0"
     assert actual["udev"][0].attributes["kind"] == "run_external"
+
+
+def _systemd_content_rule(check: str = "exec_target") -> ContentRule:
+    return ContentRule(
+        id="systemd-test",
+        checker="systemd_service",
+        sheet="systemd 服务配置基线",
+        category="systemd",
+        reference="common",
+        check=check,
+        description="test",
+        services=("*",),
+        row_number=2,
+    )
+
+
+def test_collect_routes_systemd_inventory() -> None:
+    class SystemdRunner(Runner):
+        def run(self, command: str, input_text: str | None = None) -> Evidence:
+            if command == SYSTEMD_COMMAND:
+                output = json.dumps(
+                    {
+                        "units": [
+                            {"id": "demo.service", "issues": [], "path_refs": []}
+                        ],
+                        "resources": [],
+                        "errors": [],
+                    }
+                )
+                return Evidence(command, 0, output, "", 1)
+            return Evidence(command, 0, "", "", 1)
+
+    _, actual, evidence = collect(
+        SystemdRunner(),
+        [],
+        content_rules=[_systemd_content_rule()],
+    )
+
+    assert actual["systemd_service"]["units"][0]["id"] == "demo.service"
+    assert any(item.command == SYSTEMD_COMMAND for item in evidence)
+
+
+def test_systemd_inventory_tolerates_invalid_json() -> None:
+    inventory = _systemd_inventory("not json")
+
+    assert inventory["units"] == []
+    assert inventory["resources"] == []
+    assert inventory["errors"][0]["kind"] == "json_parse"
+
+
+def test_systemd_inventory_rejects_non_object_root() -> None:
+    inventory = _systemd_inventory(json.dumps(["unexpected"]))
+
+    assert inventory["units"] == []
+    assert inventory["errors"][0]["kind"] == "invalid_payload"
+
+
+def test_systemd_inventory_keeps_partial_units() -> None:
+    inventory = _systemd_inventory(
+        json.dumps(
+            {
+                "units": [{"id": "demo.service"}, "garbage"],
+                "resources": "not-a-list",
+                "errors": ["bad-error", {"kind": "inventory", "message": "x"}],
+            }
+        )
+    )
+
+    assert inventory["units"] == [{"id": "demo.service"}]
+    assert inventory["resources"] == []
+    kinds = [item["kind"] for item in inventory["errors"]]
+    assert "invalid_payload" in kinds
+    assert "inventory" in kinds
+
+
+def test_collect_default_systemd_inventory_shape() -> None:
+    class MinimalRunner(Runner):
+        def run(self, command: str, input_text: str | None = None) -> Evidence:
+            return Evidence(command, 0, "", "", 1)
+
+    _, actual, _ = collect(MinimalRunner(), [])
+
+    assert actual["systemd_service"] == {
+        "units": [],
+        "resources": [],
+        "errors": [],
+    }
+
+
+def test_collect_skips_systemd_without_content_rules() -> None:
+    commands: list[str] = []
+
+    class RecordingRunner(Runner):
+        def run(self, command: str, input_text: str | None = None) -> Evidence:
+            commands.append(command)
+            return Evidence(command, 0, "", "", 1)
+
+    collect(RecordingRunner(), [])
+
+    assert SYSTEMD_COMMAND not in commands
+
+
+def test_collect_ignores_non_systemd_content_rules() -> None:
+    commands: list[str] = []
+    rule = ContentRule(
+        id="other-test",
+        checker="other",
+        sheet="systemd 服务配置基线",
+        category="systemd",
+        reference="common",
+        check="exec_target",
+        description="test",
+        services=("*",),
+        row_number=2,
+    )
+
+    class RecordingRunner(Runner):
+        def run(self, command: str, input_text: str | None = None) -> Evidence:
+            commands.append(command)
+            return Evidence(command, 0, "", "", 1)
+
+    collect(RecordingRunner(), [], content_rules=[rule])
+
+    assert SYSTEMD_COMMAND not in commands

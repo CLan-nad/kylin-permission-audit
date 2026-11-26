@@ -6,9 +6,14 @@ import shlex
 from typing import Iterable, Sequence
 
 from kylin_audit.collector.runner import Runner
-from kylin_audit.collector.scripts import CAPABILITY_SCRIPT, DEVICE_SCRIPT, UDEV_SCRIPT
+from kylin_audit.collector.scripts import (
+    CAPABILITY_SCRIPT,
+    DEVICE_SCRIPT,
+    SYSTEMD_SCRIPT,
+    UDEV_SCRIPT,
+)
 from kylin_audit.checkers.utils import parse_capabilities
-from kylin_audit.models import ActualResource, BaselineRule, Evidence
+from kylin_audit.models import ActualResource, BaselineRule, ContentRule, Evidence
 
 
 SYSTEM_COMMAND = (
@@ -39,6 +44,7 @@ CAPABILITY_COMMAND = "python3 - # kylin-capability-inventory"
 
 DEVICE_COMMAND = "python3 - # kylin-device-inventory"
 UDEV_COMMAND = "python3 - # kylin-udev-inventory"
+SYSTEMD_COMMAND = "python3 - # kylin-systemd-inventory"
 
 
 def _json_resources(stdout: str) -> list[ActualResource]:
@@ -244,6 +250,74 @@ def _capability_resources(stdout: str) -> list[ActualResource]:
     return resources
 
 
+def _empty_systemd_inventory() -> dict[str, object]:
+    return {"units": [], "resources": [], "errors": []}
+
+
+def _systemd_inventory(stdout: str) -> dict[str, object]:
+    """Parse the systemd inventory without making a malformed result fatal."""
+    inventory = _empty_systemd_inventory()
+    try:
+        value = json.loads(stdout)
+    except (json.JSONDecodeError, TypeError) as exc:
+        inventory["errors"] = [
+            {
+                "kind": "json_parse",
+                "message": f"systemd 采集结果不是合法 JSON：{exc}",
+            }
+        ]
+        return inventory
+    if not isinstance(value, dict):
+        inventory["errors"] = [
+            {
+                "kind": "invalid_payload",
+                "message": "systemd 采集结果根节点不是对象",
+            }
+        ]
+        return inventory
+
+    for key in ("units", "resources"):
+        raw_items = value.get(key, [])
+        if not isinstance(raw_items, list):
+            inventory["errors"].append(
+                {
+                    "kind": "invalid_payload",
+                    "message": f"systemd 采集结果字段 {key} 不是数组",
+                }
+            )
+            continue
+        items = [item for item in raw_items if isinstance(item, dict)]
+        if len(items) != len(raw_items):
+            inventory["errors"].append(
+                {
+                    "kind": "invalid_payload",
+                    "message": f"systemd 采集结果字段 {key} 含非对象条目",
+                }
+            )
+        inventory[key] = items
+
+    raw_errors = value.get("errors", [])
+    if not isinstance(raw_errors, list):
+        inventory["errors"].append(
+            {
+                "kind": "invalid_payload",
+                "message": "systemd 采集结果字段 errors 不是数组",
+            }
+        )
+    else:
+        for item in raw_errors:
+            if isinstance(item, dict):
+                inventory["errors"].append(item)
+            else:
+                inventory["errors"].append(
+                    {
+                        "kind": "invalid_payload",
+                        "message": f"systemd 采集错误条目不是对象：{item}",
+                    }
+                )
+    return inventory
+
+
 def _patterns(rules: Iterable[BaselineRule]) -> list[str]:
     patterns: list[str] = []
     for rule in rules:
@@ -257,7 +331,8 @@ def collect(
     runner: Runner,
     applicable_rules: Sequence[BaselineRule],
     system_evidence: Evidence | None = None,
-) -> tuple[dict[str, object], dict[str, list[ActualResource]], list[Evidence]]:
+    content_rules: Sequence[ContentRule] = (),
+) -> tuple[dict[str, object], dict[str, object], list[Evidence]]:
     evidence: list[Evidence] = []
     if system_evidence is None:
         system_evidence = runner.run(SYSTEM_COMMAND)
@@ -297,6 +372,12 @@ def collect(
     else:
         devices = []
 
+    systemd = _empty_systemd_inventory()
+    if any(rule.checker == "systemd_service" for rule in content_rules):
+        systemd_evidence = runner.run(SYSTEMD_COMMAND, input_text=SYSTEMD_SCRIPT)
+        evidence.append(systemd_evidence)
+        systemd = _systemd_inventory(systemd_evidence.stdout)
+
     udev_rules = [rule for rule in applicable_rules if rule.checker == "udev"]
     if udev_rules:
         udev_evidence = runner.run(UDEV_COMMAND, input_text=UDEV_SCRIPT)
@@ -313,6 +394,7 @@ def collect(
             "capabilities": capabilities,
             "device_nodes": devices,
             "udev": udev,
+            "systemd_service": systemd,
         },
         evidence,
     )

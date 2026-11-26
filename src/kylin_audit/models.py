@@ -56,6 +56,19 @@ class BaselineRule:
 
 
 @dataclass(frozen=True)
+class ContentRule:
+    id: str
+    checker: str
+    sheet: str
+    category: str
+    reference: str  # common, ubuntu, centos
+    check: str
+    description: str
+    services: tuple[str, ...]
+    row_number: int
+
+
+@dataclass(frozen=True)
 class Baseline:
     path: Path
     sha256: str
@@ -64,6 +77,7 @@ class Baseline:
     source_workbook: str
     profiles: dict[str, ProfileSpec]
     rules: tuple[BaselineRule, ...]
+    content_rules: tuple[ContentRule, ...]
     implemented_sheets: tuple[str, ...]
     deferred_sheets: tuple[str, ...]
     warnings: tuple[str, ...] = field(default_factory=tuple)

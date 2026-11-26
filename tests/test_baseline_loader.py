@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from kylin_audit.baseline import load_baseline, summarize
-from kylin_audit.baseline.loader import iter_audit_rules, iter_rules
+from kylin_audit.baseline.loader import iter_audit_rules, iter_content_rules, iter_rules
 from kylin_audit.checkers.device_nodes import check_device_nodes
 from kylin_audit.models import ActualResource, Status
 
@@ -26,15 +26,37 @@ def _write_payload(tmp_path: Path, payload: dict) -> Path:
 def test_load_real_json_baseline() -> None:
     baseline = load_baseline(BASELINE)
     assert baseline.sha256
-    assert baseline.schema_version == 1
-    assert baseline.baseline_version == "2026.11.24"
+    assert baseline.schema_version == 2
+    assert baseline.baseline_version == "2026.11.25"
     assert baseline.source_workbook == "kylin-permission-baseline.xlsx"
     assert len(baseline.rules) == 148
+    assert len(baseline.content_rules) == 7
     assert baseline.profiles["desktop"].reference == "ubuntu"
     assert baseline.profiles["server"].reference == "centos"
     assert "设备节点权限基线" in baseline.implemented_sheets
-    assert "systemd 服务配置基线" in baseline.deferred_sheets
+    assert "systemd 服务配置基线" in baseline.implemented_sheets
+    assert "cron 定时任务基线" in baseline.deferred_sheets
+    assert "polkit 策略基线" in baseline.deferred_sheets
     assert summarize(baseline)
+
+
+def test_systemd_content_rules_are_loaded() -> None:
+    baseline = load_baseline(BASELINE)
+    rules = list(iter_content_rules(baseline, {"ubuntu"}))
+
+    assert {rule.check for rule in rules} == {
+        "exec_target",
+        "auxiliary_exec",
+        "shell_interpolation",
+        "environment",
+        "directories_umask",
+        "identity_capabilities",
+        "root_service_whitelist",
+    }
+    assert all(rule.checker == "systemd_service" for rule in rules)
+    assert rules[-1].id == "systemd-0007"
+    assert "ssh.service" in rules[-1].services
+    assert "*" in rules[0].services
 
 
 def test_rule_counts_are_split_by_explicit_checker() -> None:
@@ -491,4 +513,44 @@ def test_managed_target_paths_must_be_unique(tmp_path: Path) -> None:
     path = _write_payload(tmp_path, payload)
 
     with pytest.raises(ValueError, match="duplicate paths"):
+        load_baseline(path)
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (
+            lambda payload: payload["content_rules"][0].update(checker="unknown"),
+            "checker is not supported",
+        ),
+        (
+            lambda payload: payload["content_rules"][0].update(check="unknown"),
+            "check is not supported",
+        ),
+        (
+            lambda payload: payload["content_rules"].append(
+                copy.deepcopy(payload["content_rules"][0])
+            ),
+            "duplicate content rule id",
+        ),
+        (
+            lambda payload: payload["content_rules"][0].update(services=[]),
+            "services must be a non-empty array",
+        ),
+        (
+            lambda payload: payload["content_rules"][0].update(
+                services=["ssh.service", "ssh.service"]
+            ),
+            "contains duplicate values",
+        ),
+    ],
+)
+def test_invalid_content_rule_structures_are_rejected(
+    tmp_path: Path, mutate, message: str
+) -> None:
+    payload = _payload()
+    mutate(payload)
+    path = _write_payload(tmp_path, payload)
+
+    with pytest.raises(ValueError, match=message):
         load_baseline(path)

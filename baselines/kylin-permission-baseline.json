@@ -1,6 +1,6 @@
 {
-  "schema_version": 1,
-  "baseline_version": "2026.11.24",
+  "schema_version": 2,
+  "baseline_version": "2026.11.25",
   "source_workbook": "kylin-permission-baseline.xlsx",
   "profiles": {
     "desktop": {
@@ -17,10 +17,10 @@
       "文件属主与基础权限位",
       "SUID-SGID白名单",
       "Capabilities白名单",
-      "设备节点权限基线"
+      "设备节点权限基线",
+      "systemd 服务配置基线"
     ],
     "deferred_sheets": [
-      "systemd 服务配置基线",
       "cron 定时任务基线",
       "polkit 策略基线"
     ]
@@ -3989,6 +3989,171 @@
       "source": {
         "sheet": "设备节点权限基线",
         "row": 36
+      }
+    }
+  ],
+  "content_rules": [
+    {
+      "id": "systemd-0001",
+      "checker": "systemd_service",
+      "reference": "common",
+      "category": "systemd 服务配置基线",
+      "check": "exec_target",
+      "description": "执行目标或解释器被替换后，服务下次启动或重载即以 root 运行攻击者代码，直接提权。",
+      "services": [
+        "*"
+      ],
+      "source": {
+        "sheet": "systemd 服务配置基线",
+        "row": 4
+      }
+    },
+    {
+      "id": "systemd-0002",
+      "checker": "systemd_service",
+      "reference": "common",
+      "category": "systemd 服务配置基线",
+      "check": "auxiliary_exec",
+      "description": "启停脚本可写时，普通用户可在服务生命周期内插入 root 命令，直接提权。",
+      "services": [
+        "*"
+      ],
+      "source": {
+        "sheet": "systemd 服务配置基线",
+        "row": 5
+      }
+    },
+    {
+      "id": "systemd-0003",
+      "checker": "systemd_service",
+      "reference": "common",
+      "category": "systemd 服务配置基线",
+      "check": "shell_interpolation",
+      "description": "参数可控时可借 shell 解释执行任意命令，从服务缺陷升级为 root 提权。",
+      "services": [
+        "*"
+      ],
+      "source": {
+        "sheet": "systemd 服务配置基线",
+        "row": 6
+      }
+    },
+    {
+      "id": "systemd-0004",
+      "checker": "systemd_service",
+      "reference": "common",
+      "category": "systemd 服务配置基线",
+      "check": "environment",
+      "description": "环境或工作目录可控时，root 进程会加载攻击者库、插件或同名命令，直接提权。",
+      "services": [
+        "*"
+      ],
+      "source": {
+        "sheet": "systemd 服务配置基线",
+        "row": 7
+      }
+    },
+    {
+      "id": "systemd-0005",
+      "checker": "systemd_service",
+      "reference": "common",
+      "category": "systemd 服务配置基线",
+      "check": "directories_umask",
+      "description": "普通用户可预创建目录、替换符号链接或改写 root 生成的文件，进而劫持服务并提权。",
+      "services": [
+        "*"
+      ],
+      "source": {
+        "sheet": "systemd 服务配置基线",
+        "row": 8
+      }
+    },
+    {
+      "id": "systemd-0006",
+      "checker": "systemd_service",
+      "reference": "common",
+      "category": "systemd 服务配置基线",
+      "check": "identity_capabilities",
+      "description": "运行身份或能力过宽会把服务自身的命令注入、文件解析或插件缺陷放大为 root 权限提升。",
+      "services": [
+        "*"
+      ],
+      "source": {
+        "sheet": "systemd 服务配置基线",
+        "row": 9
+      }
+    },
+    {
+      "id": "systemd-0007",
+      "checker": "systemd_service",
+      "reference": "common",
+      "category": "systemd 服务配置基线",
+      "check": "root_service_whitelist",
+      "description": "只允许白名单中的系统服务以 root 运行。",
+      "services": [
+        "systemd-journald.service",
+        "systemd-journald@.service",
+        "systemd-udevd.service",
+        "systemd-udev-trigger.service",
+        "systemd-logind.service",
+        "systemd-hostnamed.service",
+        "systemd-timedated.service",
+        "systemd-localed.service",
+        "getty@.service",
+        "serial-getty@.service",
+        "console-getty.service",
+        "systemd-fsck-root.service",
+        "systemd-remount-fs.service",
+        "systemd-tmpfiles-setup.service",
+        "systemd-sysusers.service",
+        "systemd-sysctl.service",
+        "systemd-modules-load.service",
+        "ssh.service",
+        "sshd.service",
+        "cron.service",
+        "crond.service",
+        "apt-daily.service",
+        "apt-daily-upgrade.service",
+        "dpkg-db-backup.service",
+        "unattended-upgrades.service",
+        "packagekit.service",
+        "snapd.service",
+        "dnf-makecache.service",
+        "e2scrub@.service",
+        "e2scrub_all.service",
+        "xfs_scrub_all.service",
+        "lvm2-*.service",
+        "mdadm-*.service",
+        "mdmonitor.service",
+        "multipathd.service",
+        "iscsid.service",
+        "ModemManager.service",
+        "bolt.service",
+        "upower.service",
+        "acpid.service",
+        "fwupd.service",
+        "bluetooth.service",
+        "rsyslog.service",
+        "logrotate.service",
+        "sysstat.service",
+        "auditd.service",
+        "NetworkManager.service",
+        "systemd-networkd.service",
+        "network.service",
+        "chrony.service",
+        "systemd-timesyncd.service",
+        "chronyd.service",
+        "ntpd.service",
+        "apparmor.service",
+        "apport.service",
+        "kdump-tools.service",
+        "cloud-init.service",
+        "cloud-config.service",
+        "cloud-final.service"
+      ],
+      "source": {
+        "sheet": "systemd 服务配置基线",
+        "row": 12
       }
     }
   ]

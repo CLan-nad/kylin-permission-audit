@@ -24,6 +24,7 @@ CHECKER_LABELS = {
     "capabilities": "capability",
     "device_nodes": "设备节点权限",
     "udev": "udev 规则",
+    "systemd_service": "systemd 服务配置",
     "system": "系统信息",
 }
 
@@ -63,6 +64,7 @@ _IMPACT_FALLBACKS = {
     "capabilities": "该文件拥有白名单外的 capability；若程序可被利用，可能绕过文件权限限制或执行特权操作。",
     "device_nodes": "该设备节点的属主、属组或权限位偏离基线，可能让普通用户读写设备，造成数据泄露、系统篡改或提权。",
     "udev": "udev 特殊指令可能执行可被普通用户替换的程序，或以过宽条件授予设备访问权限，严重时可导致 root 代码执行。",
+    "systemd_service": "systemd 服务配置可能引入 root 代码执行、配置篡改或权限提升风险；需结合服务用途和实际暴露面评估。",
 }
 
 
@@ -99,6 +101,18 @@ def _baseline_text(baseline: dict[str, Any]) -> str:
     directives = ", ".join(baseline.get("directives") or [])
     if directives:
         parts.append(f"指令 {directives}")
+    description = str(baseline.get("description") or "").strip()
+    if description:
+        parts.append(f"说明 {description}")
+    check = str(baseline.get("check") or "").strip()
+    if check:
+        parts.append(f"检查项 {check}")
+    services = baseline.get("services") or []
+    if services:
+        if len(services) <= 6:
+            parts.append("服务 " + ", ".join(str(item) for item in services))
+        else:
+            parts.append(f"服务白名单 {len(services)} 项")
     return "；".join(parts) or "-"
 
 
@@ -107,6 +121,29 @@ def _actual_text(actual: dict[str, Any]) -> str:
         return "不存在"
     if "entries" in actual and "mode" not in actual:
         return f"命中 {actual.get('count', 0)} 条指令"
+    if "unit" in actual or "services" in actual:
+        parts: list[str] = []
+        if actual.get("unit"):
+            parts.append(f"服务 {actual['unit']}")
+        if actual.get("field"):
+            parts.append(f"字段 {actual['field']}")
+        if actual.get("path"):
+            parts.append(f"路径 {actual['path']}")
+        if actual.get("issue"):
+            parts.append(f"问题 {actual['issue']}")
+        if actual.get("user") or actual.get("group"):
+            parts.append(
+                f"运行身份 {actual.get('user') or '-'}:{actual.get('group') or '-'}"
+            )
+        capabilities = ", ".join(actual.get("capabilities") or [])
+        if capabilities:
+            parts.append(f"能力 {capabilities}")
+        if actual.get("umask"):
+            parts.append(f"UMask {actual['umask']}")
+        issues = actual.get("issues")
+        if isinstance(issues, list) and len(issues) > 1:
+            parts.append(f"共 {len(issues)} 项问题")
+        return "；".join(parts) or "未提供细节"
     parts = [
         f"属主 {actual.get('owner') or '-'}:{actual.get('group') or '-'}",
         f"权限 {actual.get('mode')}（{_kind_label(actual.get('kind'))}）",
@@ -172,7 +209,7 @@ def _impact_text(finding: dict[str, Any]) -> tuple[str, str]:
         return "归属错误，但当前不能据此认定可篡改或提权。", "影响（本次判定）"
 
     baseline = finding.get("baseline") or {}
-    note = str(baseline.get("note") or "").strip()
+    note = str(baseline.get("note") or baseline.get("description") or "").strip()
     if note:
         rule_id = baseline.get("id")
         source = f"影响（基线 {rule_id}）" if rule_id else "影响（基线表）"

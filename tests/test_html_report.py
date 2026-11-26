@@ -357,3 +357,109 @@ def test_actual_text_shows_target_for_followed_symlink() -> None:
 
     assert "文件" in text
     assert "/run/systemd/resolve/resolv.conf" in text
+
+
+def test_baseline_text_shows_systemd_description() -> None:
+    text = _baseline_text(
+        {
+            "id": "systemd-0001",
+            "check": "exec_target",
+            "description": "执行目标被替换后可直接提权。",
+            "services": ["*"],
+        }
+    )
+
+    assert "说明 执行目标被替换后可直接提权。" in text
+    assert "检查项 exec_target" in text
+    assert "服务 *" in text
+
+
+def test_baseline_text_summarizes_large_service_whitelist() -> None:
+    text = _baseline_text(
+        {
+            "check": "root_service_whitelist",
+            "description": "白名单",
+            "services": [f"demo-{index}.service" for index in range(10)],
+        }
+    )
+
+    assert "服务白名单 10 项" in text
+
+
+def test_actual_text_shows_systemd_issue_details() -> None:
+    text = _actual_text(
+        {
+            "unit": "demo.service",
+            "field": "ExecStart",
+            "path": "/usr/bin/demo",
+            "issue": "script_writable",
+            "user": "root",
+            "group": "root",
+            "capabilities": ["cap_sys_admin"],
+            "umask": "0000",
+            "issues": ["script_writable", "environment_file_writable"],
+        }
+    )
+
+    assert "服务 demo.service" in text
+    assert "字段 ExecStart" in text
+    assert "路径 /usr/bin/demo" in text
+    assert "问题 script_writable" in text
+    assert "运行身份 root:root" in text
+    assert "能力 cap_sys_admin" in text
+    assert "UMask 0000" in text
+    assert "共 2 项问题" in text
+
+
+def test_html_explains_systemd_collection_error(tmp_path: Path) -> None:
+    result = make_result()
+    result["summary"]["COLLECT_ERROR"] = 1
+    result["findings"].append(
+        {
+            "checker": "systemd_service",
+            "reference": "common",
+            "resource": "systemd 服务配置采集",
+            "baseline": {},
+            "actual": {},
+            "status": "COLLECT_ERROR",
+            "message": "采集失败（退出码 1）：systemctl: command not found",
+            "evidence": None,
+        }
+    )
+
+    path = write_html(result, tmp_path / "report.html")
+    html = path.read_text(encoding="utf-8")
+
+    assert "systemd 服务配置采集" in html
+    assert "systemctl: command not found" in html
+    assert "当前状态未知" in html
+
+
+def test_html_uses_systemd_impact_fallback(tmp_path: Path) -> None:
+    result = make_result()
+    result["summary"]["FAIL"] = 2
+    result["findings"].append(
+        {
+            "checker": "systemd_service",
+            "reference": "common",
+            "resource": "demo.service",
+            "baseline": {"id": "systemd-0001", "check": "exec_target"},
+            "actual": {
+                "unit": "demo.service",
+                "field": "ExecStart",
+                "path": "/opt/demo",
+                "issue": "executable_writable",
+            },
+            "status": "FAIL",
+            "message": "执行目标可被普通用户替换。",
+            "evidence": None,
+        }
+    )
+
+    path = write_html(result, tmp_path / "report.html")
+    html = path.read_text(encoding="utf-8")
+
+    assert (
+        "systemd 服务配置可能引入 root 代码执行、配置篡改或权限提升风险"
+        in html
+    )
