@@ -57,11 +57,12 @@ python3 main.py scan --local --output-dir /root/kylin-audit-run
 
 - `result.json`：主结果，包含非 PASS 明细（FAIL/STRICTER/NEED_REVIEW/COLLECT_ERROR/NOT_APPLICABLE）、采集证据索引（命令、退出码、耗时、输出字符数与 sha256），以及 PASS 的计数和按 checker/基线规则的分布（`aggregates`）；默认不落盘逐条 PASS 明细，需要完整留痕时加 `--keep-pass`
 - `evidence.json.gz`：原始采集输出（stdout/stderr）单独 gzip 存放，sha256 记录在 `result.json`；需要内联到 `result.json` 时加 `--inline-evidence`
-- `summary.json`：轻量分析视图，只展开 FAIL/STRICTER/NEED_REVIEW/COLLECT_ERROR；PASS/NOT_APPLICABLE 仅保留计数，基线规则按 ID 去重
 - `result.full.json.gz`：含逐条 PASS 明细的完整结果（gzip），只作为 `report` 重建 HTML 的输入，不用于人工阅读
 - `report.html`：供人工查看的分状态报告
 
-日常复核先用 `query` 取有界视图，不要整文件读取 `result.json` / `summary.json`：
+不再单独生成 `summary.json`：计数与分布已在 `result.json` 的 `summary` / `aggregates` 中，概览用 `query --stats` 按需生成。
+
+日常复核先用 `query` 取有界视图，不要整文件读取 `result.json`：
 
 ```bash
 # 总量、按 checker 分布、高频非 PASS 消息

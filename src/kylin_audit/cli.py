@@ -36,7 +36,6 @@ from kylin_audit.models import BaselineRule, Finding, Status
 from kylin_audit.profiles import PROFILE_CHOICES, ProfileDetectionError, resolve_profile
 from kylin_audit.report.html_report import write_html
 from kylin_audit.report.json_report import (
-    build_summary,
     compact_result,
     read_json,
     split_evidence,
@@ -326,7 +325,6 @@ def scan(
         "findings": [_finding_to_dict(finding) for finding in findings],
         "evidence": [_evidence_to_dict(item) for item in evidence],
     }
-    summary_path = write_json(build_summary(result), output / "summary.json")
     compacted = compact_result(result, keep_pass=keep_pass)
     evidence_path: Path | None = None
     if not inline_evidence:
@@ -350,7 +348,6 @@ def scan(
         click.echo(f"Evidence archive: {evidence_path}")
     if full_path is not None:
         click.echo(f"Full result (compressed): {full_path}")
-    click.echo(f"Summary report: {summary_path}")
     click.echo(f"HTML report: {html_path}")
     click.echo(
         "Summary: "
