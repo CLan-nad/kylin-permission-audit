@@ -55,11 +55,32 @@ python3 main.py scan --local --output-dir /root/kylin-audit-run
 
 报告位于 `/root/kylin-audit-run/`：
 
-- `result.json`：完整证据，包含全部 PASS/NOT_APPLICABLE 明细和原始采集输出
+- `result.json`：主结果，包含非 PASS 明细（FAIL/STRICTER/NEED_REVIEW/COLLECT_ERROR/NOT_APPLICABLE）、采集证据索引（命令、退出码、耗时、输出字符数与 sha256），以及 PASS 的计数和按 checker/基线规则的分布（`aggregates`）；默认不落盘逐条 PASS 明细，需要完整留痕时加 `--keep-pass`
+- `evidence.json.gz`：原始采集输出（stdout/stderr）单独 gzip 存放，sha256 记录在 `result.json`；需要内联到 `result.json` 时加 `--inline-evidence`
 - `summary.json`：轻量分析视图，只展开 FAIL/STRICTER/NEED_REVIEW/COLLECT_ERROR；PASS/NOT_APPLICABLE 仅保留计数，基线规则按 ID 去重
+- `result.full.json.gz`：含逐条 PASS 明细的完整结果（gzip），只作为 `report` 重建 HTML 的输入，不用于人工阅读
 - `report.html`：供人工查看的分状态报告
 
-日常复核优先读取 `summary.json`。需要追溯某条结论或原始命令输出时，再按 finding 的 `baseline_id`、`resource` 到 `result.json` 定向查询，避免直接加载完整结果。
+日常复核先用 `query` 取有界视图，不要整文件读取 `result.json` / `summary.json`：
+
+```bash
+# 总量、按 checker 分布、高频非 PASS 消息
+python3 main.py query --result /root/kylin-audit-run/result.json --stats
+
+# 只列 FAIL，按 checker 过滤，最多 20 行
+python3 main.py query --result /root/kylin-audit-run/result.json \
+  --status FAIL --checker dac --limit 20
+
+# 按路径/消息/基线 ID 模糊定位
+python3 main.py query --result /root/kylin-audit-run/result.json \
+  --match liblogviewlib
+
+# 需要结构化字段时输出 JSON（仍受 --limit 约束）
+python3 main.py query --result /root/kylin-audit-run/result.json \
+  --status NEED_REVIEW --limit 5 --json
+```
+
+每行包含状态、checker、资源、实际值（mode/属主/能力/unit）和基线 ID。需要原始命令输出时用 `zcat evidence.json.gz | jq`，避免直接加载完整结果。
 
 指定外部 JSON 基线：
 
@@ -110,4 +131,6 @@ python -m venv .venv
 python3 main.py report --result /root/kylin-audit-run/result.json --format html
 ```
 
-HTML 明细只列出非 `PASS` 结果，`PASS` 只计入顶部汇总；命令原始输出和退出码保留在 `result.json` 中。
+如果同目录存在 `result.full.json.gz`，`report` 会自动改用它，因此重建的 HTML 与扫描时生成的版本一致；只有完整结果丢失时才会退化为缺少 PASS 行的版本。
+
+HTML 明细只列出非 `PASS` 结果，`PASS` 只计入顶部汇总。默认不保存逐条 `PASS` 记录（实测占 `result.json` 体积的 75% 以上），仅保留计数与分布；需要逐条回溯时加 `--keep-pass`。原始采集输出默认写入 `evidence.json.gz`，`result.json` 只保留命令、退出码、输出大小和 sha256 索引。

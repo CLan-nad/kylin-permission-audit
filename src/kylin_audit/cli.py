@@ -35,7 +35,21 @@ from kylin_audit.collector.runner import LocalRunner, SSHRunner
 from kylin_audit.models import BaselineRule, Finding, Status
 from kylin_audit.profiles import PROFILE_CHOICES, ProfileDetectionError, resolve_profile
 from kylin_audit.report.html_report import write_html
-from kylin_audit.report.json_report import build_summary, write_json
+from kylin_audit.report.json_report import (
+    build_summary,
+    compact_result,
+    read_json,
+    split_evidence,
+    write_gzip_json,
+    write_json,
+)
+from kylin_audit.report.query import (
+    build_stats,
+    count_findings,
+    format_text,
+    normalize_filters,
+    select_findings,
+)
 
 EMBEDDED_BASELINE = "kylin-permission-baseline.json"
 
@@ -189,6 +203,16 @@ def validate_baseline(baseline: str | None) -> None:
 )
 @click.option("--output-dir", default=None)
 @click.option("--timeout", default=120, show_default=True)
+@click.option(
+    "--keep-pass",
+    is_flag=True,
+    help="Keep every PASS finding in result.json (full audit trail, much larger file).",
+)
+@click.option(
+    "--inline-evidence",
+    is_flag=True,
+    help="Keep raw command output inside result.json instead of evidence.json.gz.",
+)
 def scan(
     baseline: str | None,
     host: str | None,
@@ -200,6 +224,8 @@ def scan(
     profile: str,
     output_dir: str | None,
     timeout: int,
+    keep_pass: bool,
+    inline_evidence: bool,
 ) -> None:
     """Scan a local or remote host and write JSON/HTML reports."""
     if not local and not host:
@@ -300,13 +326,30 @@ def scan(
         "findings": [_finding_to_dict(finding) for finding in findings],
         "evidence": [_evidence_to_dict(item) for item in evidence],
     }
-    json_path = write_json(result, output / "result.json")
     summary_path = write_json(build_summary(result), output / "summary.json")
+    compacted = compact_result(result, keep_pass=keep_pass)
+    evidence_path: Path | None = None
+    if not inline_evidence:
+        compacted, evidence_payload = split_evidence(compacted)
+        evidence_path = write_gzip_json(evidence_payload, output / "evidence.json.gz")
+    json_path = write_json(compacted, output / "result.json")
+    full_path: Path | None = None
+    if not keep_pass:
+        # Regeneration source: compressed, never read as text, keeps PASS rows
+        # so `kylin-audit report` can rebuild a byte-identical HTML report.
+        full = compact_result(result, keep_pass=True)
+        if not inline_evidence:
+            full, _ = split_evidence(full)
+        full_path = write_gzip_json(full, output / "result.full.json.gz")
     html_path = write_html(result, output / "report.html")
     click.echo(
         f"Profile: {resolved.system_type_label} -> {resolved.reference_label} ({resolved.reference})"
     )
     click.echo(f"JSON report: {json_path}")
+    if evidence_path is not None:
+        click.echo(f"Evidence archive: {evidence_path}")
+    if full_path is not None:
+        click.echo(f"Full result (compressed): {full_path}")
     click.echo(f"Summary report: {summary_path}")
     click.echo(f"HTML report: {html_path}")
     click.echo(
@@ -321,11 +364,79 @@ def scan(
 @click.option("--output", default=None)
 def report(result: str, output_format: str, output: str | None) -> None:
     """Regenerate a report from an existing JSON result."""
-    payload = json.loads(Path(result).read_text(encoding="utf-8"))
+    source = Path(result)
+    full_source = source.with_name("result.full.json.gz")
+    if full_source.exists() and full_source != source:
+        click.echo(f"Using full result: {full_source}")
+        source = full_source
+    payload = read_json(source)
     if output_format == "html":
         target = Path(output or Path(result).with_suffix(".html"))
         path = write_html(payload, target)
         click.echo(f"HTML report: {path}")
+
+
+@cli.command()
+@click.option("--result", required=True, type=click.Path(exists=True, dir_okay=False))
+@click.option(
+    "--status",
+    "statuses",
+    multiple=True,
+    help="Filter by status; repeatable or comma-separated (FAIL,NEED_REVIEW,...).",
+)
+@click.option(
+    "--checker",
+    "checkers",
+    multiple=True,
+    help="Filter by checker; repeatable or comma-separated.",
+)
+@click.option(
+    "--match",
+    default=None,
+    help="Case-insensitive substring match on resource, message, baseline id or actual value.",
+)
+@click.option("--limit", default=50, show_default=True, help="Max rows; 0 means unlimited (avoid).")
+@click.option("--offset", default=0, show_default=True)
+@click.option("--json", "as_json", is_flag=True, help="Emit JSON rows instead of text lines.")
+@click.option("--stats", "stats_only", is_flag=True, help="Bounded overview only: totals, per-checker, top messages.")
+@click.option("--top", default=10, show_default=True, help="Row cap for --stats sections.")
+def query(
+    result: str,
+    statuses: tuple[str, ...],
+    checkers: tuple[str, ...],
+    match: str | None,
+    limit: int,
+    offset: int,
+    as_json: bool,
+    stats_only: bool,
+    top: int,
+) -> None:
+    """Inspect a result file with bounded output (do not dump it whole)."""
+    payload = read_json(result)
+    findings = payload.get("findings") or []
+    status_list = normalize_filters(statuses)
+    checker_list = normalize_filters(checkers)
+    if stats_only:
+        for line in build_stats(payload, top=top):
+            click.echo(line)
+        return
+    selected = select_findings(
+        findings,
+        statuses=status_list,
+        checkers=checker_list,
+        match=match,
+        limit=limit,
+        offset=offset,
+    )
+    total = count_findings(
+        findings, statuses=status_list, checkers=checker_list, match=match
+    )
+    if as_json:
+        click.echo(json.dumps(selected, ensure_ascii=False, indent=1))
+    else:
+        for finding in selected:
+            click.echo(format_text(finding))
+    click.echo(f"# shown={len(selected)} matched={total} offset={offset}")
 
 
 if __name__ == "__main__":
