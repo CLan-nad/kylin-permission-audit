@@ -55,8 +55,11 @@ python3 main.py scan --local --output-dir /root/kylin-audit-run
 
 报告位于 `/root/kylin-audit-run/`：
 
-- `result.json`：包含结构化结果、profile 解析信息和完整采集证据
+- `result.json`：完整证据，包含全部 PASS/NOT_APPLICABLE 明细和原始采集输出
+- `summary.json`：轻量分析视图，只展开 FAIL/STRICTER/NEED_REVIEW/COLLECT_ERROR；PASS/NOT_APPLICABLE 仅保留计数，基线规则按 ID 去重
 - `report.html`：供人工查看的分状态报告
+
+日常复核优先读取 `summary.json`。需要追溯某条结论或原始命令输出时，再按 finding 的 `baseline_id`、`resource` 到 `result.json` 定向查询，避免直接加载完整结果。
 
 指定外部 JSON 基线：
 

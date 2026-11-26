@@ -143,6 +143,16 @@ def _systemd_record() -> dict:
     }
 
 
+def test_systemd_norm_path_collapses_multiple_leading_slashes() -> None:
+    namespace = _systemd_namespace()
+    norm_path = namespace["norm_path"]
+
+    assert norm_path("//") == "/"
+    assert norm_path("///") == "/"
+    assert norm_path("//var//lib/../lib/demo") == "/var/lib/demo"
+    assert norm_path("relative//path") == "relative//path"
+
+
 def test_systemd_logical_lines_joins_continuations() -> None:
     namespace = _systemd_namespace()
     text = (
@@ -385,3 +395,69 @@ def test_systemd_collect_field_refs_flags_filesystem_view() -> None:
 
     assert record["issues"][0]["kind"] == "filesystem_view"
     assert record["issues"][0]["role"] == "filesystem"
+
+class _FakeProcess:
+    def __init__(self, returncode: int, stdout: str = "", stderr: str = "") -> None:
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
+
+
+def test_systemd_show_unit_falls_back_to_cat_for_bare_template() -> None:
+    namespace = _systemd_namespace()
+    calls = []
+
+    def fake_systemctl(args):
+        calls.append(list(args))
+        if args[0] == "show":
+            return _FakeProcess(
+                1,
+                stderr="Unit name getty@.service is neither a valid invocation ID nor unit name.",
+            )
+        return _FakeProcess(
+            0,
+            stdout=(
+                "# /lib/systemd/system/getty@.service\n"
+                "# /etc/systemd/system/getty@.service.d/override.conf\n"
+                "[Service]\n"
+            ),
+        )
+
+    namespace["systemctl"] = fake_systemctl
+
+    props = namespace["show_unit"]("getty@.service")
+
+    assert props["FragmentPath"] == "/lib/systemd/system/getty@.service"
+    assert props["DropInPaths"] == "/etc/systemd/system/getty@.service.d/override.conf"
+    assert props["_Template"] == "1"
+    assert [call[0] for call in calls] == ["show", "cat"]
+
+
+def test_systemd_show_unit_does_not_fallback_for_regular_service() -> None:
+    namespace = _systemd_namespace()
+    calls = []
+
+    def fake_systemctl(args):
+        calls.append(list(args))
+        return _FakeProcess(1, stderr="Unit demo.service not found.")
+
+    namespace["systemctl"] = fake_systemctl
+
+    with pytest.raises(RuntimeError, match="not found"):
+        namespace["show_unit"]("demo.service")
+
+    assert [call[0] for call in calls] == ["show"]
+
+
+def test_systemd_show_unit_reports_template_cat_failure() -> None:
+    namespace = _systemd_namespace()
+
+    def fake_systemctl(args):
+        if args[0] == "show":
+            return _FakeProcess(1, stderr="invalid template name")
+        return _FakeProcess(1, stderr="cat failed")
+
+    namespace["systemctl"] = fake_systemctl
+
+    with pytest.raises(RuntimeError, match="systemctl cat 回退失败"):
+        namespace["show_unit"]("getty@.service")

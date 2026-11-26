@@ -479,6 +479,33 @@ def _resource_role_scope_matches(
     return not scopes or not ref_scope or ref_scope in scopes
 
 
+_SERVICE_OWNED_RESOURCE_ROLES = {
+    "directory",
+    "read_write_path",
+    "working_directory",
+}
+
+
+def _unit_run_user(unit: dict[str, object]) -> str:
+    user = _last_field(unit, "User").strip()
+    if not user or user in {"root", "0"}:
+        return "root"
+    return user
+
+
+def _owner_allowed_for_role(
+    unit: dict[str, object],
+    role: str,
+    owner: str,
+) -> bool:
+    if owner in {"root", "0"}:
+        return True
+    if role not in _SERVICE_OWNED_RESOURCE_ROLES:
+        return False
+    run_user = _unit_run_user(unit)
+    return run_user != "root" and owner == run_user
+
+
 def _check_resources(
     result: _UnitResult,
     unit: dict[str, object],
@@ -492,27 +519,39 @@ def _check_resources(
         refs = resource.get("refs")
         if not isinstance(refs, list):
             continue
-        matching_ref = next(
-            (
-                ref
-                for ref in refs
-                if isinstance(ref, dict)
-                and _resource_role_scope_matches(ref, unit_id, roles, scopes)
-            ),
-            None,
-        )
-        if matching_ref is None:
+        matching_refs = [
+            ref
+            for ref in refs
+            if isinstance(ref, dict)
+            and _resource_role_scope_matches(ref, unit_id, roles, scopes)
+        ]
+        if not matching_refs:
             continue
-        result.relevant()
         path = str(resource.get("path") or "")
         if not path or path in seen_paths:
             continue
+        relations = {str(ref.get("relation") or "") for ref in matching_refs}
+        if path == "/" and "self" not in relations:
+            # Every absolute path has "/" as an ancestor.  Report the root
+            # directory once through the DAC check instead of repeating the
+            # same system-wide permission finding for every service resource.
+            # An explicit "/" in a service directive is still checked below.
+            continue
         seen_paths.add(path)
+        result.relevant()
         kind = str(resource.get("kind") or "other")
         if kind == "symlink":
             # A symlink's own mode is normally 0777; the target and every
             # ancestor are separately inventoried and checked below.
             continue
+        matching_ref = next(
+            (
+                ref
+                for ref in matching_refs
+                if str(ref.get("relation") or "") == "self"
+            ),
+            matching_refs[0],
+        )
         field = str(matching_ref.get("field") or "")
         mode = _mode_value(resource.get("mode"))
         if mode is None:
@@ -524,11 +563,28 @@ def _check_resources(
             )
             continue
         owner = str(resource.get("owner") or "")
+        ref_roles = {str(ref.get("role") or "") for ref in matching_refs}
         problems: list[str] = []
         if not owner:
             problems.append("属主信息缺失")
-        elif owner not in {"root", "0"}:
-            problems.append(f"属主为 {owner}，不是 root")
+        else:
+            rejected_roles = [
+                role
+                for role in ref_roles
+                if not _owner_allowed_for_role(unit, role, owner)
+            ]
+            if not ref_roles or rejected_roles:
+                run_user = _unit_run_user(unit)
+                if (
+                    ref_roles
+                    and run_user != "root"
+                    and all(role in _SERVICE_OWNED_RESOURCE_ROLES for role in rejected_roles)
+                ):
+                    problems.append(
+                        f"属主为 {owner}，既不是 root，也不是服务运行用户 {run_user}"
+                    )
+                else:
+                    problems.append(f"属主为 {owner}，不是 root")
         if mode & 0o022:
             problems.append(f"权限位 {mode:04o} 允许属组或其他用户写入")
         if problems:
@@ -771,6 +827,34 @@ def _check_identity_capabilities(rule: ContentRule, unit: dict[str, object]) -> 
     )
 
 
+def _is_template_unit(unit: dict[str, object]) -> bool:
+    if unit.get("template") is True:
+        return True
+    return str(unit.get("id") or "").endswith("@.service")
+
+
+def _unit_exposure(unit: dict[str, object]) -> str:
+    active_state = str(unit.get("active_state") or "").strip().lower()
+    unit_file_state = str(unit.get("unit_file_state") or "").strip().lower()
+    if active_state in {"active", "activating", "reloading", "deactivating"}:
+        return "active"
+    if unit_file_state.startswith("enabled"):
+        return "enabled_not_running"
+    if unit_file_state.startswith("generated"):
+        return "generated"
+    return "installed_not_running"
+
+
+def _root_whitelist_message(exposure: str) -> str:
+    if exposure == "active":
+        return "root 服务当前处于运行状态，且不在 systemd 服务白名单内。"
+    if exposure == "enabled_not_running":
+        return "root 服务已启用但当前未运行，且不在 systemd 服务白名单内。"
+    if exposure == "generated":
+        return "root 服务由生成器产生，且不在 systemd 服务白名单内。"
+    return "root 服务已安装但未运行且未处于启用状态，且不在 systemd 服务白名单内。"
+
+
 def _check_root_whitelist(
     rule: ContentRule,
     units: list[dict[str, object]],
@@ -779,7 +863,9 @@ def _check_root_whitelist(
     root_units = [
         unit
         for unit in units
-        if not unit.get("masked") and _unit_is_root(unit)
+        if not unit.get("masked")
+        and not _is_template_unit(unit)
+        and _unit_is_root(unit)
     ]
     if not root_units:
         actual = {
@@ -787,7 +873,6 @@ def _check_root_whitelist(
             "field": None,
             "path": None,
             "issue": "未发现以 root 运行的服务",
-            "services": list(rule.services),
         }
         findings.append(
             Finding(
@@ -806,13 +891,21 @@ def _check_root_whitelist(
         unit_id = str(unit.get("id") or "")
         result = _UnitResult(rule, unit)
         result.relevant()
-        result.extra["services"] = list(rule.services)
+        exposure = _unit_exposure(unit)
+        result.extra.update(
+            {
+                "active_state": str(unit.get("active_state") or ""),
+                "sub_state": str(unit.get("sub_state") or ""),
+                "unit_file_state": str(unit.get("unit_file_state") or ""),
+                "exposure": exposure,
+            }
+        )
         if _matches_services(unit, rule.services):
             status = Status.PASS
             message = "root 服务在 systemd 服务白名单内。"
         else:
             status = Status.FAIL
-            message = "root 服务不在 systemd 服务白名单内。"
+            message = _root_whitelist_message(exposure)
             result.add(
                 status,
                 message,

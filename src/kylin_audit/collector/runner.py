@@ -80,8 +80,8 @@ class SSHRunner(Runner):
         else:
             connect_kwargs["look_for_keys"] = True
             connect_kwargs["allow_agent"] = True
-        started = time.monotonic()
         client.connect(**connect_kwargs)
+        started = time.monotonic()
         try:
             transport = client.get_transport()
             if transport is None:
@@ -92,26 +92,53 @@ class SSHRunner(Runner):
             if input_text is not None:
                 channel.sendall(input_text.encode("utf-8"))
                 channel.shutdown_write()
-            stdout_chunks = []
-            stderr_chunks = []
-            while not channel.exit_status_ready():
-                if channel.recv_ready():
-                    stdout_chunks.append(channel.recv(65536))
-                if channel.recv_stderr_ready():
-                    stderr_chunks.append(channel.recv_stderr(65536))
-                time.sleep(0.02)
-            while channel.recv_ready():
-                stdout_chunks.append(channel.recv(65536))
-            while channel.recv_stderr_ready():
-                stderr_chunks.append(channel.recv_stderr(65536))
+            stdout_bytes, stderr_bytes = _read_channel_output(
+                channel,
+                timeout=self.timeout,
+                started=started,
+            )
             exit_code = channel.recv_exit_status()
             duration = int((time.monotonic() - started) * 1000)
             return Evidence(
                 command=command,
                 exit_code=exit_code,
-                stdout=b"".join(stdout_chunks).decode("utf-8", errors="replace"),
-                stderr=b"".join(stderr_chunks).decode("utf-8", errors="replace"),
+                stdout=stdout_bytes.decode("utf-8", errors="replace"),
+                stderr=stderr_bytes.decode("utf-8", errors="replace"),
                 duration_ms=duration,
             )
         finally:
             client.close()
+
+
+def _read_channel_output(channel: object, *, timeout: int, started: float) -> tuple[bytes, bytes]:
+    """Read stdout and stderr until the remote side sends EOF.
+
+    ``exit_status_ready()`` only reports that the exit-status packet has
+    arrived. Large command outputs can still be queued in the SSH channel at
+    that point, so stopping there truncates otherwise valid JSON evidence.
+    """
+    stdout_chunks: list[bytes] = []
+    stderr_chunks: list[bytes] = []
+    deadline = started + timeout
+    while True:
+        made_progress = False
+        if channel.recv_ready():  # type: ignore[attr-defined]
+            chunk = channel.recv(65536)  # type: ignore[attr-defined]
+            if chunk:
+                stdout_chunks.append(chunk)
+                made_progress = True
+        if channel.recv_stderr_ready():  # type: ignore[attr-defined]
+            chunk = channel.recv_stderr(65536)  # type: ignore[attr-defined]
+            if chunk:
+                stderr_chunks.append(chunk)
+                made_progress = True
+
+        eof_received = bool(getattr(channel, "eof_received", False))
+        closed = bool(getattr(channel, "closed", False))
+        if (eof_received or closed) and not channel.recv_ready() and not channel.recv_stderr_ready():  # type: ignore[attr-defined]
+            break
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"SSH command timed out after {timeout}s")
+        if not made_progress:
+            time.sleep(0.02)
+    return b"".join(stdout_chunks), b"".join(stderr_chunks)

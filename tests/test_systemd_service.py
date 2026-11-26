@@ -210,7 +210,45 @@ def test_root_whitelist_rejects_unknown_root_service() -> None:
     assert len(findings) == 1
     assert findings[0].status is Status.FAIL
     assert "不在 systemd 服务白名单内" in findings[0].message
-    assert findings[0].actual["services"] == ["systemd-journald.service"]
+    assert findings[0].actual["exposure"] == "installed_not_running"
+    assert findings[0].actual["active_state"] == ""
+    assert findings[0].actual["unit_file_state"] == ""
+    assert "services" not in findings[0].actual
+
+
+def test_root_whitelist_distinguishes_active_and_enabled_exposure() -> None:
+    rule = make_content_rule("root_service_whitelist", services=())
+    units = [
+        make_unit(
+            "active.service",
+            active_state="active",
+            sub_state="running",
+            unit_file_state="enabled",
+        ),
+        make_unit(
+            "enabled.service",
+            active_state="inactive",
+            sub_state="dead",
+            unit_file_state="enabled",
+        ),
+        make_unit(
+            "static.service",
+            active_state="inactive",
+            sub_state="dead",
+            unit_file_state="static",
+        ),
+    ]
+
+    findings = run_check(rule, units)
+
+    assert [finding.actual["exposure"] for finding in findings] == [
+        "active",
+        "enabled_not_running",
+        "installed_not_running",
+    ]
+    assert "当前处于运行状态" in findings[0].message
+    assert "已启用但当前未运行" in findings[1].message
+    assert "已安装但未运行且未处于启用状态" in findings[2].message
 
 
 def test_root_whitelist_skips_masked_and_non_root_units() -> None:
@@ -472,6 +510,131 @@ def test_directory_resource_permissions(
         assert message in findings[0].message
 
 
+def test_service_owned_runtime_directory_is_not_a_root_owner_failure() -> None:
+    unit = make_unit(fields={"User": ["systemd-resolve"], "UMask": ["0022"]})
+    resource = make_resource(
+        path="/run/systemd/resolve",
+        owner="systemd-resolve",
+        group="systemd-resolve",
+        mode=0o755,
+        kind="dir",
+        refs=[
+            {
+                "unit": "demo.service",
+                "field": "RuntimeDirectory",
+                "role": "directory",
+                "scope": "directories_umask",
+                "relation": "self",
+            }
+        ],
+    )
+
+    findings = run_check(
+        make_content_rule("directories_umask"),
+        [unit],
+        [resource],
+    )
+
+    assert findings[0].status is Status.PASS
+
+
+def test_environment_file_owned_by_service_user_still_fails() -> None:
+    unit = make_unit(fields={"User": ["demo"], "UMask": ["0022"]})
+    resource = make_resource(
+        path="/etc/demo.env",
+        owner="demo",
+        group="demo",
+        mode=0o644,
+        kind="file",
+        refs=[
+            {
+                "unit": "demo.service",
+                "field": "EnvironmentFile",
+                "role": "environment_file",
+                "scope": "environment",
+                "relation": "self",
+            }
+        ],
+    )
+
+    findings = run_check(
+        make_content_rule("environment"),
+        [unit],
+        [resource],
+    )
+
+    assert findings[0].status is Status.FAIL
+    assert "属主为 demo，不是 root" in findings[0].message
+
+
+def test_root_ancestor_permission_is_not_repeated_for_every_resource() -> None:
+    unit = make_unit(
+        exec=[{"field": "ExecStart", "scope": "main", "command": "/bin/demo"}]
+    )
+    resources = [
+        make_resource(
+            path="/bin/demo",
+            refs=[
+                {
+                    "unit": "demo.service",
+                    "field": "ExecStart",
+                    "role": "executable",
+                    "scope": "main",
+                    "relation": "self",
+                }
+            ],
+        ),
+        make_resource(
+            path="/",
+            mode=0o775,
+            kind="dir",
+            refs=[
+                {
+                    "unit": "demo.service",
+                    "field": "ExecStart",
+                    "role": "executable",
+                    "scope": "main",
+                    "relation": "ancestor",
+                }
+            ],
+        ),
+    ]
+
+    findings = run_check(make_content_rule("exec_target"), [unit], resources)
+
+    assert findings[0].status is Status.PASS
+    assert "/" not in findings[0].message
+
+
+def test_explicit_root_read_write_path_is_still_checked() -> None:
+    unit = make_unit(fields={"User": ["root"], "UMask": ["0022"]})
+    resource = make_resource(
+        path="/",
+        owner="root",
+        group="root",
+        mode=0o775,
+        kind="dir",
+        refs=[
+            {
+                "unit": "demo.service",
+                "field": "ReadWritePaths",
+                "role": "read_write_path",
+                "scope": "directories_umask",
+                "relation": "self",
+            }
+        ],
+    )
+
+    findings = run_check(
+        make_content_rule("directories_umask"),
+        [unit],
+        [resource],
+    )
+
+    assert findings[0].status is Status.FAIL
+    assert "/ 权限位 0775" in findings[0].message
+
+
 def test_symlink_mode_is_not_checked_directly() -> None:
     unit = make_unit(fields={"User": ["root"]})
     resource = make_resource(
@@ -724,4 +887,29 @@ def test_json_baseline_payload_is_accepted_as_inventory() -> None:
         json.loads(payload),
     )
 
+    assert findings[0].status is Status.NOT_APPLICABLE
+
+def test_root_whitelist_ignores_bare_template_units() -> None:
+    rule = make_content_rule(
+        "root_service_whitelist",
+        services=("systemd-journald.service",),
+    )
+    units = [
+        make_unit("getty@.service", template=True),
+        make_unit("systemd-journald.service"),
+    ]
+
+    findings = run_check(rule, units)
+
+    assert len(findings) == 1
+    assert findings[0].resource == "systemd-journald.service"
+    assert findings[0].status is Status.PASS
+
+
+def test_root_whitelist_recognizes_template_without_flag() -> None:
+    rule = make_content_rule("root_service_whitelist")
+
+    findings = run_check(rule, [make_unit("getty@.service")])
+
+    assert len(findings) == 1
     assert findings[0].status is Status.NOT_APPLICABLE

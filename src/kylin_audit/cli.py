@@ -35,7 +35,7 @@ from kylin_audit.collector.runner import LocalRunner, SSHRunner
 from kylin_audit.models import BaselineRule, Finding, Status
 from kylin_audit.profiles import PROFILE_CHOICES, ProfileDetectionError, resolve_profile
 from kylin_audit.report.html_report import write_html
-from kylin_audit.report.json_report import write_json
+from kylin_audit.report.json_report import build_summary, write_json
 
 EMBEDDED_BASELINE = "kylin-permission-baseline.json"
 
@@ -301,11 +301,13 @@ def scan(
         "evidence": [_evidence_to_dict(item) for item in evidence],
     }
     json_path = write_json(result, output / "result.json")
+    summary_path = write_json(build_summary(result), output / "summary.json")
     html_path = write_html(result, output / "report.html")
     click.echo(
         f"Profile: {resolved.system_type_label} -> {resolved.reference_label} ({resolved.reference})"
     )
     click.echo(f"JSON report: {json_path}")
+    click.echo(f"Summary report: {summary_path}")
     click.echo(f"HTML report: {html_path}")
     click.echo(
         "Summary: "

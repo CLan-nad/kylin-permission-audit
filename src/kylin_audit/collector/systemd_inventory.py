@@ -137,22 +137,71 @@ def load_active_units():
     return active
 
 
-def show_unit(unit):
-    output = systemctl_ok(
-        [
-            "show",
-            unit,
-            "--no-page",
-            "--property=Id,Names,FragmentPath,DropInPaths,LoadState,"
-            "ActiveState,SubState,UnitFileState",
-        ]
-    )
+def parse_show_output(output):
     values = {}
     for line in output.splitlines():
         key, separator, value = line.partition("=")
         if separator:
             values[key] = value
     return values
+
+
+def parse_cat_paths(output):
+    fragment = ""
+    dropins = []
+    for line in output.splitlines():
+        if not line.startswith("# "):
+            continue
+        path = line[2:].strip()
+        if not path.startswith("/"):
+            continue
+        if not fragment:
+            fragment = path
+        elif path not in dropins:
+            dropins.append(path)
+    return fragment, dropins
+
+
+def template_properties(unit):
+    output = systemctl_ok(["cat", unit])
+    fragment, dropins = parse_cat_paths(output)
+    if not fragment:
+        raise RuntimeError("systemctl cat 未返回 unit 文件路径")
+    return {
+        "Id": unit,
+        "Names": unit,
+        "FragmentPath": fragment,
+        "DropInPaths": " ".join(dropins),
+        "LoadState": "loaded",
+        "ActiveState": "",
+        "SubState": "",
+        "UnitFileState": "",
+        "_Template": "1",
+    }
+
+
+def show_unit(unit):
+    try:
+        output = systemctl_ok(
+            [
+                "show",
+                unit,
+                "--no-page",
+                "--property=Id,Names,FragmentPath,DropInPaths,LoadState,"
+                "ActiveState,SubState,UnitFileState",
+            ]
+        )
+    except Exception as show_error:
+        if not unit.endswith("@.service"):
+            raise
+        try:
+            return template_properties(unit)
+        except Exception as cat_error:
+            raise RuntimeError(
+                "systemctl show 失败：%s；systemctl cat 回退失败：%s"
+                % (show_error, cat_error)
+            )
+    return parse_show_output(output)
 
 
 def _ends_with_continuation(line):
@@ -253,6 +302,10 @@ def has_glob(value):
 def norm_path(path):
     if not path or not path.startswith("/"):
         return path
+    # POSIX defines exactly two leading slashes as implementation-defined;
+    # posixpath.normpath("//") therefore preserves it.  In systemd unit
+    # directives "//" is just another spelling of "/", so collapse it.
+    path = "/" + path.lstrip("/")
     return posixpath.normpath(path)
 
 
@@ -988,6 +1041,7 @@ def build_unit(unit, props, states, active):
     masked = fragment == "/dev/null" or state.startswith("masked")
     record = {
         "id": unit,
+        "template": unit.endswith("@.service"),
         "canonical": canonical,
         "names": names,
         "fragment_path": fragment,
