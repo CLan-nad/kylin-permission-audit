@@ -16,14 +16,18 @@ from kylin_audit.baseline.loader import (
     summarize,
 )
 from kylin_audit.checkers.capabilities import check_capabilities
+from kylin_audit.checkers.cron import check_cron
 from kylin_audit.checkers.dac import check_dac
 from kylin_audit.checkers.device_nodes import check_device_nodes
+from kylin_audit.checkers.polkit import check_polkit
 from kylin_audit.checkers.suid import check_suid
 from kylin_audit.checkers.systemd_service import check_systemd_service
 from kylin_audit.checkers.udev import check_udev
 from kylin_audit.collector.collect import (
     CAPABILITY_COMMAND,
+    CRON_COMMAND,
     DEVICE_COMMAND,
+    POLKIT_COMMAND,
     SUID_COMMAND,
     SYSTEM_COMMAND,
     SYSTEMD_COMMAND,
@@ -115,6 +119,10 @@ def _command_checker(command: str) -> str:
         return "udev"
     if command.startswith(SYSTEMD_COMMAND):
         return "systemd_service"
+    if command.startswith(CRON_COMMAND):
+        return "cron"
+    if command.startswith(POLKIT_COMMAND):
+        return "polkit"
     if command.startswith("LC_ALL=C; shopt -s globstar"):
         return "dac"
     return command.split(None, 1)[0] if command else "unknown"
@@ -128,6 +136,8 @@ _COLLECTION_RESOURCE_LABELS = {
     "device_nodes": "设备节点权限采集",
     "udev": "udev 特殊指令采集",
     "systemd_service": "systemd 服务配置采集",
+    "cron": "cron 定时任务配置采集",
+    "polkit": "polkit 策略与规则文件采集",
 }
 
 
@@ -298,6 +308,8 @@ def scan(
     findings.extend(
         check_systemd_service(content_rules, actual["systemd_service"])
     )
+    findings.extend(check_cron(content_rules, actual["cron"]))
+    findings.extend(check_polkit(content_rules, actual["polkit"]))
 
     for item in evidence:
         collection_finding = _collection_finding(item, resolved.reference)

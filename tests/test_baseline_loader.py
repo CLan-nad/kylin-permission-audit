@@ -27,22 +27,27 @@ def test_load_real_json_baseline() -> None:
     baseline = load_baseline(BASELINE)
     assert baseline.sha256
     assert baseline.schema_version == 2
-    assert baseline.baseline_version == "2026.11.25"
+    assert baseline.baseline_version == "2026.11.26"
     assert baseline.source_workbook == "kylin-permission-baseline.xlsx"
     assert len(baseline.rules) == 148
-    assert len(baseline.content_rules) == 7
+    assert len(baseline.content_rules) == 54
     assert baseline.profiles["desktop"].reference == "ubuntu"
     assert baseline.profiles["server"].reference == "centos"
     assert "设备节点权限基线" in baseline.implemented_sheets
     assert "systemd 服务配置基线" in baseline.implemented_sheets
-    assert "cron 定时任务基线" in baseline.deferred_sheets
-    assert "polkit 策略基线" in baseline.deferred_sheets
+    assert "cron 定时任务基线" in baseline.implemented_sheets
+    assert "polkit 策略基线" in baseline.implemented_sheets
+    assert not baseline.deferred_sheets
     assert summarize(baseline)
 
 
 def test_systemd_content_rules_are_loaded() -> None:
     baseline = load_baseline(BASELINE)
-    rules = list(iter_content_rules(baseline, {"ubuntu"}))
+    rules = [
+        rule
+        for rule in iter_content_rules(baseline, {"ubuntu"})
+        if rule.checker == "systemd_service"
+    ]
 
     assert {rule.check for rule in rules} == {
         "exec_target",
@@ -550,6 +555,137 @@ def test_invalid_content_rule_structures_are_rejected(
 ) -> None:
     payload = _payload()
     mutate(payload)
+    path = _write_payload(tmp_path, payload)
+
+    with pytest.raises(ValueError, match=message):
+        load_baseline(path)
+
+
+def _content_rule_by_id(payload: dict, rule_id: str) -> dict:
+    return next(
+        rule for rule in payload["content_rules"] if rule["id"] == rule_id
+    )
+
+
+def test_cron_content_rules_are_loaded() -> None:
+    baseline = load_baseline(BASELINE)
+    rules = [
+        rule
+        for rule in iter_content_rules(baseline, {"ubuntu"})
+        if rule.checker == "cron"
+    ]
+
+    assert {rule.check for rule in rules} == {
+        "cron_exec_chain",
+        "cron_referenced_objects",
+        "cron_environment",
+        "cron_root_whitelist",
+    }
+    assert all(rule.checker == "cron" for rule in rules)
+    whitelist = next(
+        rule for rule in rules if rule.check == "cron_root_whitelist"
+    )
+    assert whitelist.params["whitelist"]
+    file_rules = [
+        rule for rule in rules if rule.check != "cron_root_whitelist"
+    ]
+    assert all(rule.params["files"] for rule in file_rules)
+    assert all(rule.params["run_parts_dirs"] for rule in file_rules)
+
+
+def test_polkit_content_rules_are_loaded() -> None:
+    baseline = load_baseline(BASELINE)
+    rules = [
+        rule for rule in baseline.content_rules if rule.checker == "polkit"
+    ]
+
+    assert len(rules) == 43
+    assert {rule.check for rule in rules} == {
+        "polkit_action_defaults",
+        "polkit_rule_files",
+    }
+    action_rules = [
+        rule for rule in rules if rule.check == "polkit_action_defaults"
+    ]
+    assert len(action_rules) == 32
+    assert all(rule.params["component"] for rule in action_rules)
+    assert all(rule.params["actions"] for rule in action_rules)
+    inventory_rules = [
+        rule
+        for rule in rules
+        if rule.check == "polkit_rule_files" and rule.params["inventory"]
+    ]
+    assert [rule.id for rule in inventory_rules] == ["polkit-0043"]
+
+
+@pytest.mark.parametrize(
+    ("rule_id", "mutate", "message"),
+    [
+        (
+            "cron-0001",
+            lambda params: params.update(files="not-a-list"),
+            "files must be a non-empty array",
+        ),
+        (
+            "cron-0001",
+            lambda params: params.update(run_parts_dirs=[1]),
+            "must be a string",
+        ),
+        (
+            "cron-0004",
+            lambda params: params.update(whitelist=[]),
+            "whitelist must be a non-empty array",
+        ),
+        (
+            "cron-0004",
+            lambda params: params["whitelist"][0].update(path="relative"),
+            "must be an absolute path",
+        ),
+        (
+            "polkit-0001",
+            lambda params: params.update(actions=[]),
+            "actions must be a non-empty array",
+        ),
+        (
+            "polkit-0001",
+            lambda params: params["actions"][0]["expected"].update(any="always"),
+            "is not a supported polkit authorization",
+        ),
+        (
+            "polkit-0001",
+            lambda params: params["actions"].append(
+                copy.deepcopy(params["actions"][0])
+            ),
+            "contains duplicate ids",
+        ),
+        (
+            "polkit-0001",
+            lambda params: params["actions"][0].update(optional="yes"),
+            "optional must be a boolean",
+        ),
+        (
+            "polkit-0033",
+            lambda params: params.update(paths=["relative.rules"]),
+            "must be an absolute path",
+        ),
+        (
+            "polkit-0033",
+            lambda params: params.update(inventory="yes"),
+            "must be a boolean",
+        ),
+        (
+            "polkit-0043",
+            lambda params: params.update(paths=[], inventory=False),
+            "paths must not be empty",
+        ),
+    ],
+)
+def test_invalid_cron_and_polkit_params_are_rejected(
+    tmp_path: Path, rule_id: str, mutate, message: str
+) -> None:
+    payload = _payload()
+    params = _content_rule_by_id(payload, rule_id)["params"]
+    mutate(params)
     path = _write_payload(tmp_path, payload)
 
     with pytest.raises(ValueError, match=message):

@@ -539,3 +539,435 @@ for root, dirs, files in os.walk("/", topdown=True, onerror=walk_errors):
 emit_batch(batch)
 sys.exit(1 if failed else 0)
 """
+
+
+CRON_SCRIPT = r"""
+import glob
+import json
+import os
+import re
+import shlex
+import stat
+import sys
+
+MAX_CHAIN = 8
+RUN_PARTS_DIRS = (
+    "/etc/cron.hourly",
+    "/etc/cron.daily",
+    "/etc/cron.weekly",
+    "/etc/cron.monthly",
+)
+ENV_RE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
+INCLUDE_RE = re.compile(r"^\s*(?:\.|source)\s+(\S+)")
+WRAPPERS = {"nice", "ionice", "flock", "timeout", "chrt", "taskset", "env", "sudo", "runuser", "setpriv"}
+SHELLS = {"bash", "dash", "ksh", "mksh", "sh", "zsh"}
+
+
+def facts(path):
+    chain = []
+    current = path
+    for _ in range(MAX_CHAIN):
+        try:
+            info = os.lstat(current)
+        except OSError as exc:
+            chain.append({"path": current, "type": "missing", "error": str(exc)})
+            return chain
+        if stat.S_ISLNK(info.st_mode):
+            kind = "symlink"
+        elif stat.S_ISDIR(info.st_mode):
+            kind = "dir"
+        elif stat.S_ISREG(info.st_mode):
+            kind = "file"
+        else:
+            kind = "other"
+        chain.append(
+            {
+                "path": current,
+                "type": kind,
+                "uid": info.st_uid,
+                "gid": info.st_gid,
+                "mode": stat.S_IMODE(info.st_mode),
+            }
+        )
+        if kind != "symlink":
+            return chain
+        try:
+            target = os.readlink(current)
+        except OSError:
+            return chain
+        if not os.path.isabs(target):
+            target = os.path.join(os.path.dirname(current), target)
+        current = os.path.normpath(target)
+    chain.append({"path": current, "type": "loop", "error": "symlink 层数超过上限"})
+    return chain
+
+
+def read_text(path):
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            return handle.read(262144)
+    except OSError:
+        return None
+
+
+def split_tokens(text):
+    try:
+        return shlex.split(text, comments=False, posix=True)
+    except ValueError:
+        return text.split()
+
+
+def shell_script(tokens, index):
+    cursor = index + 1
+    while cursor < len(tokens):
+        token = tokens[cursor]
+        if token == "--":
+            cursor += 1
+            break
+        if token in {"-c", "--command", "-s"}:
+            return ""
+        if token in {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}:
+            cursor += 2
+            continue
+        if token.startswith(("-", "+")):
+            if token.startswith("-") and not token.startswith("--") and "c" in token[1:]:
+                return ""
+            cursor += 1
+            continue
+        break
+    if cursor < len(tokens):
+        return tokens[cursor]
+    return ""
+
+
+def command_target(command):
+    tokens = split_tokens(command)
+    for index, token in enumerate(tokens):
+        if os.path.basename(token) == "run-parts":
+            cursor = index + 1
+            while cursor < len(tokens) and tokens[cursor].startswith("-"):
+                cursor += 1
+            if cursor < len(tokens):
+                return tokens[cursor], True, ""
+    index = 0
+    while index < len(tokens) and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tokens[index]):
+        index += 1
+    while index < len(tokens) and os.path.basename(tokens[index]) in WRAPPERS:
+        index += 1
+        while index < len(tokens) and tokens[index].startswith("-"):
+            if tokens[index] in {"-n", "-c", "-p", "-u", "-g"} and index + 1 < len(tokens):
+                index += 1
+            index += 1
+    if index >= len(tokens):
+        return "", False, ""
+    token = tokens[index]
+    if os.path.basename(token) in SHELLS:
+        script = shell_script(tokens, index)
+        if script:
+            return script, False, token
+        return token, False, token
+    return token, False, ""
+
+
+def make_job(source, line_no, user, command, kind):
+    target, run_parts, interpreter = command_target(command)
+    job = {
+        "source": source,
+        "line": line_no,
+        "user": user or "",
+        "command": command.strip(),
+        "identifier": target or "",
+        "run_parts": run_parts,
+        "kind": kind,
+    }
+    if interpreter:
+        job["interpreter"] = interpreter
+    if target and os.path.isabs(target):
+        job["chain"] = facts(target)
+    if interpreter and interpreter != target and os.path.isabs(interpreter):
+        job["interpreter_chain"] = facts(interpreter)
+    return job
+
+
+def parse_cron_line(text, has_user, default_user):
+    stripped = text.strip()
+    if not stripped or stripped.startswith("#"):
+        return None
+    if stripped.startswith("@"):
+        parts = stripped.split(None, 2)
+        if has_user:
+            if len(parts) < 3:
+                return None
+            return parts[1], parts[2]
+        if len(parts) < 2:
+            return None
+        return default_user, parts[1]
+    fields = 6 if has_user else 5
+    parts = stripped.split(None, fields)
+    if len(parts) < fields + 1:
+        return None
+    return (parts[5] if has_user else default_user), parts[fields]
+
+
+def parse_anacron_line(text):
+    stripped = text.strip()
+    if not stripped or stripped.startswith("#"):
+        return None
+    parts = stripped.split(None, 3)
+    if len(parts) < 4:
+        return None
+    return "root", parts[3]
+
+
+def load_file(path, kind):
+    chain = facts(path)
+    entry = {
+        "path": path,
+        "kind": kind,
+        "chain": chain,
+        "env": {},
+        "jobs": [],
+        "shebang": None,
+        "includes": [],
+    }
+    if not chain or chain[-1].get("type") != "file":
+        return entry
+    text = read_text(path)
+    if text is None:
+        entry["error"] = "读取失败或被拒绝"
+        return entry
+    lines = text.splitlines()
+    if kind == "run_parts_script":
+        if lines and lines[0].startswith("#!"):
+            shebang = lines[0][2:].strip()
+            entry["shebang"] = shebang
+            interpreter = shebang.split()[0] if shebang else ""
+            if interpreter.startswith("/"):
+                entry["interpreter_chain"] = facts(interpreter)
+        for line_no, line in enumerate(lines, 1):
+            match = INCLUDE_RE.match(line)
+            if match:
+                target = match.group(1)
+                include = {"line": line_no, "path": target}
+                if os.path.isabs(target):
+                    include["chain"] = facts(target)
+                entry["includes"].append(include)
+    has_user = kind in {"system_crontab", "cron_d"}
+    default_user = "root" if kind == "user_crontab" else "root"
+    for line_no, line in enumerate(lines, 1):
+        if line.lstrip().startswith("#"):
+            continue
+        if kind in {"system_crontab", "cron_d", "user_crontab", "anacrontab"}:
+            env = ENV_RE.match(line)
+            if env:
+                entry["env"][env.group(1)] = env.group(2).strip().strip('"').strip("'")
+                continue
+        if kind == "anacrontab":
+            parsed = parse_anacron_line(line)
+        elif kind in {"system_crontab", "cron_d", "user_crontab"}:
+            parsed = parse_cron_line(line, has_user, default_user)
+        else:
+            parsed = None
+        if parsed is None:
+            continue
+        user, command = parsed
+        entry["jobs"].append(make_job(path, line_no, user, command, kind))
+    return entry
+
+
+def main():
+    targets = [
+        ("/etc/crontab", "system_crontab"),
+        ("/etc/anacrontab", "anacrontab"),
+    ]
+    for pattern, kind in (
+        ("/etc/cron.d/*", "cron_d"),
+        ("/var/spool/cron/crontabs/*", "user_crontab"),
+        ("/var/spool/cron/*", "user_crontab"),
+    ):
+        for path in sorted(glob.glob(pattern)):
+            if os.path.isdir(path) and not os.path.islink(path):
+                continue
+            targets.append((path, kind))
+    for directory in RUN_PARTS_DIRS:
+        for path in sorted(glob.glob(directory + "/*")):
+            if os.path.isdir(path) and not os.path.islink(path):
+                continue
+            targets.append((path, "run_parts_script"))
+
+    seen = set()
+    files = []
+    for path, kind in targets:
+        key = (path, kind)
+        if key in seen:
+            continue
+        seen.add(key)
+        files.append(load_file(path, kind))
+
+    path_dirs = {}
+    for entry in files:
+        value = entry.get("env", {}).get("PATH")
+        if not value:
+            continue
+        for directory in value.split(":"):
+            if directory in path_dirs or directory in {"", "."}:
+                continue
+            path_dirs[directory] = facts(directory)
+    print(
+        json.dumps(
+            {
+                "files": files,
+                "path_dirs": [
+                    {"path": path, "chain": chain} for path, chain in path_dirs.items()
+                ],
+                "errors": [],
+            },
+            ensure_ascii=False,
+        )
+    )
+
+
+main()
+"""
+
+POLKIT_SCRIPT = r"""
+import glob
+import json
+import os
+import stat
+import subprocess
+
+MAX_CHAIN = 8
+KEY_MAP = {
+    "implicit any": "any",
+    "implicit inactive": "inactive",
+    "implicit active": "active",
+}
+RULE_GLOBS = (
+    "/usr/share/polkit-1/rules.d/*.rules",
+    "/etc/polkit-1/rules.d/*.rules",
+)
+PKLA_GLOBS = (
+    "/etc/polkit-1/localauthority/**/*.pkla",
+    "/var/lib/polkit-1/localauthority/**/*.pkla",
+)
+
+
+def facts(path):
+    chain = []
+    current = path
+    for _ in range(MAX_CHAIN):
+        try:
+            info = os.lstat(current)
+        except OSError as exc:
+            chain.append({"path": current, "type": "missing", "error": str(exc)})
+            return chain
+        if stat.S_ISLNK(info.st_mode):
+            kind = "symlink"
+        elif stat.S_ISDIR(info.st_mode):
+            kind = "dir"
+        elif stat.S_ISREG(info.st_mode):
+            kind = "file"
+        else:
+            kind = "other"
+        chain.append(
+            {
+                "path": current,
+                "type": kind,
+                "uid": info.st_uid,
+                "gid": info.st_gid,
+                "mode": stat.S_IMODE(info.st_mode),
+            }
+        )
+        if kind != "symlink":
+            return chain
+        try:
+            target = os.readlink(current)
+        except OSError:
+            return chain
+        if not os.path.isabs(target):
+            target = os.path.join(os.path.dirname(current), target)
+        current = os.path.normpath(target)
+    chain.append({"path": current, "type": "loop", "error": "symlink 层数超过上限"})
+    return chain
+
+
+def read_text(path, limit=131072):
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            return handle.read(limit)
+    except OSError:
+        return None
+
+
+def parse_actions(text):
+    actions = {}
+    current = None
+    for line in text.splitlines():
+        if line and not line[0].isspace() and line.rstrip().endswith(":"):
+            current = line.rstrip()[:-1].strip()
+            actions.setdefault(current, {})
+            continue
+        if current is None or ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        mapped = KEY_MAP.get(key.strip().lower())
+        if mapped:
+            actions[current][mapped] = value.strip()
+    return {key: value for key, value in actions.items() if value}
+
+
+def run_pkaction():
+    env = dict(os.environ)
+    env["LC_ALL"] = "C"
+    last_error = "未找到 pkaction"
+    for command in (["pkaction", "--verbose"], ["/usr/bin/pkaction", "--verbose"]):
+        try:
+            process = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                timeout=90,
+                env=env,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            last_error = str(exc)
+            continue
+        if process.returncode == 0 and process.stdout.strip():
+            return parse_actions(process.stdout), None
+        last_error = (process.stderr or "").strip() or "pkaction 退出码 %d" % process.returncode
+    return {}, last_error
+
+
+def inventory():
+    actions, error = run_pkaction()
+    rules = []
+    errors = []
+    if error:
+        errors.append({"kind": "pkaction", "message": error})
+    paths = []
+    for pattern in RULE_GLOBS:
+        paths.extend(sorted(glob.glob(pattern)))
+    for pattern in PKLA_GLOBS:
+        paths.extend(sorted(glob.glob(pattern, recursive=True)))
+    seen = set()
+    for path in paths:
+        if path in seen:
+            continue
+        seen.add(path)
+        entry = {
+            "path": path,
+            "kind": "pkla" if path.endswith(".pkla") else "rules",
+            "chain": facts(path),
+        }
+        text = read_text(path)
+        if text is None:
+            entry["error"] = "读取失败或被拒绝"
+        else:
+            entry["readable"] = True
+        rules.append(entry)
+    print(json.dumps({"actions": actions, "rules": rules, "errors": errors}, ensure_ascii=False))
+
+
+inventory()
+"""

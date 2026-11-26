@@ -8,7 +8,9 @@ from typing import Iterable, Sequence
 from kylin_audit.collector.runner import Runner
 from kylin_audit.collector.scripts import (
     CAPABILITY_SCRIPT,
+    CRON_SCRIPT,
     DEVICE_SCRIPT,
+    POLKIT_SCRIPT,
     SYSTEMD_SCRIPT,
     UDEV_SCRIPT,
 )
@@ -45,6 +47,8 @@ CAPABILITY_COMMAND = "python3 - # kylin-capability-inventory"
 DEVICE_COMMAND = "python3 - # kylin-device-inventory"
 UDEV_COMMAND = "python3 - # kylin-udev-inventory"
 SYSTEMD_COMMAND = "python3 - # kylin-systemd-inventory"
+CRON_COMMAND = "python3 - # kylin-cron-inventory"
+POLKIT_COMMAND = "python3 - # kylin-polkit-inventory"
 
 
 def _json_resources(stdout: str) -> list[ActualResource]:
@@ -318,6 +322,186 @@ def _systemd_inventory(stdout: str) -> dict[str, object]:
     return inventory
 
 
+def _empty_cron_inventory() -> dict[str, object]:
+    return {"files": [], "path_dirs": [], "errors": []}
+
+
+def _cron_inventory(stdout: str) -> dict[str, object]:
+    """Parse the cron inventory without making a malformed result fatal."""
+    inventory = _empty_cron_inventory()
+    try:
+        value = json.loads(stdout)
+    except (json.JSONDecodeError, TypeError) as exc:
+        inventory["errors"] = [
+            {
+                "kind": "json_parse",
+                "message": f"cron 采集结果不是合法 JSON：{exc}",
+            }
+        ]
+        return inventory
+    if not isinstance(value, dict):
+        inventory["errors"] = [
+            {
+                "kind": "invalid_payload",
+                "message": "cron 采集结果根节点不是对象",
+            }
+        ]
+        return inventory
+
+    for key in ("files", "path_dirs"):
+        raw_items = value.get(key, [])
+        if not isinstance(raw_items, list):
+            inventory["errors"].append(
+                {
+                    "kind": "invalid_payload",
+                    "message": f"cron 采集结果字段 {key} 不是数组",
+                }
+            )
+            continue
+        items = [item for item in raw_items if isinstance(item, dict)]
+        if len(items) != len(raw_items):
+            inventory["errors"].append(
+                {
+                    "kind": "invalid_payload",
+                    "message": f"cron 采集结果字段 {key} 含非对象条目",
+                }
+            )
+        inventory[key] = items
+
+    raw_errors = value.get("errors", [])
+    if not isinstance(raw_errors, list):
+        inventory["errors"].append(
+            {
+                "kind": "invalid_payload",
+                "message": "cron 采集结果字段 errors 不是数组",
+            }
+        )
+    else:
+        for item in raw_errors:
+            if isinstance(item, dict):
+                inventory["errors"].append(item)
+            else:
+                inventory["errors"].append(
+                    {
+                        "kind": "invalid_payload",
+                        "message": f"cron 采集错误条目不是对象：{item}",
+                    }
+                )
+    return inventory
+
+
+def _empty_polkit_inventory() -> dict[str, object]:
+    return {"actions": {}, "rules": [], "errors": []}
+
+
+def _polkit_inventory(stdout: str) -> dict[str, object]:
+    """Parse the polkit inventory and never retain rule file contents."""
+    inventory = _empty_polkit_inventory()
+    try:
+        value = json.loads(stdout)
+    except (json.JSONDecodeError, TypeError) as exc:
+        inventory["errors"] = [
+            {
+                "kind": "json_parse",
+                "message": f"polkit 采集结果不是合法 JSON：{exc}",
+            }
+        ]
+        return inventory
+    if not isinstance(value, dict):
+        inventory["errors"] = [
+            {
+                "kind": "invalid_payload",
+                "message": "polkit 采集结果根节点不是对象",
+            }
+        ]
+        return inventory
+
+    raw_actions = value.get("actions", {})
+    if not isinstance(raw_actions, dict):
+        inventory["errors"].append(
+            {
+                "kind": "invalid_payload",
+                "message": "polkit 采集结果字段 actions 不是对象",
+            }
+        )
+    else:
+        actions: dict[str, dict[str, object]] = {}
+        for action_id, record in raw_actions.items():
+            if not isinstance(action_id, str) or not action_id:
+                continue
+            if not isinstance(record, dict):
+                inventory["errors"].append(
+                    {
+                        "kind": "invalid_payload",
+                        "message": f"polkit action {action_id} 不是对象",
+                    }
+                )
+                continue
+            actions[action_id] = {
+                field: record.get(field)
+                for field in ("any", "inactive", "active")
+                if field in record
+            }
+        inventory["actions"] = actions
+
+    raw_rules = value.get("rules", [])
+    if not isinstance(raw_rules, list):
+        inventory["errors"].append(
+            {
+                "kind": "invalid_payload",
+                "message": "polkit 采集结果字段 rules 不是数组",
+            }
+        )
+    else:
+        rules: list[dict[str, object]] = []
+        for item in raw_rules:
+            if not isinstance(item, dict):
+                inventory["errors"].append(
+                    {
+                        "kind": "invalid_payload",
+                        "message": "polkit 规则条目不是对象",
+                    }
+                )
+                continue
+            entry: dict[str, object] = {"path": str(item.get("path") or "")}
+            if item.get("kind"):
+                entry["kind"] = str(item["kind"])
+            raw_chain = item.get("chain")
+            if isinstance(raw_chain, list):
+                entry["chain"] = [
+                    hop for hop in raw_chain if isinstance(hop, dict)
+                ]
+            if item.get("error"):
+                entry["error"] = str(item["error"])
+            if item.get("readable") is True:
+                entry["readable"] = True
+            # Rule file bodies are never needed for permission checks and must
+            # not leak into result.json.
+            rules.append(entry)
+        inventory["rules"] = rules
+
+    raw_errors = value.get("errors", [])
+    if not isinstance(raw_errors, list):
+        inventory["errors"].append(
+            {
+                "kind": "invalid_payload",
+                "message": "polkit 采集结果字段 errors 不是数组",
+            }
+        )
+    else:
+        for item in raw_errors:
+            if isinstance(item, dict):
+                inventory["errors"].append(item)
+            else:
+                inventory["errors"].append(
+                    {
+                        "kind": "invalid_payload",
+                        "message": f"polkit 采集错误条目不是对象：{item}",
+                    }
+                )
+    return inventory
+
+
 def _patterns(rules: Iterable[BaselineRule]) -> list[str]:
     patterns: list[str] = []
     for rule in rules:
@@ -378,6 +562,18 @@ def collect(
         evidence.append(systemd_evidence)
         systemd = _systemd_inventory(systemd_evidence.stdout)
 
+    cron = _empty_cron_inventory()
+    if any(rule.checker == "cron" for rule in content_rules):
+        cron_evidence = runner.run(CRON_COMMAND, input_text=CRON_SCRIPT)
+        evidence.append(cron_evidence)
+        cron = _cron_inventory(cron_evidence.stdout)
+
+    polkit = _empty_polkit_inventory()
+    if any(rule.checker == "polkit" for rule in content_rules):
+        polkit_evidence = runner.run(POLKIT_COMMAND, input_text=POLKIT_SCRIPT)
+        evidence.append(polkit_evidence)
+        polkit = _polkit_inventory(polkit_evidence.stdout)
+
     udev_rules = [rule for rule in applicable_rules if rule.checker == "udev"]
     if udev_rules:
         udev_evidence = runner.run(UDEV_COMMAND, input_text=UDEV_SCRIPT)
@@ -395,6 +591,8 @@ def collect(
             "device_nodes": devices,
             "udev": udev,
             "systemd_service": systemd,
+            "cron": cron,
+            "polkit": polkit,
         },
         evidence,
     )

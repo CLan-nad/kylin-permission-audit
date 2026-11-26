@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "baseline_version": "2026.11.25",
+  "baseline_version": "2026.11.26",
   "source_workbook": "kylin-permission-baseline.xlsx",
   "profiles": {
     "desktop": {
@@ -18,12 +18,11 @@
       "SUID-SGID白名单",
       "Capabilities白名单",
       "设备节点权限基线",
-      "systemd 服务配置基线"
-    ],
-    "deferred_sheets": [
+      "systemd 服务配置基线",
       "cron 定时任务基线",
       "polkit 策略基线"
-    ]
+    ],
+    "deferred_sheets": []
   },
   "rules": [
     {
@@ -4154,6 +4153,2141 @@
       "source": {
         "sheet": "systemd 服务配置基线",
         "row": 12
+      }
+    },
+    {
+      "id": "cron-0001",
+      "checker": "cron",
+      "reference": "common",
+      "category": "cron 定时任务基线",
+      "check": "cron_exec_chain",
+      "description": "执行链任一环可被普通用户替换，任务触发时即以 root 执行攻击者代码，直接提权。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "files": [
+          "/etc/crontab",
+          "/etc/cron.d/*",
+          "/var/spool/cron/crontabs/*",
+          "/var/spool/cron/*",
+          "/etc/anacrontab"
+        ],
+        "run_parts_dirs": [
+          "/etc/cron.hourly",
+          "/etc/cron.daily",
+          "/etc/cron.weekly",
+          "/etc/cron.monthly"
+        ]
+      },
+      "source": {
+        "sheet": "cron 定时任务基线",
+        "row": 4
+      }
+    },
+    {
+      "id": "cron-0002",
+      "checker": "cron",
+      "reference": "common",
+      "category": "cron 定时任务基线",
+      "check": "cron_referenced_objects",
+      "description": "目标对象可写时可诱导 root 程序加载恶意配置或插件，从完整性和可用性问题升级为提权。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "files": [
+          "/etc/crontab",
+          "/etc/cron.d/*",
+          "/var/spool/cron/crontabs/*",
+          "/var/spool/cron/*",
+          "/etc/anacrontab"
+        ],
+        "run_parts_dirs": [
+          "/etc/cron.hourly",
+          "/etc/cron.daily",
+          "/etc/cron.weekly",
+          "/etc/cron.monthly"
+        ]
+      },
+      "source": {
+        "sheet": "cron 定时任务基线",
+        "row": 5
+      }
+    },
+    {
+      "id": "cron-0003",
+      "checker": "cron",
+      "reference": "common",
+      "category": "cron 定时任务基线",
+      "check": "cron_environment",
+      "description": "PATH 或加载变量可控时，root 任务会优先执行攻击者的同名程序或共享库，直接提权。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "files": [
+          "/etc/crontab",
+          "/etc/cron.d/*",
+          "/var/spool/cron/crontabs/*",
+          "/var/spool/cron/*",
+          "/etc/anacrontab"
+        ],
+        "run_parts_dirs": [
+          "/etc/cron.hourly",
+          "/etc/cron.daily",
+          "/etc/cron.weekly",
+          "/etc/cron.monthly"
+        ]
+      },
+      "source": {
+        "sheet": "cron 定时任务基线",
+        "row": 6
+      }
+    },
+    {
+      "id": "cron-0004",
+      "checker": "cron",
+      "reference": "common",
+      "category": "cron 定时任务基线",
+      "check": "cron_root_whitelist",
+      "description": "root 定时任务必须来自下方白名单；未列出的 root 任务即为新增执行面，需纳入基线或整改。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "whitelist": [
+          {
+            "component": "cron/cronie",
+            "path": "/etc/cron.hourly",
+            "reason": "系统级 hourly 入口，只按固定时刻调用 run-parts 目录。"
+          },
+          {
+            "component": "cron/cronie",
+            "path": "/etc/cron.daily",
+            "reason": "系统级 daily 入口，只按固定时刻调用 run-parts 目录。"
+          },
+          {
+            "component": "cron/cronie",
+            "path": "/etc/cron.weekly",
+            "reason": "系统级 weekly 入口，只按固定时刻调用 run-parts 目录。"
+          },
+          {
+            "component": "cron/cronie",
+            "path": "/etc/cron.monthly",
+            "reason": "系统级 monthly 入口，只按固定时刻调用 run-parts 目录。"
+          },
+          {
+            "component": "cron/cronie",
+            "path": "/etc/cron.d/0hourly",
+            "reason": "CentOS 通过该条目调用 /etc/cron.hourly。"
+          },
+          {
+            "component": "cron/cronie",
+            "path": "/etc/cron.hourly/0anacron",
+            "reason": "CentOS 由 cronie-anacron 提供补跑。"
+          },
+          {
+            "component": "logrotate",
+            "path": "/etc/cron.daily/logrotate",
+            "reason": "轮转系统日志并保留文件属主，需要跨用户读取和改写日志。"
+          },
+          {
+            "component": "apport",
+            "path": "/etc/cron.daily/apport",
+            "reason": "清理 /var/crash 下的过期报告，需要跨用户删除崩溃文件。"
+          },
+          {
+            "component": "mdadm",
+            "path": "/etc/cron.d/raid-check",
+            "reason": "每周执行 RAID 一致性检查，需要直接读取成员盘并写内核 RAID 状态。"
+          },
+          {
+            "component": "mdadm",
+            "path": "/usr/sbin/mdcheck",
+            "reason": "由 /etc/cron.d/mdcheck 每周执行 RAID 一致性检查；脚本由 mdadm 包提供。"
+          },
+          {
+            "component": "rsyslog",
+            "path": "/usr/bin/os_check_timezone_for_rsyslog.sh",
+            "reason": "由 /etc/cron.d/timezone.cron 每 15 分钟检查时区同步；脚本由 rsyslog 包提供。"
+          },
+          {
+            "component": "man-db",
+            "path": "/etc/cron.daily/man-db.cron",
+            "reason": "每日更新 man 手册数据库；脚本由 man-db 包提供。"
+          },
+          {
+            "component": "PackageKit",
+            "path": "/etc/cron.daily/packagekit-background.cron",
+            "reason": "按 /etc/sysconfig/packagekit-background 配置执行后台更新检查；脚本由 PackageKit 包提供。"
+          }
+        ]
+      },
+      "source": {
+        "sheet": "cron 定时任务基线",
+        "row": 9
+      }
+    },
+    {
+      "id": "polkit-0001",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可启停 tuned、切换调优配置或读取运行信息，造成拒绝服务或削弱加固；仅允许本地活动会话免认证。CentOS 8.2 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "tuned",
+        "actions": [
+          {
+            "id": "com.redhat.tuned.disable",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "com.redhat.tuned.reload",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "com.redhat.tuned.start",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "com.redhat.tuned.stop",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "com.redhat.tuned.switch_profile",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "com.redhat.tuned.log_capture_start",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "com.redhat.tuned.log_capture_finish",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "com.redhat.tuned.auto_profile",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "com.redhat.tuned.get_all_plugins",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "com.redhat.tuned.get_plugin_documentation",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "com.redhat.tuned.get_plugin_hints",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 4
+      }
+    },
+    {
+      "id": "polkit-0002",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可触发系统认证对话框，借伪装界面骗取凭据；仅允许本地活动会话免认证。Ubuntu 26.04 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "systemd",
+        "actions": [
+          {
+            "id": "io.systemd.ask-password.ask",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 5
+      }
+    },
+    {
+      "id": "polkit-0003",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若扩大到远程或非活动会话，用户可登记或验证指纹并冒用他人生物特征；默认仅本地活动会话可用。CentOS 8.2 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "fprintd",
+        "actions": [
+          {
+            "id": "net.reactivated.fprint.device.verify",
+            "expected": {
+              "any": "no",
+              "inactive": "no",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "net.reactivated.fprint.device.enroll",
+            "expected": {
+              "any": "no",
+              "inactive": "no",
+              "active": "yes"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 6
+      }
+    },
+    {
+      "id": "polkit-0004",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可读取短信、联系人和定位，控制通话、USSD 和 SIM 槽位，造成通信劫持或敏感信息泄露；默认仅本地活动会话可用。Ubuntu 26.04 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "modemmanager",
+        "actions": [
+          {
+            "id": "org.freedesktop.ModemManager1.CellBroadcast",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "yes"
+            },
+            "optional": true
+          },
+          {
+            "id": "org.freedesktop.ModemManager1.Modem.SetPrimarySimSlot",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "yes"
+            },
+            "optional": true
+          },
+          {
+            "id": "org.freedesktop.ModemManager1.Device.Control",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.ModemManager1.Contacts",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.ModemManager1.Messaging",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.ModemManager1.Voice",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.ModemManager1.Time",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.ModemManager1.Location",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.ModemManager1.USSD",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "yes"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 7
+      }
+    },
+    {
+      "id": "polkit-0005",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若免认证，本地活动会话可直接控制调制解调器或变更固件状态，造成设备接管、通信中断或持久化篡改。Ubuntu 26.04 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "modemmanager",
+        "actions": [
+          {
+            "id": "org.freedesktop.ModemManager1.Control",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "auth_admin"
+            }
+          },
+          {
+            "id": "org.freedesktop.ModemManager1.Firmware",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "auth_admin"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 8
+      }
+    },
+    {
+      "id": "polkit-0006",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可关闭网络、开放无线热点或篡改连接检查，造成拒绝服务和管理通道中断；默认仅本地活动会话可用。CentOS 8.2 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "NetworkManager",
+        "actions": [
+          {
+            "id": "org.freedesktop.NetworkManager.enable-disable-network",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.NetworkManager.enable-disable-wifi",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.NetworkManager.enable-disable-wwan",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.NetworkManager.enable-disable-wimax",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.NetworkManager.enable-disable-statistics",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.NetworkManager.enable-disable-connectivity-check",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.NetworkManager.wifi.share.protected",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.NetworkManager.wifi.share.open",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "yes"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 9
+      }
+    },
+    {
+      "id": "polkit-0007",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若免认证，本地活动会话可修改充电上限并影响电池续航；该动作不应允许 SSH 远程登录会话或非活动本地会话执行。Ubuntu 26.04 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "upower",
+        "actions": [
+          {
+            "id": "org.freedesktop.UPower.enable-charging-limit",
+            "expected": {
+              "any": null,
+              "inactive": "no",
+              "active": "auth_admin"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 10
+      }
+    },
+    {
+      "id": "polkit-0008",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可刷写可信内部设备或热插拔设备固件，持久控制硬件；默认仅本地活动会话免认证。Ubuntu 26.04 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "fwupd",
+        "actions": [
+          {
+            "id": "org.freedesktop.fwupd.update-internal-trusted",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "no",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.fwupd.update-hotplug-trusted",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "no",
+              "active": "yes"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 11
+      }
+    },
+    {
+      "id": "polkit-0009",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若放宽认证，本地活动会话也可修改 BIOS 设置、批准固件或建立签名信任，持久控制设备并可能绕过安全启动。Ubuntu 26.04 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "fwupd",
+        "actions": [
+          {
+            "id": "org.freedesktop.fwupd.set-bios-settings",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "no",
+              "active": "auth_admin"
+            }
+          },
+          {
+            "id": "org.freedesktop.fwupd.set-approved-firmware",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "no",
+              "active": "auth_admin"
+            }
+          },
+          {
+            "id": "org.freedesktop.fwupd.self-sign",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "no",
+              "active": "auth_admin"
+            }
+          },
+          {
+            "id": "org.freedesktop.fwupd.verify-update",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "no",
+              "active": "auth_admin"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 12
+      }
+    },
+    {
+      "id": "polkit-0010",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可关机、重启、挂起或休眠主机，造成拒绝服务和会话中断；默认仅本地活动会话免认证。两系统默认一致。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "systemd",
+        "actions": [
+          {
+            "id": "org.freedesktop.login1.power-off",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.login1.power-off-multiple-sessions",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.login1.reboot",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.login1.reboot-multiple-sessions",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.login1.suspend",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.login1.suspend-multiple-sessions",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.login1.hibernate",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.login1.hibernate-multiple-sessions",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "yes"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 13
+      }
+    },
+    {
+      "id": "polkit-0011",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可设置下次引导进入固件或引导菜单，绕过正常的启动保护；默认仅本地活动会话免认证。Ubuntu 26.04 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "systemd",
+        "actions": [
+          {
+            "id": "org.freedesktop.login1.set-reboot-parameter",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.login1.set-reboot-to-firmware-setup",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.login1.set-reboot-to-boot-loader-menu",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.login1.set-reboot-to-boot-loader-entry",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "yes"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 14
+      }
+    },
+    {
+      "id": "polkit-0012",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可清空离线更新或修改系统代理，阻断补丁并劫持软件下载；默认仅本地活动会话免认证。两系统默认一致。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "PackageKit",
+        "actions": [
+          {
+            "id": "org.freedesktop.packagekit.clear-offline-update",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.packagekit.system-network-proxy-configure",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 15
+      }
+    },
+    {
+      "id": "polkit-0013",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可接受软件协议、刷新软件源或触发更新，扩大供应链攻击面；默认仅本地活动会话免认证。CentOS 8.2 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "PackageKit",
+        "actions": [
+          {
+            "id": "org.freedesktop.packagekit.package-eula-accept",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.packagekit.system-update",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.packagekit.system-sources-refresh",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.packagekit.device-rebind",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            },
+            "optional": true
+          },
+          {
+            "id": "org.freedesktop.packagekit.trigger-offline-update",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 16
+      }
+    },
+    {
+      "id": "polkit-0014",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若放宽认证，本地活动会话可安装、卸载、重装或降级软件包，修改签名信任和软件源，最终以 root 执行攻击者代码，直接提权。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "PackageKit",
+        "actions": [
+          {
+            "id": "org.freedesktop.packagekit.package-install-untrusted",
+            "expected": {
+              "any": "auth_admin*",
+              "inactive": "auth_admin*",
+              "active": "auth_admin*"
+            }
+          },
+          {
+            "id": "org.freedesktop.packagekit.repair-system",
+            "expected": {
+              "any": "auth_admin*",
+              "inactive": "auth_admin*",
+              "active": "auth_admin*"
+            }
+          },
+          {
+            "id": "org.freedesktop.packagekit.system-trust-signing-key",
+            "expected": {
+              "any": "auth_admin*",
+              "inactive": "auth_admin*",
+              "active": "auth_admin*"
+            }
+          },
+          {
+            "id": "org.freedesktop.packagekit.trigger-offline-upgrade",
+            "expected": {
+              "any": "auth_admin*",
+              "inactive": "auth_admin*",
+              "active": "auth_admin*"
+            }
+          },
+          {
+            "id": "org.freedesktop.packagekit.package-install",
+            "expected": {
+              "any": "auth_admin*",
+              "inactive": "auth_admin*",
+              "active": "auth_admin*"
+            }
+          },
+          {
+            "id": "org.freedesktop.packagekit.package-reinstall",
+            "expected": {
+              "any": "auth_admin*",
+              "inactive": "auth_admin*",
+              "active": "auth_admin*"
+            }
+          },
+          {
+            "id": "org.freedesktop.packagekit.system-sources-configure",
+            "expected": {
+              "any": "auth_admin*",
+              "inactive": "auth_admin*",
+              "active": "auth_admin*"
+            }
+          },
+          {
+            "id": "org.freedesktop.packagekit.package-remove",
+            "expected": {
+              "any": "auth_admin*",
+              "inactive": "auth_admin*",
+              "active": "auth_admin*"
+            }
+          },
+          {
+            "id": "org.freedesktop.packagekit.package-downgrade",
+            "expected": {
+              "any": "auth_admin*",
+              "inactive": "auth_admin*",
+              "active": "auth_admin*"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 17
+      }
+    },
+    {
+      "id": "polkit-0015",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可挂载文件系统、建立 loop 设备或解锁、改密加密卷，绕过文件系统 DAC 并访问磁盘数据；默认仅本地活动会话免认证。Ubuntu 26.04 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "udisks2",
+        "actions": [
+          {
+            "id": "org.freedesktop.udisks2.filesystem-mount",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.udisks2.loop-setup",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.udisks2.encrypted-unlock",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.udisks2.encrypted-change-passphrase",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 18
+      }
+    },
+    {
+      "id": "polkit-0016",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可卸载、弹出或重新扫描设备，干扰存储服务并造成数据损坏或拒绝服务；默认仅本地活动会话免认证。Ubuntu 26.04 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "udisks2",
+        "actions": [
+          {
+            "id": "org.freedesktop.udisks2.power-off-drive",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.udisks2.eject-media",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.udisks2.modify-device",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.udisks2.rescan",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.udisks2.cancel-job",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 19
+      }
+    },
+    {
+      "id": "polkit-0017",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可修改 SMART 配置或改变磁盘电源状态，掩盖坏盘并造成设备不可用；默认仅本地活动会话免认证。Ubuntu 26.04 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "udisks2",
+        "actions": [
+          {
+            "id": "org.freedesktop.udisks2.ata-smart-update",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.udisks2.ata-check-power",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.udisks2.ata-standby",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          },
+          {
+            "id": "org.freedesktop.udisks2.nvme-smart-update",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "yes"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 20
+      }
+    },
+    {
+      "id": "polkit-0018",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若放宽认证，本地活动会话可挂载系统盘或他人设备、解锁加密系统卷、管理 swap 和 RAID，绕过文件系统权限并破坏数据。Ubuntu 26.04 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "udisks2",
+        "actions": [
+          {
+            "id": "org.freedesktop.udisks2.filesystem-mount-system",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.udisks2.filesystem-fstab",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.udisks2.filesystem-unmount-others",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.udisks2.encrypted-unlock-system",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.udisks2.encrypted-unlock-other-user",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            },
+            "optional": true
+          },
+          {
+            "id": "org.freedesktop.udisks2.manage-swapspace",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.udisks2.manage-md-raid",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 21
+      }
+    },
+    {
+      "id": "polkit-0019",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若放宽认证，本地活动会话可借 pkexec 以 root 执行任意可调用程序，直接提权。两系统默认一致。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "polkitd",
+        "actions": [
+          {
+            "id": "org.freedesktop.policykit.exec",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 22
+      }
+    },
+    {
+      "id": "polkit-0020",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若放宽认证，本地活动会话可建立 Cockpit root 桥接并直接控制系统，等同于 root 权限。CentOS 8.2 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "cockpit",
+        "actions": [
+          {
+            "id": "org.cockpit-project.cockpit.root-bridge",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 23
+      }
+    },
+    {
+      "id": "polkit-0021",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若放宽认证，本地活动会话可批准恶意 Thunderbolt 设备并通过 DMA 读写内存，绕过系统权限并提权。Ubuntu 26.04 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "bolt",
+        "actions": [
+          {
+            "id": "org.freedesktop.bolt.enroll",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.bolt.authorize",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.bolt.manage",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 24
+      }
+    },
+    {
+      "id": "polkit-0022",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若放宽认证，本地活动会话可让 root 收集任意进程信息或进入报告处理链，读取敏感内存并可能提权。Ubuntu 26.04 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "apport",
+        "actions": [
+          {
+            "id": "com.ubuntu.apport.apport-gtk-root",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin"
+            }
+          },
+          {
+            "id": "com.ubuntu.apport.apport-root-info",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 25
+      }
+    },
+    {
+      "id": "polkit-0023",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若放宽认证，用户可修改软件源或驱动配置，诱导系统安装攻击者软件包，最终以 root 执行代码并提权。Ubuntu 26.04 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "software-properties-common",
+        "actions": [
+          {
+            "id": "com.ubuntu.softwareproperties.applychanges",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 26
+      }
+    },
+    {
+      "id": "polkit-0024",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若放宽认证，用户可安装、移除或修改 snap，并调整接口授权，借高权限接口扩大攻击面，严重时可提权。Ubuntu 26.04 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "snapd",
+        "actions": [
+          {
+            "id": "io.snapcraft.snapd.login",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "io.snapcraft.snapd.manage",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "io.snapcraft.snapd.manage-configuration",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "io.snapcraft.snapd.manage-interfaces",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "io.snapcraft.snapd.manage-snaps",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 27
+      }
+    },
+    {
+      "id": "polkit-0025",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若放宽认证，用户可把 alternatives 链接切到可控目标，再借 root 命令执行链加载恶意程序并提权。Ubuntu 26.04 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "dpkg",
+        "actions": [
+          {
+            "id": "org.dpkg.pkexec.update-alternatives",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "auth_admin_keep"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 28
+      }
+    },
+    {
+      "id": "polkit-0026",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若放宽认证，用户可修改防火墙规则、开放服务端口或阻断管理通道，造成网络暴露或拒绝服务。CentOS 8.2 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "firewalld",
+        "actions": [
+          {
+            "id": "org.fedoraproject.FirewallD1.config",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.fedoraproject.FirewallD1.config.info",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.fedoraproject.FirewallD1.direct",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.fedoraproject.FirewallD1.direct.info",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.fedoraproject.FirewallD1.policies",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.fedoraproject.FirewallD1.policies.info",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.fedoraproject.FirewallD1.all",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "auth_admin_keep"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 29
+      }
+    },
+    {
+      "id": "polkit-0027",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若放宽认证，用户可启停、重载服务或修改单元环境，中断关键服务，并可借脆弱服务进一步提权。两系统默认一致。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "systemd",
+        "actions": [
+          {
+            "id": "org.freedesktop.systemd1.manage-unit-files",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.systemd1.manage-units",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.systemd1.reload-daemon",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.systemd1.set-environment",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 30
+      }
+    },
+    {
+      "id": "polkit-0028",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若放宽认证，用户可加入或退出域、修改登录策略，劫持身份认证并接管账户。CentOS 8.2 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "realmd",
+        "actions": [
+          {
+            "id": "org.freedesktop.realmd.configure-realm",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.realmd.deconfigure-realm",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.realmd.login-policy",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 31
+      }
+    },
+    {
+      "id": "polkit-0029",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若放宽认证，用户可替换 DNS、搜索域和 DNSSEC 策略，劫持域名解析并切断更新或管理通道。两系统默认一致。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "systemd-resolved",
+        "actions": [
+          {
+            "id": "org.freedesktop.resolve1.register-service",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.resolve1.revert",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.resolve1.set-default-route",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.resolve1.set-dns-over-tls",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.resolve1.set-dns-servers",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.resolve1.set-dnssec",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.resolve1.set-dnssec-negative-trust-anchors",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.resolve1.set-domains",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.resolve1.set-llmnr",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.resolve1.set-mdns",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.resolve1.unregister-service",
+            "expected": {
+              "any": "auth_admin",
+              "inactive": "auth_admin",
+              "active": "auth_admin_keep"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 32
+      }
+    },
+    {
+      "id": "polkit-0030",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "若放宽认证，用户可修改系统时间、时区和 NTP，破坏证书、认证、审计和日志时序。两系统默认一致。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "systemd",
+        "actions": [
+          {
+            "id": "org.freedesktop.timedate1.set-local-rtc",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.timedate1.set-ntp",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.timedate1.set-time",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "auth_admin_keep"
+            }
+          },
+          {
+            "id": "org.freedesktop.timedate1.set-timezone",
+            "expected": {
+              "any": "auth_admin_keep",
+              "inactive": "auth_admin_keep",
+              "active": "auth_admin_keep"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 33
+      }
+    },
+    {
+      "id": "polkit-0031",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "默认仅本地活动会话可在用户自认证后推迟更新；若扩大会话范围，远程用户可持续推迟安全补丁，使已公开漏洞长期留存。Ubuntu 26.04 默认。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "unattended-upgrades",
+        "actions": [
+          {
+            "id": "com.ubuntu.UnattendedUpgrade.Postpone",
+            "expected": {
+              "any": "no",
+              "inactive": "no",
+              "active": "auth_self"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 34
+      }
+    },
+    {
+      "id": "polkit-0032",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_defaults",
+      "description": "默认仅本地活动会话可发起系统升级且须管理员认证；若免认证，本地用户可以 root 替换系统软件包并提权。两系统默认一致。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "PackageKit",
+        "actions": [
+          {
+            "id": "org.freedesktop.packagekit.upgrade-system",
+            "expected": {
+              "any": "no",
+              "inactive": "no",
+              "active": "auth_admin"
+            }
+          }
+        ]
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 35
+      }
+    },
+    {
+      "id": "polkit-0033",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_rule_files",
+      "description": "只允许 root 绕过关机、重启和休眠的会话抑制；若扩大到普通用户，任何本地用户都可无视他人会话直接关机。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "systemd",
+        "paths": [
+          "/usr/share/polkit-1/rules.d/10-systemd-logind-root-ignore-inhibitors.rules"
+        ],
+        "inventory": false
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 38
+      }
+    },
+    {
+      "id": "polkit-0034",
+      "checker": "polkit",
+      "reference": "ubuntu",
+      "category": "polkit 策略基线",
+      "check": "polkit_rule_files",
+      "description": "把 sudo、admin 组映射为管理员身份；这不是普通用户免认证规则。加入普通用户后，auth_admin 会接受该用户自认证。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "polkitd",
+        "paths": [
+          "/usr/share/polkit-1/rules.d/49-ubuntu-admin.rules",
+          "/usr/share/polkit-1/rules.d/50-default.rules"
+        ],
+        "inventory": false
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 39
+      }
+    },
+    {
+      "id": "polkit-0035",
+      "checker": "polkit",
+      "reference": "centos",
+      "category": "polkit 策略基线",
+      "check": "polkit_rule_files",
+      "description": "empower 组对所有 action 直接返回 yes，等于绕过整个 polkit；该组默认无成员，只应由 run0 --empower 临时加入。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "systemd",
+        "paths": [
+          "/usr/share/polkit-1/rules.d/empower.rules"
+        ],
+        "inventory": false
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 40
+      }
+    },
+    {
+      "id": "polkit-0036",
+      "checker": "polkit",
+      "reference": "ubuntu",
+      "category": "polkit 策略基线",
+      "check": "polkit_rule_files",
+      "description": "仅 sudo 组的本地活动会话可免认证执行 enroll、authorize 和 manage；扩大组或会话范围后可借恶意 Thunderbolt 设备 DMA 提权。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "bolt",
+        "paths": [
+          "/usr/share/polkit-1/rules.d/org.freedesktop.bolt.rules"
+        ],
+        "inventory": false
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 41
+      }
+    },
+    {
+      "id": "polkit-0037",
+      "checker": "polkit",
+      "reference": "ubuntu",
+      "category": "polkit 策略基线",
+      "check": "polkit_rule_files",
+      "description": "仅 sudo 组的本地活动会话可免认证执行 update-internal；放宽后可被普通用户刷写受信任固件，持久控制设备。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "fwupd",
+        "paths": [
+          "/usr/share/polkit-1/rules.d/org.freedesktop.fwupd.rules"
+        ],
+        "inventory": false
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 42
+      }
+    },
+    {
+      "id": "polkit-0038",
+      "checker": "polkit",
+      "reference": "ubuntu",
+      "category": "polkit 策略基线",
+      "check": "polkit_rule_files",
+      "description": "仅 sudo 组的本地活动会话可免认证触发系统更新；放宽后普通用户可替换软件包并提权。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "PackageKit",
+        "paths": [
+          "/usr/share/polkit-1/rules.d/org.freedesktop.packagekit.rules"
+        ],
+        "inventory": false
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 43
+      }
+    },
+    {
+      "id": "polkit-0039",
+      "checker": "polkit",
+      "reference": "ubuntu",
+      "category": "polkit 策略基线",
+      "check": "polkit_rule_files",
+      "description": "仅 systemd-network 服务账户可设置主机名、读取产品 UUID 和设置时区；不得向普通用户或宽泛组开放。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "systemd",
+        "paths": [
+          "/usr/share/polkit-1/rules.d/systemd-networkd.rules"
+        ],
+        "inventory": false
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 44
+      }
+    },
+    {
+      "id": "polkit-0040",
+      "checker": "polkit",
+      "reference": "centos",
+      "category": "polkit 策略基线",
+      "check": "polkit_rule_files",
+      "description": "仅 wheel 组的本地活动会话可免认证安装软件包；放宽后普通用户可安装任意包并借安装脚本提权。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "PackageKit",
+        "paths": [
+          "/usr/share/polkit-1/rules.d/org.freedesktop.packagekit.rules"
+        ],
+        "inventory": false
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 45
+      }
+    },
+    {
+      "id": "polkit-0041",
+      "checker": "polkit",
+      "reference": "ubuntu",
+      "category": "polkit 策略基线",
+      "check": "polkit_rule_files",
+      "description": "把旧式 .pkla 配置接入 polkit 并调用 /usr/bin/pkla-check-authorization；规则和被调用程序须 root 所有、普通用户不可写。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "polkit-pkla-compat",
+        "paths": [
+          "/etc/polkit-1/rules.d/49-polkit-pkla-compat.rules"
+        ],
+        "inventory": false
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 46
+      }
+    },
+    {
+      "id": "polkit-0042",
+      "checker": "polkit",
+      "reference": "centos",
+      "category": "polkit 策略基线",
+      "check": "polkit_rule_files",
+      "description": "把 wheel 组映射为管理员身份；改成普通组或 any 后，auth_admin 会接受普通用户自认证，管理员边界失效。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "polkit",
+        "paths": [
+          "/etc/polkit-1/rules.d/50-default.rules"
+        ],
+        "inventory": false
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 47
+      }
+    },
+    {
+      "id": "polkit-0043",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_rule_files",
+      "description": "规则文件用于追溯授权来源和辅助研判；未在基线内的规则文件需确认其授权范围未被放宽。10-wheel-self.rules 为系统内置 UKUI 组管理策略，仅对 wheel 组放宽 org.ukui.groupmanager.action.edit 至 auth_self。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "component": "polkit",
+        "paths": [
+          "/etc/polkit-1/rules.d/10-wheel-self.rules",
+          "/etc/polkit-1/localauthority/50-local.d/com.ubuntu.enable-hibernate.pkla",
+          "/etc/polkit-1/rules.d/49-polkit-pkla-compat.rules",
+          "/usr/share/polkit-1/rules.d/10-shutdown.rules",
+          "/usr/share/polkit-1/rules.d/11-fedora-kde-policy.rules",
+          "/usr/share/polkit-1/rules.d/50-default.rules",
+          "/usr/share/polkit-1/rules.d/50-libvirt.rules",
+          "/usr/share/polkit-1/rules.d/com.kylin.enable-hibernate.rules",
+          "/usr/share/polkit-1/rules.d/lightdm.rules",
+          "/usr/share/polkit-1/rules.d/org.freedesktop.GeoClue2.rules",
+          "/usr/share/polkit-1/rules.d/org.gtk.vfs.file-operations.rules"
+        ],
+        "inventory": true
+      },
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 37
       }
     }
   ]

@@ -1,0 +1,526 @@
+from __future__ import annotations
+
+from typing import Any
+
+from kylin_audit.models import ContentRule, Finding, Status
+
+
+AUTH_FIELDS = ("any", "inactive", "active")
+AUTH_RANK = {
+    "yes": 0,
+    "auth_self_keep": 1,
+    "auth_self": 2,
+    "auth_admin_keep": 3,
+    "auth_admin": 4,
+    "no": 5,
+}
+DETAIL_LIMIT = 20
+
+
+def _baseline_dict(rule: ContentRule) -> dict[str, object]:
+    return {
+        "id": rule.id,
+        "checker": rule.checker,
+        "sheet": rule.sheet,
+        "category": rule.category,
+        "check": rule.check,
+        "reference": rule.reference,
+        "description": rule.description,
+        "row_number": rule.row_number,
+    }
+
+
+def _finding(
+    rule: ContentRule,
+    resource: str,
+    actual: dict[str, object],
+    status: Status,
+    message: str,
+) -> Finding:
+    return Finding(
+        checker="polkit",
+        reference=rule.reference,
+        resource=resource,
+        baseline=_baseline_dict(rule),
+        actual=actual,
+        status=status,
+        message=message,
+    )
+
+
+def _summarize(items: list[str], limit: int = 5) -> str:
+    shown = items[:limit]
+    if len(items) > len(shown):
+        shown.append("另有 %d 项" % (len(items) - len(shown)))
+    return "；".join(shown)
+
+
+def _shorten(value: object, limit: int = 240) -> str:
+    text = str(value or "")
+    if len(text) <= limit:
+        return text
+    return text[: limit - 3] + "..."
+
+
+def _chain(entry: dict[str, Any]) -> list[dict[str, Any]]:
+    raw = entry.get("chain")
+    if not isinstance(raw, list):
+        return []
+    return [item for item in raw if isinstance(item, dict)]
+
+
+def _chain_problems(chain: list[dict[str, Any]]) -> list[str]:
+    problems: list[str] = []
+    for hop in chain:
+        path = str(hop.get("path") or "")
+        kind = hop.get("type")
+        if kind == "missing":
+            problems.append("%s 不存在" % path)
+            break
+        if kind == "loop":
+            problems.append("%s 符号链接解析异常" % path)
+            break
+        if hop.get("uid") != 0:
+            problems.append("%s 属主为 uid=%s" % (path, hop.get("uid")))
+        if kind not in {"file", "dir"}:
+            continue
+        try:
+            mode = int(hop.get("mode") or 0)
+        except (TypeError, ValueError):
+            mode = 0
+        if mode & 0o022:
+            problems.append("%s 权限 %04o 组或其他用户可写" % (path, mode))
+    return problems
+
+
+def _chain_facts(chain: list[dict[str, Any]]) -> list[dict[str, object]]:
+    facts: list[dict[str, object]] = []
+    for hop in chain:
+        try:
+            mode = int(hop.get("mode") or 0)
+        except (TypeError, ValueError):
+            mode = 0
+        facts.append(
+            {
+                "path": str(hop.get("path") or ""),
+                "type": str(hop.get("type") or "unknown"),
+                "uid": hop.get("uid"),
+                "mode": "%04o" % mode,
+            }
+        )
+    return facts
+
+
+def _inventory_errors(inventory: dict[str, object]) -> list[dict[str, str]]:
+    errors: list[dict[str, str]] = []
+    raw_errors = inventory.get("errors")
+    if isinstance(raw_errors, list):
+        for raw in raw_errors:
+            if isinstance(raw, dict):
+                errors.append(
+                    {
+                        "kind": str(raw.get("kind") or "inventory"),
+                        "path": str(raw.get("path") or ""),
+                        "message": str(raw.get("message") or "polkit 采集失败"),
+                    }
+                )
+            else:
+                errors.append(
+                    {
+                        "kind": "invalid_payload",
+                        "path": "",
+                        "message": "polkit 采集错误条目不是对象：%s" % raw,
+                    }
+                )
+    elif raw_errors is not None:
+        errors.append(
+            {
+                "kind": "invalid_payload",
+                "path": "",
+                "message": "polkit 采集结果字段 errors 不是数组",
+            }
+        )
+
+    raw_rules = inventory.get("rules")
+    if isinstance(raw_rules, list):
+        for raw in raw_rules:
+            if not isinstance(raw, dict) or not raw.get("error"):
+                continue
+            errors.append(
+                {
+                    "kind": "file_read",
+                    "path": str(raw.get("path") or ""),
+                    "message": str(raw.get("error")),
+                }
+            )
+
+    unique: list[dict[str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for item in errors:
+        key = (item["kind"], item["path"], item["message"])
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(item)
+    return unique
+
+
+def _error_findings(
+    rules: list[ContentRule],
+    errors: list[dict[str, str]],
+) -> list[Finding]:
+    reference = rules[0].reference if rules else "common"
+    findings: list[Finding] = []
+    for error in errors:
+        message = error["message"] or "polkit 采集失败但未提供错误详情。"
+        findings.append(
+            Finding(
+                checker="polkit",
+                reference=reference,
+                resource=error["path"] or "polkit 策略采集",
+                baseline={},
+                actual={
+                    "kind": error["kind"],
+                    "path": error["path"] or None,
+                    "issue": message,
+                },
+                status=Status.COLLECT_ERROR,
+                message="polkit 采集错误：%s" % message,
+            )
+        )
+    return findings
+
+
+def _actions(inventory: dict[str, object]) -> dict[str, dict[str, str | None]]:
+    raw = inventory.get("actions")
+    if not isinstance(raw, dict):
+        return {}
+    actions: dict[str, dict[str, str | None]] = {}
+    for action_id, record in raw.items():
+        if not isinstance(action_id, str) or not action_id or not isinstance(record, dict):
+            continue
+        actions[action_id] = {
+            field: (
+                record.get(field)
+                if record.get(field) is None or isinstance(record.get(field), str)
+                else str(record.get(field))
+            )
+            for field in AUTH_FIELDS
+        }
+    return actions
+
+
+def _rules(inventory: dict[str, object]) -> list[dict[str, Any]]:
+    raw = inventory.get("rules")
+    if not isinstance(raw, list):
+        return []
+    return [item for item in raw if isinstance(item, dict)]
+
+
+def _compare(expected: str, actual: str | None) -> tuple[Status, str]:
+    if actual is None:
+        return Status.FAIL, "字段缺失"
+    if expected == "auth_admin*":
+        if actual in {"auth_admin", "auth_admin_keep"}:
+            return Status.PASS, ""
+        if actual == "no":
+            return Status.STRICTER, ""
+        return Status.FAIL, ""
+    if actual == expected:
+        return Status.PASS, ""
+    expected_rank = AUTH_RANK.get(expected)
+    actual_rank = AUTH_RANK.get(actual)
+    if expected_rank is None or actual_rank is None:
+        return Status.FAIL, "未知授权值"
+    if actual_rank > expected_rank:
+        return Status.STRICTER, ""
+    return Status.FAIL, ""
+
+
+def _check_action_defaults(
+    rule: ContentRule,
+    actions: dict[str, dict[str, str | None]],
+) -> Finding:
+    params = rule.params or {}
+    component = str(params.get("component") or "unknown")
+    expected_actions = params.get("actions")
+    if not isinstance(expected_actions, list):
+        expected_actions = []
+
+    checked = 0
+    present = 0
+    skipped = 0
+    missing: list[str] = []
+    optional_missing: list[str] = []
+    violations: list[dict[str, object]] = []
+    stricter: list[dict[str, object]] = []
+
+    for item in expected_actions:
+        if not isinstance(item, dict):
+            continue
+        action_id = str(item.get("id") or "")
+        expected = item.get("expected")
+        if not action_id or not isinstance(expected, dict):
+            continue
+        actual = actions.get(action_id)
+        if actual is None:
+            if item.get("optional") is True:
+                optional_missing.append(action_id)
+            else:
+                missing.append(action_id)
+            continue
+        present += 1
+        for field in AUTH_FIELDS:
+            if field not in expected:
+                continue
+            expected_value = expected.get(field)
+            if expected_value is None:
+                skipped += 1
+                continue
+            checked += 1
+            status, issue = _compare(str(expected_value), actual.get(field))
+            detail = {
+                "action": action_id,
+                "context": field,
+                "expected": expected_value,
+                "actual": actual.get(field),
+            }
+            if issue:
+                detail["issue"] = issue
+            if status is Status.FAIL:
+                violations.append(detail)
+            elif status is Status.STRICTER:
+                stricter.append(detail)
+
+    actual_facts: dict[str, object] = {
+        "component": component,
+        "actions": len(expected_actions),
+        "present": present,
+        "checked": checked,
+        "skipped": skipped,
+        "violation_count": len(violations),
+        "missing_count": len(missing),
+        "optional_missing_count": len(optional_missing),
+        "stricter_count": len(stricter),
+        "violations": violations[:DETAIL_LIMIT],
+        "missing": missing[:DETAIL_LIMIT],
+        "optional_missing": optional_missing[:DETAIL_LIMIT],
+        "stricter": stricter[:DETAIL_LIMIT],
+    }
+    resource = "polkit 默认授权：%s" % component
+
+    if present == 0 and missing:
+        return _finding(
+            rule,
+            resource,
+            actual_facts,
+            Status.NOT_APPLICABLE,
+            "基线涉及的 %d 个 polkit action 均未安装。" % len(missing),
+        )
+    if violations:
+        names = [
+            "%s/%s" % (item.get("action"), item.get("context"))
+            for item in violations
+        ]
+        return _finding(
+            rule,
+            resource,
+            actual_facts,
+            Status.FAIL,
+            "polkit 默认授权比基线更宽松：" + _summarize(names),
+        )
+    if missing:
+        return _finding(
+            rule,
+            resource,
+            actual_facts,
+            Status.NEED_REVIEW,
+            "部分 polkit action 未安装，已检查现存 %d 个 action。" % present,
+        )
+    if stricter:
+        return _finding(
+            rule,
+            resource,
+            actual_facts,
+            Status.STRICTER,
+            "polkit 默认授权比基线更严格。",
+        )
+    if checked == 0:
+        return _finding(
+            rule,
+            resource,
+            actual_facts,
+            Status.NOT_APPLICABLE,
+            "基线未对该组 polkit action 形成可比较约束。",
+        )
+    return _finding(
+        rule,
+        resource,
+        actual_facts,
+        Status.PASS,
+        "已检查 %d 个 action 的 %d 项默认授权，符合基线。" % (present, checked),
+    )
+
+
+def _rule_index(inventory: dict[str, object]) -> dict[str, dict[str, Any]]:
+    index: dict[str, dict[str, Any]] = {}
+    for entry in _rules(inventory):
+        path = str(entry.get("path") or "")
+        if path and path not in index:
+            index[path] = entry
+    return index
+
+
+def _check_rule_path(rule: ContentRule, path: str, entry: dict[str, Any]) -> Finding:
+    chain = _chain(entry)
+    actual: dict[str, object] = {
+        "path": path,
+        "chain": _chain_facts(chain),
+        "problems": [],
+    }
+    resource = "polkit 规则文件：%s" % path
+    if not chain or chain[-1].get("type") == "missing":
+        actual["exists"] = False
+        return _finding(
+            rule,
+            resource,
+            actual,
+            Status.NOT_APPLICABLE,
+            "指定 polkit 规则文件不存在。",
+        )
+    actual["exists"] = True
+    actual["resolved"] = str(chain[-1].get("path") or "")
+    problems = _chain_problems(chain)
+    if chain[-1].get("type") != "file":
+        problems.append("%s 最终类型为 %s，不是普通文件" % (
+            chain[-1].get("path"),
+            chain[-1].get("type"),
+        ))
+    problems = list(dict.fromkeys(problems))
+    actual["problems"] = problems[:DETAIL_LIMIT]
+    actual["problem_count"] = len(problems)
+    if problems:
+        return _finding(
+            rule,
+            resource,
+            actual,
+            Status.FAIL,
+            "polkit 规则文件或其符号链接链权限不安全：" + _summarize(problems),
+        )
+    return _finding(
+        rule,
+        resource,
+        actual,
+        Status.PASS,
+        "polkit 规则文件符号链接链属主为 root 且组/其他用户不可写。",
+    )
+
+
+def _check_inventory(
+    rule: ContentRule,
+    inventory_paths: list[str],
+    known_paths: set[str],
+) -> Finding:
+    additional = [path for path in inventory_paths if path not in known_paths]
+    actual: dict[str, object] = {
+        "rules": len(inventory_paths),
+        "known": len([path for path in inventory_paths if path in known_paths]),
+        "additional_count": len(additional),
+        "additional": additional[:DETAIL_LIMIT],
+    }
+    resource = "polkit 规则文件盘点"
+    if not inventory_paths:
+        return _finding(
+            rule,
+            resource,
+            actual,
+            Status.NOT_APPLICABLE,
+            "系统未发现 polkit 规则文件。",
+        )
+    if additional:
+        return _finding(
+            rule,
+            resource,
+            actual,
+            Status.NEED_REVIEW,
+            "发现 %d 个未纳入基线的 polkit 规则文件，需确认来源和内容。"
+            % len(additional),
+        )
+    return _finding(
+        rule,
+        resource,
+        actual,
+        Status.PASS,
+        "系统内 polkit 规则文件均已纳入基线清单。",
+    )
+
+
+def check_polkit(
+    rules: list[ContentRule],
+    inventory: dict[str, object],
+) -> list[Finding]:
+    applicable = [rule for rule in rules if rule.checker == "polkit"]
+    if not applicable:
+        return []
+
+    findings = _error_findings(applicable, _inventory_errors(inventory))
+    actions = _actions(inventory)
+    index = _rule_index(inventory)
+    inventory_paths = list(index)
+
+    known_paths: set[str] = set()
+    for rule in applicable:
+        if rule.check != "polkit_rule_files":
+            continue
+        params = rule.params or {}
+        raw_paths = params.get("paths")
+        if isinstance(raw_paths, list):
+            known_paths.update(str(path) for path in raw_paths if isinstance(path, str))
+
+    for rule in applicable:
+        params = rule.params or {}
+        if rule.check == "polkit_action_defaults":
+            findings.append(_check_action_defaults(rule, actions))
+            continue
+        if rule.check == "polkit_rule_files":
+            if params.get("inventory") is True:
+                findings.append(_check_inventory(rule, inventory_paths, known_paths))
+                continue
+            raw_paths = params.get("paths")
+            paths = (
+                [str(path) for path in raw_paths if isinstance(path, str)]
+                if isinstance(raw_paths, list)
+                else []
+            )
+            unique_paths = list(dict.fromkeys(paths))
+            if not unique_paths:
+                findings.append(
+                    _finding(
+                        rule,
+                        "polkit 规则文件",
+                        {"paths": 0, "findings": 0},
+                        Status.NOT_APPLICABLE,
+                        "该规则未配置需要检查的 polkit 规则文件路径。",
+                    )
+                )
+                continue
+            for path in unique_paths:
+                entry = index.get(path)
+                if entry is None:
+                    findings.append(
+                        _finding(
+                            rule,
+                            "polkit 规则文件：%s" % path,
+                            {
+                                "path": path,
+                                "exists": False,
+                                "chain": [],
+                                "problems": [],
+                            },
+                            Status.NOT_APPLICABLE,
+                            "指定 polkit 规则文件不存在。",
+                        )
+                    )
+                    continue
+                findings.append(_check_rule_path(rule, path, entry))
+    return findings

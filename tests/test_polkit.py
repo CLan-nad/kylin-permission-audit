@@ -1,0 +1,422 @@
+from __future__ import annotations
+
+import pytest
+
+from kylin_audit.checkers.polkit import check_polkit
+from kylin_audit.models import ContentRule, Status
+
+
+def _rule(
+    check: str,
+    params: dict | None = None,
+    *,
+    rule_id: str = "polkit-test",
+) -> ContentRule:
+    return ContentRule(
+        id=rule_id,
+        checker="polkit",
+        sheet="polkit authorization baseline",
+        category="polkit",
+        reference="common",
+        check=check,
+        description="test",
+        services=("*",),
+        row_number=2,
+        params=params,
+    )
+
+
+def _hop(
+    path: str,
+    kind: str = "file",
+    uid: int | None = 0,
+    mode: int | None = 0o644,
+) -> dict:
+    result = {"path": path, "type": kind}
+    if uid is not None:
+        result["uid"] = uid
+    if mode is not None:
+        result["mode"] = mode
+    return result
+
+
+def _rule_entry(
+    path: str = "/etc/polkit-1/rules.d/50-test.rules",
+    *,
+    chain: list[dict] | None = None,
+    error: str | None = None,
+) -> dict:
+    result = {
+        "path": path,
+        "kind": "rule_file",
+        "chain": chain if chain is not None else [_hop(path)],
+    }
+    if error is not None:
+        result["error"] = error
+    return result
+
+
+def _inventory(
+    *,
+    actions: dict | None = None,
+    rules: list[dict] | None = None,
+    errors: list[dict] | None = None,
+) -> dict:
+    return {
+        "actions": actions or {},
+        "rules": rules or [],
+        "errors": errors or [],
+    }
+
+
+def _action_rule(
+    expected: dict,
+    *,
+    action_id: str = "org.test.action",
+    rule_id: str = "polkit-test",
+) -> ContentRule:
+    return _rule(
+        "polkit_action_defaults",
+        {
+            "component": "test",
+            "actions": [{"id": action_id, "expected": expected}],
+        },
+        rule_id=rule_id,
+    )
+
+
+def _check_action(rule: ContentRule, actual: dict | None) -> object:
+    actions = {"org.test.action": actual} if actual is not None else {}
+    return check_polkit([rule], _inventory(actions=actions))[0]
+
+
+def test_action_defaults_pass() -> None:
+    finding = _check_action(
+        _action_rule(
+            {"any": "auth_admin", "inactive": "auth_admin", "active": "auth_admin"}
+        ),
+        {"any": "auth_admin", "inactive": "auth_admin", "active": "auth_admin"},
+    )
+
+    assert finding.status is Status.PASS
+    assert finding.actual["checked"] == 3
+    assert finding.actual["violation_count"] == 0
+
+
+def test_action_defaults_stricter() -> None:
+    finding = _check_action(
+        _action_rule({"any": "auth_admin"}),
+        {"any": "no"},
+    )
+
+    assert finding.status is Status.STRICTER
+    assert finding.actual["stricter_count"] == 1
+    assert finding.actual["stricter"][0]["action"] == "org.test.action"
+
+
+def test_action_defaults_fail_when_looser() -> None:
+    finding = _check_action(
+        _action_rule({"any": "auth_admin"}),
+        {"any": "yes"},
+    )
+
+    assert finding.status is Status.FAIL
+    assert finding.actual["violation_count"] == 1
+    assert finding.actual["violations"][0]["context"] == "any"
+
+
+def test_action_defaults_missing_field_fails() -> None:
+    finding = _check_action(_action_rule({"any": "auth_admin"}), {})
+
+    assert finding.status is Status.FAIL
+    assert finding.actual["violations"][0]["issue"] == "字段缺失"
+
+
+def test_action_defaults_all_actions_missing() -> None:
+    finding = _check_action(_action_rule({"any": "auth_admin"}), None)
+
+    assert finding.status is Status.NOT_APPLICABLE
+    assert finding.actual["missing_count"] == 1
+
+
+def test_action_defaults_partial_missing_needs_review() -> None:
+    rule = _rule(
+        "polkit_action_defaults",
+        {
+            "component": "test",
+            "actions": [
+                {"id": "org.test.present", "expected": {"any": "auth_admin"}},
+                {"id": "org.test.missing", "expected": {"any": "auth_admin"}},
+            ],
+        },
+    )
+
+    finding = check_polkit(
+        [rule],
+        _inventory(actions={"org.test.present": {"any": "auth_admin"}}),
+    )[0]
+
+    assert finding.status is Status.NEED_REVIEW
+    assert finding.actual["present"] == 1
+    assert finding.actual["missing_count"] == 1
+
+
+def test_action_defaults_optional_missing_does_not_need_review() -> None:
+    rule = _rule(
+        "polkit_action_defaults",
+        {
+            "component": "test",
+            "actions": [
+                {"id": "org.test.present", "expected": {"any": "auth_admin"}},
+                {
+                    "id": "org.test.optional",
+                    "expected": {"any": "auth_admin"},
+                    "optional": True,
+                },
+            ],
+        },
+    )
+
+    finding = check_polkit(
+        [rule],
+        _inventory(actions={"org.test.present": {"any": "auth_admin"}}),
+    )[0]
+
+    assert finding.status is Status.PASS
+    assert finding.actual["missing_count"] == 0
+    assert finding.actual["optional_missing_count"] == 1
+    assert finding.actual["optional_missing"] == ["org.test.optional"]
+
+
+@pytest.mark.parametrize(
+    ("actual", "expected_status"),
+    [
+        ("auth_admin", Status.PASS),
+        ("auth_admin_keep", Status.PASS),
+        ("no", Status.STRICTER),
+        ("auth_self", Status.FAIL),
+    ],
+)
+def test_auth_admin_star(actual: str, expected_status: Status) -> None:
+    finding = _check_action(_action_rule({"any": "auth_admin*"}), {"any": actual})
+
+    assert finding.status is expected_status
+
+
+def test_rule_file_missing_is_not_applicable() -> None:
+    path = "/etc/polkit-1/rules.d/50-test.rules"
+    finding = check_polkit(
+        [_rule("polkit_rule_files", {"component": "test", "paths": [path], "inventory": False})],
+        _inventory(),
+    )[0]
+
+    assert finding.status is Status.NOT_APPLICABLE
+    assert finding.actual["exists"] is False
+
+
+def test_rule_file_pass() -> None:
+    path = "/etc/polkit-1/rules.d/50-test.rules"
+    finding = check_polkit(
+        [_rule("polkit_rule_files", {"component": "test", "paths": [path], "inventory": False})],
+        _inventory(rules=[_rule_entry(path)]),
+    )[0]
+
+    assert finding.status is Status.PASS
+    assert finding.actual["resolved"] == path
+
+
+def test_rule_file_symlink_mode_is_ignored() -> None:
+    path = "/etc/polkit-1/rules.d/50-test.rules"
+    finding = check_polkit(
+        [_rule("polkit_rule_files", {"component": "test", "paths": [path], "inventory": False})],
+        _inventory(
+            rules=[
+                _rule_entry(
+                    path,
+                    chain=[
+                        _hop(path, kind="symlink", mode=0o777),
+                        _hop("/usr/share/polkit-1/rules.d/50-test.rules"),
+                    ],
+                )
+            ]
+        ),
+    )[0]
+
+    assert finding.status is Status.PASS
+    assert finding.actual["problems"] == []
+
+
+def test_rule_file_resolved_target_writable_fails() -> None:
+    path = "/etc/polkit-1/rules.d/50-test.rules"
+    finding = check_polkit(
+        [_rule("polkit_rule_files", {"component": "test", "paths": [path], "inventory": False})],
+        _inventory(
+            rules=[
+                _rule_entry(
+                    path,
+                    chain=[
+                        _hop(path, kind="symlink", mode=0o777),
+                        _hop("/usr/share/polkit-1/rules.d/50-test.rules", mode=0o664),
+                    ],
+                )
+            ]
+        ),
+    )[0]
+
+    assert finding.status is Status.FAIL
+    assert any(
+        "/usr/share/polkit-1/rules.d/50-test.rules" in problem
+        for problem in finding.actual["problems"]
+    )
+
+
+def test_rule_file_group_writable_fails() -> None:
+    path = "/etc/polkit-1/rules.d/50-test.rules"
+    finding = check_polkit(
+        [_rule("polkit_rule_files", {"component": "test", "paths": [path], "inventory": False})],
+        _inventory(rules=[_rule_entry(path, chain=[_hop(path, mode=0o664)])]),
+    )[0]
+
+    assert finding.status is Status.FAIL
+    assert finding.actual["problem_count"] == 1
+    assert "可写" in finding.message
+
+
+def test_rule_file_non_root_owner_fails() -> None:
+    path = "/etc/polkit-1/rules.d/50-test.rules"
+    finding = check_polkit(
+        [_rule("polkit_rule_files", {"component": "test", "paths": [path], "inventory": False})],
+        _inventory(rules=[_rule_entry(path, chain=[_hop(path, uid=1000)])]),
+    )[0]
+
+    assert finding.status is Status.FAIL
+    assert "uid=1000" in finding.message
+
+
+def test_rule_file_not_regular_file_fails() -> None:
+    path = "/etc/polkit-1/rules.d/50-test.rules"
+    finding = check_polkit(
+        [_rule("polkit_rule_files", {"component": "test", "paths": [path], "inventory": False})],
+        _inventory(rules=[_rule_entry(path, chain=[_hop(path, kind="dir", mode=0o755)])]),
+    )[0]
+
+    assert finding.status is Status.FAIL
+    assert "不是普通文件" in finding.message
+
+
+def test_rule_file_broken_chain_is_not_applicable() -> None:
+    path = "/etc/polkit-1/rules.d/50-test.rules"
+    finding = check_polkit(
+        [_rule("polkit_rule_files", {"component": "test", "paths": [path], "inventory": False})],
+        _inventory(
+            rules=[
+                _rule_entry(
+                    path,
+                    chain=[_hop(path, kind="missing", uid=None, mode=None)],
+                )
+            ]
+        ),
+    )[0]
+
+    assert finding.status is Status.NOT_APPLICABLE
+    assert finding.actual["exists"] is False
+
+
+def test_rule_inventory_pass() -> None:
+    path = "/etc/polkit-1/rules.d/50-test.rules"
+    rule = _rule(
+        "polkit_rule_files",
+        {"component": "test", "paths": [path], "inventory": True},
+        rule_id="polkit-inventory",
+    )
+
+    finding = check_polkit([rule], _inventory(rules=[_rule_entry(path)]))[0]
+
+    assert finding.status is Status.PASS
+    assert finding.actual["additional_count"] == 0
+
+
+def test_rule_inventory_extra_file_needs_review() -> None:
+    known = "/etc/polkit-1/rules.d/50-known.rules"
+    extra = "/etc/polkit-1/rules.d/60-extra.rules"
+    rule = _rule(
+        "polkit_rule_files",
+        {"component": "test", "paths": [known], "inventory": True},
+        rule_id="polkit-inventory",
+    )
+
+    finding = check_polkit(
+        [rule],
+        _inventory(rules=[_rule_entry(known), _rule_entry(extra)]),
+    )[0]
+
+    assert finding.status is Status.NEED_REVIEW
+    assert finding.actual["additional"] == [extra]
+
+
+def test_rule_inventory_empty_is_not_applicable() -> None:
+    rule = _rule(
+        "polkit_rule_files",
+        {"component": "test", "paths": [], "inventory": True},
+        rule_id="polkit-inventory",
+    )
+
+    finding = check_polkit([rule], _inventory())[0]
+
+    assert finding.status is Status.NOT_APPLICABLE
+
+
+def test_collect_error_becomes_collect_error_finding() -> None:
+    rule = _action_rule({"any": "auth_admin"})
+    finding = check_polkit(
+        [rule],
+        _inventory(
+            errors=[
+                {
+                    "kind": "read_error",
+                    "path": "/etc/polkit-1/rules.d",
+                    "message": "permission denied",
+                }
+            ]
+        ),
+    )[0]
+
+    assert finding.status is Status.COLLECT_ERROR
+    assert finding.actual["kind"] == "read_error"
+    assert "permission denied" in finding.message
+
+
+def test_rule_file_read_error_becomes_collect_error_finding() -> None:
+    path = "/etc/polkit-1/rules.d/50-test.rules"
+    rule = _rule(
+        "polkit_rule_files",
+        {"component": "test", "paths": [path], "inventory": False},
+    )
+
+    finding = check_polkit(
+        [rule],
+        _inventory(rules=[_rule_entry(path, error="permission denied")]),
+    )[0]
+
+    assert finding.status is Status.COLLECT_ERROR
+    assert finding.actual["path"] == path
+
+
+def test_ignores_non_polkit_rules() -> None:
+    cron_rule = ContentRule(
+        id="cron-test",
+        checker="cron",
+        sheet="cron baseline",
+        category="cron",
+        reference="common",
+        check="cron_environment",
+        description="test",
+        services=("*",),
+        row_number=2,
+        params={
+            "files": ["/etc/crontab"],
+            "run_parts_dirs": ["/etc/cron.daily"],
+        },
+    )
+
+    assert check_polkit([cron_rule], _inventory()) == []

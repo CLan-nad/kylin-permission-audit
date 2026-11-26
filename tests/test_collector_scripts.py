@@ -7,7 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from kylin_audit.collector.scripts import CAPABILITY_SCRIPT, DEVICE_SCRIPT, UDEV_SCRIPT
+from kylin_audit.collector.scripts import (
+    CAPABILITY_SCRIPT,
+    CRON_SCRIPT,
+    DEVICE_SCRIPT,
+    POLKIT_SCRIPT,
+    UDEV_SCRIPT,
+)
 
 
 def test_capability_script_parses_as_python_38() -> None:
@@ -461,3 +467,48 @@ def test_systemd_show_unit_reports_template_cat_failure() -> None:
 
     with pytest.raises(RuntimeError, match="systemctl cat 回退失败"):
         namespace["show_unit"]("getty@.service")
+
+
+def test_cron_script_parses_as_python_38() -> None:
+    ast.parse(CRON_SCRIPT, feature_version=(3, 8))
+
+
+def _cron_namespace() -> dict:
+    source = CRON_SCRIPT.rsplit("\ndef main():", 1)[0]
+    namespace: dict = {}
+    exec(compile(source, "<cron-script>", "exec"), namespace)
+    return namespace
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "/bin/bash /usr/bin/os_check_timezone_for_rsyslog.sh 1>/dev/null 2>&1",
+        "/usr/bin/bash -e /usr/bin/os_check_timezone_for_rsyslog.sh",
+        "/bin/sh --noprofile --norc /usr/bin/os_check_timezone_for_rsyslog.sh",
+    ],
+)
+def test_cron_command_target_extracts_shell_script_target(command: str) -> None:
+    namespace = _cron_namespace()
+
+    target, run_parts, interpreter = namespace["command_target"](command)
+
+    assert target == "/usr/bin/os_check_timezone_for_rsyslog.sh"
+    assert run_parts is False
+    assert interpreter.split("/")[-1] in {"bash", "sh"}
+
+
+def test_cron_command_target_keeps_shell_for_inline_command() -> None:
+    namespace = _cron_namespace()
+
+    target, run_parts, interpreter = namespace["command_target"](
+        "/bin/bash -c 'echo hello'"
+    )
+
+    assert target == "/bin/bash"
+    assert run_parts is False
+    assert interpreter == "/bin/bash"
+
+
+def test_polkit_script_parses_as_python_38() -> None:
+    ast.parse(POLKIT_SCRIPT, feature_version=(3, 8))

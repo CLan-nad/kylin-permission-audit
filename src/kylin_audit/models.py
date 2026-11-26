@@ -66,6 +66,7 @@ class ContentRule:
     description: str
     services: tuple[str, ...]
     row_number: int
+    params: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)

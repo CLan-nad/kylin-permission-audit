@@ -1,5 +1,9 @@
 from kylin_audit.cli import _collection_finding, _command_checker
-from kylin_audit.collector.collect import SYSTEMD_COMMAND
+from kylin_audit.collector.collect import (
+    CRON_COMMAND,
+    POLKIT_COMMAND,
+    SYSTEMD_COMMAND,
+)
 from kylin_audit.models import Evidence, Status
 
 
@@ -54,4 +58,34 @@ def test_collection_finding_labels_systemd_failure() -> None:
     assert finding is not None
     assert finding.checker == "systemd_service"
     assert finding.resource == "systemd 服务配置采集"
+    assert finding.status is Status.COLLECT_ERROR
+
+
+def test_command_checker_routes_cron_inventory() -> None:
+    assert _command_checker(CRON_COMMAND) == "cron"
+
+
+def test_command_checker_routes_polkit_inventory() -> None:
+    assert _command_checker(POLKIT_COMMAND) == "polkit"
+
+
+def test_collection_finding_labels_cron_failure() -> None:
+    item = Evidence(CRON_COMMAND, 1, "", "python3: not found\n", 10)
+
+    finding = _collection_finding(item, "ubuntu")
+
+    assert finding is not None
+    assert finding.checker == "cron"
+    assert finding.resource == "cron 定时任务配置采集"
+    assert finding.status is Status.COLLECT_ERROR
+
+
+def test_collection_finding_labels_polkit_failure() -> None:
+    item = Evidence(POLKIT_COMMAND, 1, "", "pkaction: not found\n", 10)
+
+    finding = _collection_finding(item, "ubuntu")
+
+    assert finding is not None
+    assert finding.checker == "polkit"
+    assert finding.resource == "polkit 策略与规则文件采集"
     assert finding.status is Status.COLLECT_ERROR

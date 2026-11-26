@@ -18,18 +18,35 @@ from kylin_audit.models import (
 
 SCHEMA_VERSION = 2
 CHECKERS = frozenset({"dac", "suid_sgid", "capabilities", "device_nodes", "udev"})
-CONTENT_CHECKERS = frozenset({"systemd_service"})
-CONTENT_CHECKS = frozenset(
-    {
-        "root_service_whitelist",
-        "exec_target",
-        "auxiliary_exec",
-        "shell_interpolation",
-        "environment",
-        "directories_umask",
-        "identity_capabilities",
-    }
-)
+CONTENT_CHECKERS = frozenset({"systemd_service", "cron", "polkit"})
+CONTENT_CHECKS_BY_CHECKER = {
+    "systemd_service": frozenset(
+        {
+            "root_service_whitelist",
+            "exec_target",
+            "auxiliary_exec",
+            "shell_interpolation",
+            "environment",
+            "directories_umask",
+            "identity_capabilities",
+        }
+    ),
+    "cron": frozenset(
+        {
+            "cron_exec_chain",
+            "cron_referenced_objects",
+            "cron_environment",
+            "cron_root_whitelist",
+        }
+    ),
+    "polkit": frozenset(
+        {
+            "polkit_action_defaults",
+            "polkit_rule_files",
+        }
+    ),
+}
+CONTENT_CHECKS = frozenset().union(*CONTENT_CHECKS_BY_CHECKER.values())
 REFERENCES = frozenset({"common", "ubuntu", "centos"})
 MODE_KINDS = frozenset({"any", "file", "dir", "char", "block"})
 GROUP_POLICIES = frozenset({"exact", "no_write"})
@@ -78,6 +95,7 @@ _CONTENT_RULE_KEYS = {
     "description",
     "source",
     "services",
+    "params",
 }
 _SELECTOR_KEYS = {
     "subsystems",
@@ -450,6 +468,131 @@ def _rules(
     return parsed
 
 
+_CRON_FILE_PARAM_CHECKS = frozenset(
+    {"cron_exec_chain", "cron_referenced_objects", "cron_environment"}
+)
+_POLKIT_AUTH_FIELDS = ("any", "inactive", "active")
+_POLKIT_AUTH_VALUES = frozenset(
+    {
+        "yes",
+        "no",
+        "auth_self",
+        "auth_self_keep",
+        "auth_admin",
+        "auth_admin_keep",
+        "auth_admin*",
+    }
+)
+
+
+def _validate_cron_params(
+    check: str,
+    params: dict[str, Any],
+    context: str,
+) -> None:
+    if check == "cron_root_whitelist":
+        _check_keys(params, {"whitelist"}, context)
+        whitelist = params["whitelist"]
+        if not isinstance(whitelist, list) or not whitelist:
+            raise _invalid(f"{context}.whitelist must be a non-empty array")
+        for index, item in enumerate(whitelist):
+            item_context = f"{context}.whitelist[{index}]"
+            entry = _object(item, item_context)
+            _check_keys(entry, {"component", "path", "reason"}, item_context)
+            for field in ("component", "path", "reason"):
+                _string(entry[field], f"{item_context}.{field}")
+            path = _string(entry["path"], f"{item_context}.path")
+            if not path.startswith("/"):
+                raise _invalid(f"{item_context}.path must be an absolute path")
+        return
+
+    if check not in _CRON_FILE_PARAM_CHECKS:
+        raise _invalid(f"{context} is not valid for cron check {check}")
+    _check_keys(params, {"files", "run_parts_dirs"}, context)
+    _string_list(params["files"], f"{context}.files")
+    _string_list(params["run_parts_dirs"], f"{context}.run_parts_dirs")
+
+
+def _validate_polkit_params(
+    check: str,
+    params: dict[str, Any],
+    context: str,
+) -> None:
+    if check == "polkit_action_defaults":
+        _check_keys(params, {"component", "actions"}, context)
+        _string(params["component"], f"{context}.component")
+        actions = params["actions"]
+        if not isinstance(actions, list) or not actions:
+            raise _invalid(f"{context}.actions must be a non-empty array")
+        seen: set[str] = set()
+        for index, item in enumerate(actions):
+            item_context = f"{context}.actions[{index}]"
+            action = _object(item, item_context)
+            _check_keys(action, {"id", "expected"}, item_context, optional={"optional"})
+            action_id = _string(action["id"], f"{item_context}.id")
+            if action_id in seen:
+                raise _invalid(f"{context}.actions contains duplicate ids")
+            seen.add(action_id)
+            if "optional" in action and not isinstance(action["optional"], bool):
+                raise _invalid(f"{item_context}.optional must be a boolean")
+            expected = _object(action["expected"], f"{item_context}.expected")
+            if not expected:
+                raise _invalid(f"{item_context}.expected must not be empty")
+            _check_keys(
+                expected,
+                set(),
+                f"{item_context}.expected",
+                optional=set(_POLKIT_AUTH_FIELDS),
+            )
+            for field, value in expected.items():
+                if value is None:
+                    continue
+                auth = _string(value, f"{item_context}.expected.{field}")
+                if auth not in _POLKIT_AUTH_VALUES:
+                    raise _invalid(
+                        f"{item_context}.expected.{field} is not a supported "
+                        f"polkit authorization: {auth}"
+                    )
+        return
+
+    if check != "polkit_rule_files":
+        raise _invalid(f"{context} is not valid for polkit check {check}")
+    _check_keys(params, {"component", "paths", "inventory"}, context)
+    _string(params["component"], f"{context}.component")
+    inventory = params["inventory"]
+    if not isinstance(inventory, bool):
+        raise _invalid(f"{context}.inventory must be a boolean")
+    raw_paths = params["paths"]
+    if not isinstance(raw_paths, list):
+        raise _invalid(f"{context}.paths must be an array")
+    paths = tuple(
+        _string(item, f"{context}.paths[{index}]")
+        for index, item in enumerate(raw_paths)
+    )
+    if len(set(paths)) != len(paths):
+        raise _invalid(f"{context}.paths contains duplicate values")
+    for index, path in enumerate(paths):
+        if not path.startswith("/"):
+            raise _invalid(f"{context}.paths[{index}] must be an absolute path")
+    if not inventory and not paths:
+        raise _invalid(f"{context}.paths must not be empty unless inventory is true")
+
+
+def _content_params(
+    checker: str,
+    check: str,
+    params: dict[str, Any],
+    context: str,
+) -> None:
+    if checker == "systemd_service":
+        _check_keys(params, set(), context)
+        return
+    if checker == "cron":
+        _validate_cron_params(check, params, context)
+        return
+    _validate_polkit_params(check, params, context)
+
+
 def _content_rule(
     value: Any,
     index: int,
@@ -457,17 +600,24 @@ def _content_rule(
 ) -> ContentRule:
     rule = _object(value, f"content_rules[{index}]")
     context = f"content_rules[{index}]"
-    _check_keys(rule, _CONTENT_RULE_KEYS, context)
+    _check_keys(rule, _CONTENT_RULE_KEYS - {"params"}, context, optional={"params"})
     checker = _string(rule["checker"], f"{context}.checker")
     if checker not in CONTENT_CHECKERS:
         raise _invalid(f"{context}.checker is not supported: {checker}")
     check = _string(rule["check"], f"{context}.check")
-    if check not in CONTENT_CHECKS:
-        raise _invalid(f"{context}.check is not supported: {check}")
+    if check not in CONTENT_CHECKS_BY_CHECKER[checker]:
+        raise _invalid(
+            f"{context}.check is not supported for checker {checker}: {check}"
+        )
     reference = _string(rule["reference"], f"{context}.reference")
     if reference not in REFERENCES:
         raise _invalid(f"{context}.reference is not supported: {reference}")
     sheet, row = _source(rule["source"], f"{context}.source", implemented_sheets)
+    params = (
+        _object(rule["params"], f"{context}.params") if "params" in rule else None
+    )
+    if params is not None:
+        _content_params(checker, check, params, f"{context}.params")
     return ContentRule(
         id=_string(rule["id"], f"{context}.id"),
         checker=checker,
@@ -478,6 +628,7 @@ def _content_rule(
         description=_string(rule["description"], f"{context}.description"),
         services=_services(rule["services"], f"{context}.services"),
         row_number=row,
+        params=params,
     )
 
 
