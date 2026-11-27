@@ -44,15 +44,18 @@
 
 ## 当前状态（2026-11-27）
 
-- 最近功能提交：`1653ecc feat: add polkit action inventory check`。
-- 八类基线已全部纳入，`deferred_sheets: []`；基线版本 `2026.11.27`，148 条事实规则 + 55 条 content 规则（合计 203），JSON SHA256 `bc1f2a772517fdd190ea81b0a32534822b94a3e1150151a929e86eb1a090ecc4`。
+- 最近功能提交：`bb39637 fix: reduce cross-distro audit false positives`。
+- 八类基线已全部纳入，`deferred_sheets: []`；基线版本 `2026.11.27`，150 条事实规则 + 55 条 content 规则（合计 205），JSON SHA256 `30bfe7932f2dae339b6325453ff758d11a6b882168a307bddc4656cf0fe8dd30`。
+- 跨发行版兼容修复：cron 使用 shlex 解析 wrapper/重定向并过滤 shell 内建；systemd 支持静态 `WorkingDirectory` 相对脚本，服务专用组可写目录降为 `NEED_REVIEW`，且已由 DAC 基线审批的路径不再重复 `FAIL`；设备节点仅实际放宽组权限时 `FAIL`，`ssh-agent` 兼容 `ssh`/`_ssh` 组别名；采集脚本兼容 Python 3.6。
+- 发行版基线补充：Ubuntu 将 `/usr/share/polkit-1/rules.d` 改为 `group_policy: no_write`，纳入 `/var/crash 3777` 与 systemd-resolved 的 `/run/systemd/resolve/stub-resolv.conf`；CentOS 将 `/var/lib/polkit-1` 单列为 `root:polkitd 0750`（`dac-0063`）。
 - polkit `0044`：新增 `polkit_action_inventory`，以 32 条 action 授权规则引用的 ID 并集为已列入；未列入且 `allow_any` 为 `yes`/`auth_self`/`auth_self_keep` 的 action 聚合为一条 `NEED_REVIEW`（明细上限 20 条 + 总数），默认 `no`/`auth_admin` 的未列入项只计数。用于覆盖自研组件新增 action 默认放行的盲区。
 - polkit 补充：`polkit-0043` 对“已在基线、但 0033-0042 未做权限校验”的规则文件执行属主、权限和符号链接链检查。
 - 判定语义：已审批对象发生权限、能力、内容或执行链变化判 `FAIL`；未审批的 SUID/capability/systemd/cron 对象判 `NEED_REVIEW`；明确危险配置仍判 `FAIL`。高风险未审批 capability 在 `actual.review_priority` 标记为 `high`。
 - systemd `root_service_whitelist` 只审批 `active`、`enabled_not_running`、`generated`；`installed_not_running` 不逐项产生 finding。cron 未列出的 root 入口改为 `NEED_REVIEW`；cron 文件权限、属主、执行链和环境变量问题仍按原逻辑处理。
 - `pkaction` 兼容性：部分麒麟环境返回退出码 1，但 stdout 含完整可解析 action 数据；采集器以可解析结果为准，仅在没有有效 action 时记录 `COLLECT_ERROR`。
-- 验证：`pytest` 325 passed；`validate-baseline` 通过。新 bundle 现场 e2e：Kylin V11 `PASS 5894 / STRICTER 84 / FAIL 12 / N/A 684 / NEED_REVIEW 132 / COLLECT_ERROR 0`（`polkit-0044`：363 个 action、56 个宽松未列入）；Kylin 桌面 `PASS 7927 / STRICTER 89 / FAIL 43 / N/A 628 / NEED_REVIEW 148 / COLLECT_ERROR 0`（`polkit-0044`：24 个，含 `cn.kylin.installer.self.action`、`cn.kylin.software.center.self.action`）。
-- 桌面既有问题（非本轮引入）：`polkit-0018` FAIL（`udisks2.encrypted-unlock-system/active` 比基线宽松）；`polkit-0043` 有 4 个未入基线规则文件待确认。
-- 产物：`dist\kylin-audit.tar.gz`（293823 bytes，SHA256 `7081E4FE69DCCAAFD701F7F5949717A87826C35B7724AB5EF282C1FF3BC9D55C`）。
-- 待办：CentOS 8 需先补 Python≥3.8 才能跑 e2e（用户同意暂缓）；polkit 规则文件 SHA256 完整性需要“每台机器首次审批”的状态文件，暂不做；`.rules` 内容静态扫描噪声大，缓做；`systemd-0006` 不单列 `User=root` FAIL（与 0007 白名单重复）。
+- 验证：`pytest` 346 passed；`validate-baseline` 通过。最新现场 e2e：Ubuntu `PASS 3649 / STRICTER 8 / FAIL 8 / N/A 562 / NEED_REVIEW 86 / COLLECT_ERROR 0`；CentOS 8 `PASS 2456 / STRICTER 28 / FAIL 4 / N/A 380 / NEED_REVIEW 65 / COLLECT_ERROR 0`；Kylin V11 `PASS 5895 / STRICTER 84 / FAIL 11 / N/A 684 / NEED_REVIEW 132 / COLLECT_ERROR 0`；Kylin 桌面 `PASS 7928 / STRICTER 92 / FAIL 39 / N/A 629 / NEED_REVIEW 148 / COLLECT_ERROR 0`。
+- 桌面既有问题（非本轮引入）：`polkit-0018` FAIL（`udisks2.encrypted-unlock-system/active` 实际为 `yes`，基线要求 `auth_admin_keep`）；`polkit-0043` 有 4 个未入基线规则文件待确认。
+- 上游保留风险（均为真实 `FAIL`，不得静默放宽）：Ubuntu `/dev/btrfs-control`、`/dev/console`、`/dev/vfio/vfio`、PackageKit/fwupd polkit 默认授权、e2scrub/xfs_scrub 高风险 capability；CentOS `cloud-config.target`/`cloud-init.target 0664`、rngd `cap_sys_admin`。
+- 产物：`dist\kylin-audit.tar.gz`（297702 bytes，SHA256 `E272B52F12F24D4A38B479E2494F6C7A7CA1C250F5279386D564FE3A3DF17578`）。
+- 待办：CentOS 8 远程扫描已兼容 Python 3.6；若要在本机直接安装 bundle 仍需 Python≥3.8（启用 AppStream module 属服务器变更，需用户同意）。polkit 规则文件 SHA256 完整性需要“每台机器首次审批”的状态文件，暂不做；`.rules` 内容静态扫描噪声大，缓做；`systemd-0006` 不单列 `User=root` FAIL（与 0007 白名单重复）。
 - 文档：项目内只保留 `AGENTS.md` 作为协作约束和状态入口，不新增 `TASK.md` / `HANDOFF.md`。
