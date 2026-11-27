@@ -371,9 +371,14 @@ class _UnitResult:
         self.details: list[dict[str, object]] = []
         self.extra: dict[str, object] = {}
         self.has_relevant_config = False
+        self.unassessable_messages: list[str] = []
 
     def relevant(self) -> None:
         self.has_relevant_config = True
+
+    def unassessable(self, message: str) -> None:
+        if message and message not in self.unassessable_messages:
+            self.unassessable_messages.append(message)
 
     def add(
         self,
@@ -405,6 +410,9 @@ class _UnitResult:
         if self.statuses:
             status = max(self.statuses, key=_status_rank)
             message = "；".join(self.messages)
+        elif self.has_relevant_config and self.unassessable_messages:
+            status = Status.NOT_APPLICABLE
+            message = "；".join(self.unassessable_messages)
         else:
             status = default_status if self.has_relevant_config else Status.NOT_APPLICABLE
             message = default_message
@@ -441,6 +449,12 @@ def _add_unit_issue(
     message = str(issue.get("message") or "").strip()
     if not message:
         message = f"{kind}：{value}" if value else f"systemd 配置存在未决问题：{kind}"
+    if kind == "path_missing":
+        # A missing path cannot be permission-checked.  Treat it as an
+        # unassessable item instead of a review action; real issues on the
+        # same unit still take precedence in _UnitResult.finish().
+        result.unassessable(message)
+        return
     result.add(
         Status.NEED_REVIEW,
         message,
@@ -926,14 +940,21 @@ def _unit_exposure(unit: dict[str, object]) -> str:
     return "installed_not_running"
 
 
-def _root_whitelist_message(exposure: str) -> str:
-    if exposure == "active":
-        return "root 服务当前处于运行状态，且不在 systemd 服务审批白名单内。"
-    if exposure == "enabled_not_running":
-        return "root 服务已启用但当前未运行，且不在 systemd 服务审批白名单内。"
-    if exposure == "generated":
-        return "root 服务由生成器产生，且不在 systemd 服务审批白名单内。"
-    return "root 服务当前未实际暴露，不纳入服务审批。"
+_EXPOSURE_ORDER = {
+    "active": 0,
+    "enabled_not_running": 1,
+    "generated": 2,
+}
+
+
+def _root_unit_detail(unit: dict[str, object]) -> dict[str, object]:
+    return {
+        "unit": str(unit.get("id") or ""),
+        "exposure": _unit_exposure(unit),
+        "active_state": str(unit.get("active_state") or ""),
+        "sub_state": str(unit.get("sub_state") or ""),
+        "unit_file_state": str(unit.get("unit_file_state") or ""),
+    }
 
 
 def _check_root_whitelist(
@@ -969,32 +990,72 @@ def _check_root_whitelist(
         )
         return findings
 
+    approved_units: list[dict[str, object]] = []
+    unapproved_units: list[dict[str, object]] = []
     for unit in root_units:
-        unit_id = str(unit.get("id") or "")
+        if _matches_services(unit, rule.services):
+            approved_units.append(unit)
+        else:
+            unapproved_units.append(unit)
+
+    for unit in approved_units:
         result = _UnitResult(rule, unit)
         result.relevant()
-        exposure = _unit_exposure(unit)
+        detail = _root_unit_detail(unit)
         result.extra.update(
             {
-                "active_state": str(unit.get("active_state") or ""),
-                "sub_state": str(unit.get("sub_state") or ""),
-                "unit_file_state": str(unit.get("unit_file_state") or ""),
-                "exposure": exposure,
+                "active_state": detail["active_state"],
+                "sub_state": detail["sub_state"],
+                "unit_file_state": detail["unit_file_state"],
+                "exposure": detail["exposure"],
             }
         )
-        if _matches_services(unit, rule.services):
-            status = Status.PASS
-            message = "root 服务在 systemd 服务审批白名单内。"
-        else:
-            status = Status.NEED_REVIEW
-            message = _root_whitelist_message(exposure)
-            result.add(
-                status,
-                message,
-                field="unit",
-                issue=unit_id,
+        findings.append(
+            result.finish(
+                Status.PASS,
+                "root 服务在 systemd 服务审批白名单内。",
             )
-        findings.append(result.finish(status, message))
+        )
+
+    if unapproved_units:
+        unapproved_units.sort(
+            key=lambda unit: (
+                _EXPOSURE_ORDER.get(_unit_exposure(unit), 99),
+                str(unit.get("id") or ""),
+            )
+        )
+        exposure_counts: dict[str, int] = {}
+        for unit in unapproved_units:
+            exposure = _unit_exposure(unit)
+            exposure_counts[exposure] = exposure_counts.get(exposure, 0) + 1
+        details = [_root_unit_detail(unit) for unit in unapproved_units[:30]]
+        total = len(unapproved_units)
+        message = f"发现 {total} 个未列入 systemd 服务审批白名单的 root 服务，需复核来源和用途。"
+        if exposure_counts.get("active"):
+            message += f"其中 {exposure_counts['active']} 个当前处于运行状态。"
+        findings.append(
+            Finding(
+                checker="systemd_service",
+                reference=rule.reference,
+                resource="未审批的 root systemd 服务",
+                baseline=_baseline_dict(rule),
+                actual={
+                    "unit": None,
+                    "field": None,
+                    "path": None,
+                    "issue": f"{total} 个 root 服务未列入白名单",
+                    "root_service_count": len(root_units),
+                    "approved_count": len(approved_units),
+                    "unapproved_count": total,
+                    "exposure_counts": exposure_counts,
+                    "unapproved_services": details,
+                    "unapproved_total": total,
+                    "truncated": total > len(details),
+                },
+                status=Status.NEED_REVIEW,
+                message=message,
+            )
+        )
     return findings
 
 
@@ -1019,18 +1080,26 @@ def _check_rule_for_unit(
     raise ValueError(f"unsupported systemd content check: {rule.check}")
 
 
-def _not_applicable_finding(rule: ContentRule, message: str) -> Finding:
+def _not_applicable_finding(
+    rule: ContentRule,
+    message: str,
+    *,
+    extra: dict[str, object] | None = None,
+) -> Finding:
+    actual: dict[str, object] = {
+        "unit": None,
+        "field": None,
+        "path": None,
+        "issue": message,
+    }
+    if extra:
+        actual.update(extra)
     return Finding(
         checker="systemd_service",
         reference=rule.reference,
         resource="systemd 服务",
         baseline=_baseline_dict(rule),
-        actual={
-            "unit": None,
-            "field": None,
-            "path": None,
-            "issue": message,
-        },
+        actual=actual,
         status=Status.NOT_APPLICABLE,
         message=message,
     )
@@ -1167,10 +1236,31 @@ def check_systemd_service(
                 _not_applicable_finding(
                     rule,
                     "未采集到适用于该 systemd 检查项的服务。",
+                    extra={"applicable_units": 0},
                 )
             )
             continue
-        for unit in applicable_units:
-            findings.append(_check_rule_for_unit(rule, unit, resources, dac_rules))
+        checked = [
+            _check_rule_for_unit(rule, unit, resources, dac_rules)
+            for unit in applicable_units
+        ]
+        meaningful = [
+            finding
+            for finding in checked
+            if finding.status is not Status.NOT_APPLICABLE
+        ]
+        if meaningful:
+            findings.extend(meaningful)
+            continue
+        findings.append(
+            _not_applicable_finding(
+                rule,
+                "适用于该检查项的服务中未发现可静态判定的配置项。",
+                extra={
+                    "applicable_units": len(applicable_units),
+                    "not_applicable_units": len(checked),
+                },
+            )
+        )
 
     return _deduplicate_findings(findings)

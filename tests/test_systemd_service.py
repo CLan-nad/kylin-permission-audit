@@ -163,6 +163,39 @@ def test_non_matching_service_is_not_applicable() -> None:
     assert findings[0].actual["unit"] is None
 
 
+def test_rule_level_not_applicable_is_aggregated() -> None:
+    units = [make_unit("one.service"), make_unit("two.service")]
+
+    findings = run_check(make_content_rule(), units)
+
+    assert len(findings) == 1
+    assert findings[0].status is Status.NOT_APPLICABLE
+    assert findings[0].actual["applicable_units"] == 2
+    assert findings[0].actual["not_applicable_units"] == 2
+
+
+def test_rule_level_not_applicable_is_suppressed_by_passing_service() -> None:
+    units = [
+        make_unit(
+            "pass.service",
+            exec=[
+                {
+                    "field": "ExecStart",
+                    "scope": "main",
+                    "value": "/usr/bin/pass",
+                }
+            ],
+        ),
+        make_unit("empty.service"),
+    ]
+
+    findings = run_check(make_content_rule("shell_interpolation"), units)
+
+    assert len(findings) == 1
+    assert findings[0].status is Status.PASS
+    assert findings[0].actual["unit"] == "pass.service"
+
+
 def test_masked_service_is_skipped() -> None:
     unit = make_unit(
         masked=True,
@@ -199,7 +232,7 @@ def test_root_whitelist_accepts_exact_and_wildcard_services() -> None:
     ]
 
 
-def test_root_whitelist_needs_review_for_unknown_root_service() -> None:
+def test_root_whitelist_aggregates_unknown_root_service() -> None:
     rule = make_content_rule(
         "root_service_whitelist",
         services=("systemd-journald.service",),
@@ -211,15 +244,28 @@ def test_root_whitelist_needs_review_for_unknown_root_service() -> None:
     )
 
     assert len(findings) == 1
-    assert findings[0].status is Status.NEED_REVIEW
-    assert "不在 systemd 服务审批白名单内" in findings[0].message
-    assert findings[0].actual["exposure"] == "active"
-    assert findings[0].actual["active_state"] == "active"
-    assert findings[0].actual["unit_file_state"] == ""
-    assert "services" not in findings[0].actual
+    finding = findings[0]
+    assert finding.status is Status.NEED_REVIEW
+    assert "未列入 systemd 服务审批白名单" in finding.message
+    assert "其中 1 个当前处于运行状态" in finding.message
+    assert finding.actual["root_service_count"] == 1
+    assert finding.actual["approved_count"] == 0
+    assert finding.actual["unapproved_count"] == 1
+    assert finding.actual["exposure_counts"] == {"active": 1}
+    assert finding.actual["unapproved_services"] == [
+        {
+            "unit": "demo.service",
+            "exposure": "active",
+            "active_state": "active",
+            "sub_state": "running",
+            "unit_file_state": "",
+        }
+    ]
+    assert finding.actual["unapproved_total"] == 1
+    assert finding.actual["truncated"] is False
 
 
-def test_root_whitelist_checks_only_exposed_unit_states() -> None:
+def test_root_whitelist_aggregates_only_exposed_unit_states() -> None:
     rule = make_content_rule("root_service_whitelist", services=())
     units = [
         make_unit(
@@ -250,20 +296,71 @@ def test_root_whitelist_checks_only_exposed_unit_states() -> None:
 
     findings = run_check(rule, units)
 
-    assert [finding.actual["exposure"] for finding in findings] == [
-        "active",
-        "enabled_not_running",
-        "generated",
+    assert len(findings) == 1
+    finding = findings[0]
+    assert finding.status is Status.NEED_REVIEW
+    assert finding.actual["root_service_count"] == 3
+    assert finding.actual["exposure_counts"] == {
+        "active": 1,
+        "enabled_not_running": 1,
+        "generated": 1,
+    }
+    assert [
+        item["exposure"] for item in finding.actual["unapproved_services"]
+    ] == ["active", "enabled_not_running", "generated"]
+    assert all(
+        item["unit"] != "static.service"
+        for item in finding.actual["unapproved_services"]
+    )
+    assert "其中 1 个当前处于运行状态" in finding.message
+
+
+def test_root_whitelist_caps_aggregate_details() -> None:
+    rule = make_content_rule("root_service_whitelist", services=())
+    units = [
+        make_unit(
+            f"demo-{index:02d}.service",
+            active_state="active",
+            sub_state="running",
+        )
+        for index in range(35)
     ]
+
+    findings = run_check(rule, units)
+
+    assert len(findings) == 1
+    finding = findings[0]
+    assert finding.actual["unapproved_count"] == 35
+    assert finding.actual["unapproved_total"] == 35
+    assert len(finding.actual["unapproved_services"]) == 30
+    assert finding.actual["truncated"] is True
+
+
+def test_root_whitelist_reports_approved_and_unapproved_counts() -> None:
+    rule = make_content_rule(
+        "root_service_whitelist",
+        services=("approved.service",),
+    )
+    units = [
+        make_unit("approved.service", active_state="active"),
+        make_unit("unknown-a.service", active_state="active"),
+        make_unit(
+            "unknown-b.service",
+            active_state="inactive",
+            unit_file_state="enabled",
+        ),
+    ]
+
+    findings = run_check(rule, units)
+
     assert [finding.status for finding in findings] == [
-        Status.NEED_REVIEW,
-        Status.NEED_REVIEW,
+        Status.PASS,
         Status.NEED_REVIEW,
     ]
-    assert "当前处于运行状态" in findings[0].message
-    assert "已启用但当前未运行" in findings[1].message
-    assert "由生成器产生" in findings[2].message
-    assert all(finding.resource != "static.service" for finding in findings)
+    aggregate = findings[1]
+    assert aggregate.actual["root_service_count"] == 3
+    assert aggregate.actual["approved_count"] == 1
+    assert aggregate.actual["unapproved_count"] == 2
 
 
 def test_root_whitelist_ignores_installed_not_running_units() -> None:
@@ -383,7 +480,7 @@ def test_exec_target_dynamic_path_needs_review() -> None:
     assert "无法静态确认" in findings[0].message
 
 
-def test_missing_exec_path_needs_review() -> None:
+def test_missing_exec_path_is_not_applicable() -> None:
     unit = make_unit(
         exec=[
             {
@@ -414,8 +511,45 @@ def test_missing_exec_path_needs_review() -> None:
 
     findings = run_check(make_content_rule(), [unit])
 
+    assert len(findings) == 1
+    assert findings[0].status is Status.NOT_APPLICABLE
+    assert findings[0].actual["applicable_units"] == 1
+    assert "未发现可静态判定的配置项" in findings[0].message
+
+
+def test_missing_path_does_not_suppress_other_issues() -> None:
+    unit = make_unit(
+        exec=[
+            {
+                "field": "ExecStart",
+                "scope": "main",
+                "value": "$BIN --daemon",
+            }
+        ],
+        issues=[
+            {
+                "field": "ExecStart",
+                "kind": "path_missing",
+                "value": "/opt/demo/bin/demo",
+                "message": "路径当前不存在；未据此判定权限失败",
+                "role": "executable",
+            },
+            {
+                "field": "ExecStart",
+                "kind": "dynamic_path",
+                "value": "$BIN",
+                "message": "可执行文件路径含变量、说明符或命令替换，无法静态确认",
+                "role": "executable",
+            },
+        ],
+    )
+
+    findings = run_check(make_content_rule(), [unit])
+
+    assert len(findings) == 1
     assert findings[0].status is Status.NEED_REVIEW
-    assert "路径当前不存在" in findings[0].message
+    assert "无法静态确认" in findings[0].message
+    assert "路径当前不存在" not in findings[0].message
 
 
 def test_optional_missing_exec_path_is_ignored() -> None:
@@ -452,7 +586,7 @@ def test_optional_missing_exec_path_is_ignored() -> None:
     assert findings[0].status is Status.PASS
 
 
-def test_environment_file_issue_needs_review() -> None:
+def test_missing_environment_file_is_not_applicable() -> None:
     unit = make_unit(
         issues=[
             {
@@ -467,11 +601,11 @@ def test_environment_file_issue_needs_review() -> None:
 
     findings = run_check(make_content_rule("environment"), [unit])
 
-    assert findings[0].status is Status.NEED_REVIEW
-    assert "环境文件不存在" in findings[0].message
+    assert findings[0].status is Status.NOT_APPLICABLE
+    assert findings[0].actual["applicable_units"] == 1
 
 
-def test_auxiliary_exec_issue_needs_review() -> None:
+def test_missing_auxiliary_exec_is_not_applicable() -> None:
     unit = make_unit(
         exec=[
             {
@@ -493,8 +627,8 @@ def test_auxiliary_exec_issue_needs_review() -> None:
 
     findings = run_check(make_content_rule("auxiliary_exec"), [unit])
 
-    assert findings[0].status is Status.NEED_REVIEW
-    assert "辅助执行项不存在" in findings[0].message
+    assert findings[0].status is Status.NOT_APPLICABLE
+    assert findings[0].actual["applicable_units"] == 1
 
 
 @pytest.mark.parametrize(
