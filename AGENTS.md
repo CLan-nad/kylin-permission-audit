@@ -45,13 +45,14 @@
 
 - 基线 `2026.11.27`：150 条事实规则 + 55 条 content 规则 = 205 条，`deferred_sheets: []`；SHA256 `30bfe7932f2dae339b6325453ff758d11a6b882168a307bddc4656cf0fe8dd30`。
 - 判定：已审批对象变化判 `FAIL`；未审批的 SUID/capability/systemd/cron 对象判 `NEED_REVIEW`；明确危险配置仍判 `FAIL`。
-- systemd：`0001-0006` 逐 service；`0007` 只核对 `active`/`enabled_not_running`/`generated` 的 root service；DAC 已审批路径不重复报错。
+- systemd：`0001-0006` 逐 service；同规则下无意义 N/A 聚合为一条规则级 N/A，`path_missing` 仅记为不可判定而不报 `NEED_REVIEW`；`0007` 只核对 `active`/`enabled_not_running`/`generated` 的 root service，未审批项聚合为一条 `NEED_REVIEW`（前 30 个明细）；DAC 已审批路径不重复报错。
 - cron：未列出的 root 入口判 `NEED_REVIEW`；权限、属主、执行链和环境变量仍按原逻辑。
 - polkit：`0043` 盘点规则文件，`0044` 盘点未列入 action；`pkaction` 返回码 1 但 stdout 可解析不算采集失败。
 - 已完成兼容：cron `shlex`、systemd 相对 `WorkingDirectory`、DAC/systemd 去重、设备组权限语义、`ssh-agent` 组别名、Python 3.6 采集。
-- 验证：`pytest` 346 passed，`validate-baseline` 通过；功能提交 `bb39637`。
-- bundle：`dist\kylin-audit.tar.gz`，297702 bytes，SHA256 `E272B52F12F24D4A38B479E2494F6C7A7CA1C250F5279386D564FE3A3DF17578`。
-- 最新回归（PASS/STRICTER/FAIL/N/A/NEED_REVIEW/COLLECT_ERROR）：Ubuntu `3649/8/8/562/86/0`；CentOS `2456/28/4/380/65/0`；Kylin V11 `5895/84/11/684/132/0`；Kylin 桌面 `7928/92/39/629/148/0`。
+- 验证：`pytest` 351 passed，`validate-baseline` 通过；systemd 降噪功能提交 `f7ad6f8`。
+- bundle：`dist\kylin-audit.tar.gz`，298308 bytes，SHA256 `E5DC4D9F2CE198912A4FA029FCF736351DD10614D7C525375367246095284E94`。
+- 最新回归（PASS/STRICTER/FAIL/N/A/NEED_REVIEW/COLLECT_ERROR）：Kylin V11 `5895/84/11/17/52/0`；Kylin 桌面 `7928/92/39/31/49/0`（均为 systemd 降噪后现场 e2e）。
+- 历史回归（降噪前）：Ubuntu `3649/8/8/562/86/0`；CentOS `2456/28/4/380/65/0`；Kylin V11 `5895/84/11/684/132/0`；Kylin 桌面 `7928/92/39/629/148/0`；四台离线回放 systemd NEED_REVIEW 合计 `344 -> 60`、N/A `2177 -> 0`。
 
 ## 已知真实问题
 
