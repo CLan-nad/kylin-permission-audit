@@ -30,7 +30,7 @@ def test_load_real_json_baseline() -> None:
     assert baseline.baseline_version == "2026.11.27"
     assert baseline.source_workbook == "kylin-permission-baseline.xlsx"
     assert len(baseline.rules) == 148
-    assert len(baseline.content_rules) == 54
+    assert len(baseline.content_rules) == 55
     assert baseline.profiles["desktop"].reference == "ubuntu"
     assert baseline.profiles["server"].reference == "centos"
     assert "设备节点权限基线" in baseline.implemented_sheets
@@ -599,9 +599,10 @@ def test_polkit_content_rules_are_loaded() -> None:
         rule for rule in baseline.content_rules if rule.checker == "polkit"
     ]
 
-    assert len(rules) == 43
+    assert len(rules) == 44
     assert {rule.check for rule in rules} == {
         "polkit_action_defaults",
+        "polkit_action_inventory",
         "polkit_rule_files",
     }
     action_rules = [

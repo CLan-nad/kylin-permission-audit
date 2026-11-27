@@ -6289,6 +6289,25 @@
         "sheet": "polkit 策略基线",
         "row": 37
       }
+    },
+    {
+      "id": "polkit-0044",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_action_inventory",
+      "description": "盘点 pkaction 输出的全部 action：未包含在任何 action 授权基线规则中、且 allow_any 为 yes/auth_self/auth_self_keep 的 action 判 NEED_REVIEW；其余未列入项仅计数，避免默认拒绝的 action 产生噪声。",
+      "services": [
+        "*"
+      ],
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 51
+      },
+      "params": {
+        "component": "全量 action 盘点",
+        "known_actions": []
+      }
     }
   ]
 }

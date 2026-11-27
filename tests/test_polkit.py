@@ -464,3 +464,72 @@ def test_ignores_non_polkit_rules() -> None:
     )
 
     assert check_polkit([cron_rule], _inventory()) == []
+
+def _action_inventory_rule(**params: object) -> ContentRule:
+    payload: dict[str, object] = {"component": "test"}
+    payload.update(params)
+    return _rule("polkit_action_inventory", payload, rule_id="polkit-inventory-actions")
+
+
+def test_action_inventory_known_action_passes() -> None:
+    rule = _action_inventory_rule(known_actions=["org.test.action"])
+    actions = {"org.test.action": {"any": "yes", "inactive": "yes", "active": "yes"}}
+
+    finding = check_polkit([rule], _inventory(actions=actions))[0]
+
+    assert finding.status is Status.PASS
+    assert finding.actual["unlisted"] == 0
+
+
+def test_action_inventory_uses_action_defaults_as_known() -> None:
+    defaults = _action_rule({"any": "yes"})
+    inventory_rule = _action_inventory_rule()
+    actions = {"org.test.action": {"any": "yes", "inactive": "yes", "active": "yes"}}
+
+    findings = check_polkit([defaults, inventory_rule], _inventory(actions=actions))
+
+    assert findings[0].status is Status.PASS
+    assert findings[1].status is Status.PASS
+    assert findings[1].actual["known"] == 1
+
+
+@pytest.mark.parametrize("auth", ["yes", "auth_self", "auth_self_keep"])
+def test_action_inventory_flags_unlisted_permissive_any(auth: str) -> None:
+    rule = _action_inventory_rule()
+    actions = {"org.vendor.new": {"any": auth, "inactive": "no", "active": auth}}
+
+    finding = check_polkit([rule], _inventory(actions=actions))[0]
+
+    assert finding.status is Status.NEED_REVIEW
+    assert finding.actual["flagged_count"] == 1
+    assert finding.actual["flagged"][0]["action"] == "org.vendor.new"
+
+
+@pytest.mark.parametrize("auth", ["no", "auth_admin", "auth_admin_keep"])
+def test_action_inventory_unlisted_strict_any_passes(auth: str) -> None:
+    rule = _action_inventory_rule()
+    actions = {"org.vendor.new": {"any": auth, "inactive": "no", "active": "yes"}}
+
+    finding = check_polkit([rule], _inventory(actions=actions))[0]
+
+    assert finding.status is Status.PASS
+    assert finding.actual["unlisted"] == 1
+    assert finding.actual["flagged_count"] == 0
+
+
+def test_action_inventory_empty_is_not_applicable() -> None:
+    finding = check_polkit([_action_inventory_rule()], _inventory())[0]
+
+    assert finding.status is Status.NOT_APPLICABLE
+
+def test_action_inventory_reports_collection_failure() -> None:
+    inventory = _inventory(errors=[{"kind": "pkaction", "message": "exit 1"}])
+
+    findings = check_polkit([_action_inventory_rule()], inventory)
+    finding = [
+        item for item in findings
+        if item.baseline.get("check") == "polkit_action_inventory"
+    ][0]
+
+    assert finding.status is Status.NOT_APPLICABLE
+    assert "COLLECT_ERROR" in finding.message

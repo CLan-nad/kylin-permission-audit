@@ -15,6 +15,7 @@ AUTH_RANK = {
     "no": 5,
 }
 DETAIL_LIMIT = 20
+PERMISSIVE_ANY = frozenset({"yes", "auth_self", "auth_self_keep"})
 
 
 def _baseline_dict(rule: ContentRule) -> dict[str, object]:
@@ -362,6 +363,71 @@ def _check_action_defaults(
     )
 
 
+def _check_action_inventory(
+    rule: ContentRule,
+    actions: dict[str, dict[str, str | None]],
+    known_actions: set[str],
+    collection_failed: bool = False,
+) -> Finding:
+    params = rule.params or {}
+    component = str(params.get("component") or "unknown")
+    approved = set(known_actions)
+    extra = params.get("known_actions")
+    if isinstance(extra, list):
+        approved.update(str(item) for item in extra if isinstance(item, str))
+
+    unlisted = {
+        action_id: info
+        for action_id, info in actions.items()
+        if action_id not in approved
+    }
+    flagged: list[dict[str, object]] = []
+    for action_id in sorted(unlisted):
+        info = unlisted[action_id] or {}
+        any_value = str(info.get("any") or "").strip().lower()
+        if any_value not in PERMISSIVE_ANY:
+            continue
+        flagged.append(
+            {
+                "action": action_id,
+                "any": any_value,
+                "inactive": info.get("inactive"),
+                "active": info.get("active"),
+            }
+        )
+
+    actual: dict[str, object] = {
+        "component": component,
+        "actions": len(actions),
+        "known": len(actions) - len(unlisted),
+        "unlisted": len(unlisted),
+        "flagged_count": len(flagged),
+        "flagged": flagged[:DETAIL_LIMIT],
+    }
+    resource = "polkit action 盘点"
+    if not actions:
+        message = (
+            "pkaction 未返回任何 action，采集失败详情见 COLLECT_ERROR 结果。"
+            if collection_failed
+            else "系统未提供任何 polkit action。"
+        )
+        return _finding(rule, resource, actual, Status.NOT_APPLICABLE, message)
+    if flagged:
+        names = [str(item["action"]) for item in flagged]
+        return _finding(
+            rule,
+            resource,
+            actual,
+            Status.NEED_REVIEW,
+            "发现 %d 个未列入基线且 allow_any 宽松的 action，需确认来源和默认授权：%s"
+            % (len(flagged), _summarize(names)),
+        )
+    message = "系统内 %d 个 polkit action 均已在基线内，或 allow_any 不放宽。" % len(actions)
+    if unlisted:
+        message += "其中 %d 个未列入基线，但默认拒绝或需管理员认证。" % len(unlisted)
+    return _finding(rule, resource, actual, Status.PASS, message)
+
+
 def _rule_index(inventory: dict[str, object]) -> dict[str, dict[str, Any]]:
     index: dict[str, dict[str, Any]] = {}
     for entry in _rules(inventory):
@@ -503,6 +569,20 @@ def check_polkit(
     index = _rule_index(inventory)
     inventory_paths = list(index)
 
+    known_actions: set[str] = set()
+    for rule in applicable:
+        if rule.check != "polkit_action_defaults":
+            continue
+        raw_actions = (rule.params or {}).get("actions")
+        if not isinstance(raw_actions, list):
+            continue
+        for item in raw_actions:
+            if not isinstance(item, dict):
+                continue
+            action_id = item.get("id")
+            if isinstance(action_id, str) and action_id:
+                known_actions.add(action_id)
+
     known_paths: set[str] = set()
     permission_paths: set[str] = set()
     for rule in applicable:
@@ -521,6 +601,16 @@ def check_polkit(
         params = rule.params or {}
         if rule.check == "polkit_action_defaults":
             findings.append(_check_action_defaults(rule, actions))
+            continue
+        if rule.check == "polkit_action_inventory":
+            findings.append(
+                _check_action_inventory(
+                    rule,
+                    actions,
+                    known_actions,
+                    collection_failed=bool(_inventory_errors(inventory)),
+                )
+            )
             continue
         if rule.check == "polkit_rule_files":
             if params.get("inventory") is True:

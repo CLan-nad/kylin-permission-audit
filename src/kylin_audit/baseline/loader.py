@@ -42,6 +42,7 @@ CONTENT_CHECKS_BY_CHECKER = {
     "polkit": frozenset(
         {
             "polkit_action_defaults",
+            "polkit_action_inventory",
             "polkit_rule_files",
         }
     ),
@@ -553,6 +554,21 @@ def _validate_polkit_params(
                         f"{item_context}.expected.{field} is not a supported "
                         f"polkit authorization: {auth}"
                     )
+        return
+
+    if check == "polkit_action_inventory":
+        _check_keys(
+            params,
+            {"component"},
+            context,
+            optional={"known_actions"},
+        )
+        _string(params["component"], f"{context}.component")
+        known = params.get("known_actions", [])
+        if not isinstance(known, list):
+            raise _invalid(f"{context}.known_actions must be an array")
+        for index, item in enumerate(known):
+            _string(item, f"{context}.known_actions[{index}]")
         return
 
     if check != "polkit_rule_files":
