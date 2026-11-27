@@ -541,6 +541,45 @@ def test_suid_checker_rejects_extra_special_bit_on_whitelisted_path() -> None:
     assert "SUID/SGID 位与白名单不一致" in finding.message
 
 
+def test_suid_checker_accepts_debian_ssh_group_alias() -> None:
+    rule = make_rule(
+        id="suid-ssh-agent",
+        checker="suid_sgid",
+        sheet="SUID-SGID白名单",
+        reference="ubuntu",
+        patterns=("/usr/bin/ssh-agent",),
+        group="ssh",
+        modes=(ModeSpec("file", 0o2755),),
+    )
+    actual = [
+        ActualResource("/usr/bin/ssh-agent", "root", "_ssh", 0o2755, "file"),
+    ]
+
+    finding = check_suid([rule], actual, "ubuntu")[0]
+
+    assert finding.status is Status.PASS
+
+
+def test_suid_checker_rejects_unrelated_group_for_ssh_agent() -> None:
+    rule = make_rule(
+        id="suid-ssh-agent",
+        checker="suid_sgid",
+        sheet="SUID-SGID白名单",
+        reference="ubuntu",
+        patterns=("/usr/bin/ssh-agent",),
+        group="ssh",
+        modes=(ModeSpec("file", 0o2755),),
+    )
+    actual = [
+        ActualResource("/usr/bin/ssh-agent", "root", "users", 0o2755, "file"),
+    ]
+
+    finding = check_suid([rule], actual, "ubuntu")[0]
+
+    assert finding.status is Status.FAIL
+    assert "属组不符合白名单" in finding.message
+
+
 def test_suid_checker_accepts_a_matching_companion_whitelist() -> None:
     ubuntu_rule = make_rule(
         id="suid-ubuntu",
@@ -901,6 +940,48 @@ def test_device_checker_accepts_stricter_mode_with_different_group() -> None:
     assert "权限位比基线更严格" in finding.message
     assert "实际属组为 root" in finding.message
     assert "符合基线" not in finding.message
+
+
+def test_device_checker_accepts_narrower_group_bits_with_different_group() -> None:
+    rule = _device_rule(
+        group="dialout",
+        modes=(ModeSpec("char", 0o660),),
+    )
+    resource = ActualResource(
+        "/dev/ttyS0",
+        "root",
+        "tty",
+        0o620,
+        "char",
+        attributes={"subsystem": "tty", "kernel": "ttyS0"},
+    )
+
+    finding = check_device_nodes([rule], [resource])[0]
+
+    assert finding.status is Status.STRICTER
+    assert "权限位比基线更严格" in finding.message
+    assert "属组不同于基线" in finding.message
+    assert "需确认组成员范围" in finding.message
+
+
+def test_device_checker_rejects_broader_group_bits_with_different_group() -> None:
+    rule = _device_rule(
+        group="dialout",
+        modes=(ModeSpec("char", 0o620),),
+    )
+    resource = ActualResource(
+        "/dev/ttyS0",
+        "root",
+        "tty",
+        0o660,
+        "char",
+        attributes={"subsystem": "tty", "kernel": "ttyS0"},
+    )
+
+    finding = check_device_nodes([rule], [resource])[0]
+
+    assert finding.status is Status.FAIL
+    assert "组权限超出基线允许的访问面" in finding.message
 
 
 def test_device_owner_failure_survives_read_only_group_difference() -> None:

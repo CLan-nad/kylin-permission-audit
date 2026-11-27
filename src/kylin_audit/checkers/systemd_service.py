@@ -6,7 +6,8 @@ import re
 from fnmatch import fnmatchcase
 from typing import Any, Iterable
 
-from kylin_audit.models import ContentRule, Finding, Status
+from kylin_audit.checkers.utils import mode_specs_result, path_matches
+from kylin_audit.models import BaselineRule, ContentRule, Finding, Status
 
 
 _HIGH_RISK_CAPABILITIES = {
@@ -465,6 +466,35 @@ def _mode_value(value: object) -> int | None:
     return None
 
 
+def _matches_dac_baseline(
+    path: str,
+    kind: str,
+    mode: int,
+    owner: str,
+    group: str,
+    rules: list[BaselineRule],
+) -> bool:
+    """Return True when a path matches an approved DAC baseline entry.
+
+    systemd resource checks and the DAC sheet sometimes inspect the same
+    directory.  If the DAC baseline already approves the observed ownership
+    and mode (for example Ubuntu's root:syslog 0775 /var/log), the systemd
+    checker must not report the same baseline value as a new write risk.
+    """
+    for rule in rules:
+        if not path_matches(path, rule.patterns):
+            continue
+        if rule.owner and owner != rule.owner:
+            continue
+        if rule.group and group != rule.group:
+            if not (rule.group_policy == "no_write" and (mode & 0o022) == 0):
+                continue
+        status = mode_specs_result(mode, kind, rule.modes)
+        if status in {Status.PASS, Status.STRICTER}:
+            return True
+    return False
+
+
 def _resource_role_scope_matches(
     ref: dict[str, object],
     unit_id: str,
@@ -483,7 +513,7 @@ _SERVICE_OWNED_RESOURCE_ROLES = {
     "directory",
     "read_write_path",
     "working_directory",
-}
+} | _EXEC_ROLES
 
 
 def _unit_run_user(unit: dict[str, object]) -> str:
@@ -493,13 +523,31 @@ def _unit_run_user(unit: dict[str, object]) -> str:
     return user
 
 
+def _unit_run_group(unit: dict[str, object]) -> tuple[str, bool]:
+    group = _last_field(unit, "Group").strip()
+    if group:
+        return group, True
+    user = _unit_run_user(unit)
+    return (user if user != "root" else "root"), False
+
+
+def _is_service_specific_group(unit: dict[str, object], group: str) -> bool:
+    if not group or group in {"root", "0"}:
+        return False
+    run_group, _ = _unit_run_group(unit)
+    return group == run_group
+
+
 def _owner_allowed_for_role(
     unit: dict[str, object],
     role: str,
     owner: str,
+    privileged: bool = False,
 ) -> bool:
     if owner in {"root", "0"}:
         return True
+    if privileged:
+        return False
     if role not in _SERVICE_OWNED_RESOURCE_ROLES:
         return False
     run_user = _unit_run_user(unit)
@@ -512,6 +560,7 @@ def _check_resources(
     resources: list[dict[str, object]],
     roles: set[str],
     scopes: set[str],
+    dac_rules: list[BaselineRule] | None = None,
 ) -> None:
     unit_id = str(unit.get("id") or "")
     seen_paths: set[str] = set()
@@ -563,7 +612,17 @@ def _check_resources(
             )
             continue
         owner = str(resource.get("owner") or "")
+        if dac_rules and _matches_dac_baseline(
+            path,
+            kind,
+            mode,
+            owner,
+            str(resource.get("group") or ""),
+            dac_rules,
+        ):
+            continue
         ref_roles = {str(ref.get("role") or "") for ref in matching_refs}
+        privileged = any(bool(ref.get("privileged")) for ref in matching_refs)
         problems: list[str] = []
         if not owner:
             problems.append("属主信息缺失")
@@ -571,11 +630,15 @@ def _check_resources(
             rejected_roles = [
                 role
                 for role in ref_roles
-                if not _owner_allowed_for_role(unit, role, owner)
+                if not _owner_allowed_for_role(unit, role, owner, privileged)
             ]
             if not ref_roles or rejected_roles:
                 run_user = _unit_run_user(unit)
-                if (
+                if privileged and owner == run_user:
+                    problems.append(
+                        f"属主为 {owner}，但执行项使用特权前缀以 root 运行，路径必须由 root 所有"
+                    )
+                elif (
                     ref_roles
                     and run_user != "root"
                     and all(role in _SERVICE_OWNED_RESOURCE_ROLES for role in rejected_roles)
@@ -585,8 +648,19 @@ def _check_resources(
                     )
                 else:
                     problems.append(f"属主为 {owner}，不是 root")
-        if mode & 0o022:
-            problems.append(f"权限位 {mode:04o} 允许属组或其他用户写入")
+        if mode & 0o002:
+            problems.append(f"权限位 {mode:04o} 允许其他用户写入")
+        if mode & 0o020:
+            if _is_service_specific_group(unit, str(resource.get("group") or "")):
+                result.add(
+                    Status.NEED_REVIEW,
+                    f"{path} 权限位 {mode:04o} 允许服务专用组 "
+                    f"{resource.get('group')} 写入；需确认组成员范围和服务对该路径的信任边界",
+                    field=field,
+                    path=path,
+                )
+            else:
+                problems.append(f"权限位 {mode:04o} 允许属组或其他用户写入")
         if problems:
             result.add(
                 Status.FAIL,
@@ -727,6 +801,7 @@ def _check_directories_umask(
     rule: ContentRule,
     unit: dict[str, object],
     resources: list[dict[str, object]],
+    dac_rules: list[BaselineRule] | None = None,
 ) -> Finding:
     result = _UnitResult(rule, unit)
     issues = unit.get("issues")
@@ -747,6 +822,7 @@ def _check_directories_umask(
         resources,
         {"directory", "read_write_path"},
         {"directories_umask"},
+        dac_rules=dac_rules,
     )
 
     umask = _last_field(unit, "UMask")
@@ -926,6 +1002,7 @@ def _check_rule_for_unit(
     rule: ContentRule,
     unit: dict[str, object],
     resources: list[dict[str, object]],
+    dac_rules: list[BaselineRule] | None = None,
 ) -> Finding:
     if rule.check == "exec_target":
         return _check_exec_target(rule, unit, resources)
@@ -936,7 +1013,7 @@ def _check_rule_for_unit(
     if rule.check == "environment":
         return _check_environment(rule, unit, resources)
     if rule.check == "directories_umask":
-        return _check_directories_umask(rule, unit, resources)
+        return _check_directories_umask(rule, unit, resources, dac_rules)
     if rule.check == "identity_capabilities":
         return _check_identity_capabilities(rule, unit)
     raise ValueError(f"unsupported systemd content check: {rule.check}")
@@ -1059,6 +1136,7 @@ def _deduplicate_findings(findings: list[Finding]) -> list[Finding]:
 def check_systemd_service(
     content_rules: list[ContentRule],
     inventory: dict[str, object],
+    dac_rules: list[BaselineRule] | None = None,
 ) -> list[Finding]:
     """Check systemd service facts against JSON content rules.
 
@@ -1093,6 +1171,6 @@ def check_systemd_service(
             )
             continue
         for unit in applicable_units:
-            findings.append(_check_rule_for_unit(rule, unit, resources))
+            findings.append(_check_rule_for_unit(rule, unit, resources, dac_rules))
 
     return _deduplicate_findings(findings)

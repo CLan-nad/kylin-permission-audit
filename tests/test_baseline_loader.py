@@ -29,7 +29,7 @@ def test_load_real_json_baseline() -> None:
     assert baseline.schema_version == 2
     assert baseline.baseline_version == "2026.11.27"
     assert baseline.source_workbook == "kylin-permission-baseline.xlsx"
-    assert len(baseline.rules) == 148
+    assert len(baseline.rules) == 150
     assert len(baseline.content_rules) == 55
     assert baseline.profiles["desktop"].reference == "ubuntu"
     assert baseline.profiles["server"].reference == "centos"
@@ -73,7 +73,7 @@ def test_rule_counts_are_split_by_explicit_checker() -> None:
     for rule in baseline.rules:
         counts[rule.checker] += 1
     assert counts == {
-        "dac": 64,
+        "dac": 66,
         "suid_sgid": 36,
         "capabilities": 11,
         "device_nodes": 33,
@@ -142,7 +142,7 @@ def test_iter_rules_selects_common_and_one_reference() -> None:
     baseline = load_baseline(BASELINE)
     selected = list(iter_rules(baseline, {"ubuntu"}))
     assert {rule.reference for rule in selected} == {"common", "ubuntu"}
-    assert len(selected) == 107
+    assert len(selected) == 108
 
 
 def test_audit_rules_only_merge_suid_and_capability_whitelists() -> None:
@@ -203,7 +203,7 @@ def test_server_reference_includes_centos_specific_device_rules() -> None:
     baseline = load_baseline(BASELINE)
     selected = list(iter_rules(baseline, {"centos"}))
 
-    assert len(selected) == 112
+    assert len(selected) == 113
     assert any(
         rule.id == "device_nodes-0001" and rule.reference == "centos"
         for rule in selected

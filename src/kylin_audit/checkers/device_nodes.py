@@ -83,6 +83,22 @@ def _select_rule(
 
     return matching_rule(False) or matching_rule(True)
 
+def _group_bits_within_baseline(
+    resource: ActualResource,
+    rule: BaselineRule,
+) -> bool:
+    actual_group = resource.mode & 0o070
+    candidates = [
+        spec
+        for spec in rule.modes
+        if spec.kind in {"any", resource.kind}
+    ]
+    return any(
+        (actual_group & ~(spec.mode & 0o070)) == 0
+        for spec in candidates
+    )
+
+
 def check_device_nodes(
     rules: list[BaselineRule],
     actual_resources: list[ActualResource],
@@ -142,13 +158,17 @@ def check_device_nodes(
                 messages.append(
                     "实际属组为 root，组权限仅对 root 可用，按更严格处理。"
                 )
-            elif (resource.mode & 0o077) == 0:
-                messages.append("属组不同于基线，但组和其他用户无访问权限。")
-                if status is Status.PASS:
+            elif _group_bits_within_baseline(resource, rule):
+                messages.append(
+                    "属组不同于基线（实际 %s，基线 %s），"
+                    "实际组权限未超过基线组权限，需确认组成员范围。"
+                    % (resource.group, rule.group)
+                )
+                if status in {Status.PASS, Status.STRICTER}:
                     status = Status.STRICTER
             else:
                 status = Status.FAIL
-                messages.append("属组不符合基线。")
+                messages.append("属组不符合基线，且组权限超出基线允许的访问面。")
         if status is not Status.PASS:
             messages = [message for message in messages if message != "符合基线。"]
         findings.append(

@@ -610,11 +610,99 @@ def read_text(path):
         return None
 
 
-def split_tokens(text):
+DEFAULT_PATH = "/usr/bin:/bin"
+SHELL_SEPARATORS = {";", ";;", "&", "&&", "|", "||", "(", ")", "{", "}"}
+SHELL_RESERVED = {
+    "!",
+    "if",
+    "then",
+    "elif",
+    "else",
+    "fi",
+    "for",
+    "while",
+    "until",
+    "do",
+    "done",
+    "case",
+    "esac",
+    "select",
+    "function",
+}
+SHELL_BUILTINS = {
+    "[",
+    "[[",
+    ":",
+    "alias",
+    "bg",
+    "break",
+    "builtin",
+    "cd",
+    "continue",
+    "declare",
+    "echo",
+    "eval",
+    "exit",
+    "export",
+    "false",
+    "fg",
+    "getopts",
+    "hash",
+    "jobs",
+    "let",
+    "local",
+    "printf",
+    "read",
+    "return",
+    "set",
+    "shift",
+    "source",
+    "test",
+    "trap",
+    "true",
+    "type",
+    "typeset",
+    "ulimit",
+    "umask",
+    "unalias",
+    "unset",
+    "wait",
+    ".",
+}
+REDIRECTIONS = {">", ">>", "<", "<<", "<>", ">|", "&>", ">&"}
+WRAPPER_VALUE_OPTIONS = {
+    "nice": {"-n", "--adjustment"},
+    "ionice": {"-c", "-n", "-p", "-P", "-u"},
+    "flock": {"-w", "--timeout", "-E", "--conflict-exit-code"},
+    "timeout": {"-s", "--signal", "-k", "--kill-after"},
+    "chrt": {"-p", "--pid"},
+    "taskset": {"-c", "--cpu-list", "-p", "--pid"},
+    "env": {"-u", "--unset", "-C", "--chdir"},
+    "sudo": {
+        "-u", "--user", "-g", "--group", "-C", "--close-from", "-p",
+        "--prompt", "-r", "--role", "-t", "--type", "-U", "--other-user",
+    },
+    "runuser": {"-u", "--user", "-g", "--group", "-G", "--supp-group"},
+    "setpriv": {
+        "--reuid", "--regid", "--groups", "--inh-caps", "--ambient-caps",
+        "--bounding-set", "--securebits",
+    },
+}
+WRAPPER_POSITIONALS = {"flock": 1, "timeout": 1, "chrt": 1, "taskset": 1}
+
+
+def shell_tokens(text):
     try:
-        return shlex.split(text, comments=False, posix=True)
+        lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|(){}<>")
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        return list(lexer)
     except ValueError:
         return text.split()
+
+
+def split_tokens(text):
+    return shell_tokens(text)
 
 
 def shell_script(tokens, index):
@@ -640,37 +728,160 @@ def shell_script(tokens, index):
     return ""
 
 
-def command_target(command):
-    tokens = split_tokens(command)
+def simple_segments(tokens):
+    segments = []
+    current = []
+    for token in tokens:
+        if token in SHELL_SEPARATORS:
+            if current:
+                segments.append(current)
+                current = []
+            continue
+        current.append(token)
+    if current:
+        segments.append(current)
+    return segments
+
+
+def strip_leading_shell_syntax(segment):
+    cursor = 0
+    while cursor < len(segment):
+        token = segment[cursor]
+        if token in SHELL_RESERVED or token in SHELL_SEPARATORS:
+            cursor += 1
+            continue
+        if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", token):
+            cursor += 1
+            continue
+        if (
+            token.isdigit()
+            and cursor + 1 < len(segment)
+            and segment[cursor + 1] in REDIRECTIONS
+        ):
+            cursor += 2
+            if cursor < len(segment):
+                cursor += 1
+            continue
+        if token in REDIRECTIONS:
+            cursor += 1
+            if cursor < len(segment):
+                cursor += 1
+            continue
+        break
+    return segment[cursor:]
+
+
+def skip_wrapper_args(wrapper, tokens):
+    cursor = 0
+    value_options = WRAPPER_VALUE_OPTIONS.get(wrapper, set())
+    while cursor < len(tokens):
+        token = tokens[cursor]
+        if token == "--":
+            cursor += 1
+            break
+        if not token.startswith("-") or token == "-":
+            break
+        if token in value_options:
+            cursor += 2
+        else:
+            cursor += 1
+    positional = WRAPPER_POSITIONALS.get(wrapper, 0)
+    if positional and len(tokens) - cursor >= positional:
+        cursor += positional
+    return tokens[cursor:]
+
+
+def resolve_command_path(name, search_path=None):
+    if not name or name.startswith("/") or "/" in name:
+        return name
+    value = DEFAULT_PATH if search_path is None else str(search_path)
+    for directory in value.split(":"):
+        if not directory.startswith("/"):
+            continue
+        candidate = os.path.join(directory, name)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return name
+
+
+def command_from_segment(segment):
+    segment = strip_leading_shell_syntax(segment)
+    while segment:
+        token = segment[0]
+        wrapper = os.path.basename(token)
+        if wrapper == "command":
+            rest = segment[1:]
+            cursor = 0
+            query = False
+            while cursor < len(rest) and rest[cursor].startswith("-"):
+                option = rest[cursor]
+                if option == "--":
+                    cursor += 1
+                    break
+                if option in {"-v", "-V"}:
+                    query = True
+                cursor += 1
+            if query:
+                return None, []
+            segment = strip_leading_shell_syntax(rest[cursor:])
+            continue
+        if wrapper == "exec":
+            rest = segment[1:]
+            cursor = 0
+            while cursor < len(rest) and rest[cursor].startswith("-"):
+                option = rest[cursor]
+                if option == "--":
+                    cursor += 1
+                    break
+                cursor += 2 if option == "-a" and cursor + 1 < len(rest) else 1
+            segment = strip_leading_shell_syntax(rest[cursor:])
+            continue
+        if wrapper == "time":
+            rest = segment[1:]
+            while rest and rest[0].startswith("-"):
+                rest = rest[1:]
+            segment = strip_leading_shell_syntax(rest)
+            continue
+        if wrapper in WRAPPERS:
+            segment = strip_leading_shell_syntax(
+                skip_wrapper_args(wrapper, segment[1:])
+            )
+            continue
+        if token in SHELL_BUILTINS:
+            return None, []
+        return token, segment[1:]
+    return None, []
+
+
+def command_target(command, search_path=None):
+    tokens = shell_tokens(command)
     for index, token in enumerate(tokens):
         if os.path.basename(token) == "run-parts":
             cursor = index + 1
-            while cursor < len(tokens) and tokens[cursor].startswith("-"):
+            while cursor < len(tokens) and (
+                tokens[cursor].startswith("-")
+                or tokens[cursor] in SHELL_SEPARATORS
+                or tokens[cursor] in SHELL_RESERVED
+            ):
                 cursor += 1
             if cursor < len(tokens):
                 return tokens[cursor], True, ""
-    index = 0
-    while index < len(tokens) and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tokens[index]):
-        index += 1
-    while index < len(tokens) and os.path.basename(tokens[index]) in WRAPPERS:
-        index += 1
-        while index < len(tokens) and tokens[index].startswith("-"):
-            if tokens[index] in {"-n", "-c", "-p", "-u", "-g"} and index + 1 < len(tokens):
-                index += 1
-            index += 1
-    if index >= len(tokens):
-        return "", False, ""
-    token = tokens[index]
-    if os.path.basename(token) in SHELLS:
-        script = shell_script(tokens, index)
-        if script:
-            return script, False, token
-        return token, False, token
-    return token, False, ""
+    for segment in simple_segments(tokens):
+        token, arguments = command_from_segment(segment)
+        if not token:
+            continue
+        token = resolve_command_path(token, search_path)
+        if os.path.basename(token) in SHELLS:
+            script = shell_script([token] + arguments, 0)
+            if script:
+                return script, False, token
+            return token, False, token
+        return token, False, ""
+    return "", False, ""
 
 
-def make_job(source, line_no, user, command, kind):
-    target, run_parts, interpreter = command_target(command)
+def make_job(source, line_no, user, command, kind, search_path=DEFAULT_PATH):
+    target, run_parts, interpreter = command_target(command, search_path)
     job = {
         "source": source,
         "line": line_no,
@@ -771,7 +982,8 @@ def load_file(path, kind):
         if parsed is None:
             continue
         user, command = parsed
-        entry["jobs"].append(make_job(path, line_no, user, command, kind))
+        search_path = entry["env"].get("PATH", "") or DEFAULT_PATH
+        entry["jobs"].append(make_job(path, line_no, user, command, kind, search_path))
     return entry
 
 
@@ -925,8 +1137,9 @@ def run_pkaction():
         try:
             process = subprocess.run(
                 command,
-                capture_output=True,
-                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                universal_newlines=True,
                 timeout=90,
                 env=env,
             )

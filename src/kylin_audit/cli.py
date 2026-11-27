@@ -306,7 +306,9 @@ def scan(
     )
     findings.extend(check_udev(grouped_rules["udev"], actual["udev"]))
     findings.extend(
-        check_systemd_service(content_rules, actual["systemd_service"])
+        check_systemd_service(
+            content_rules, actual["systemd_service"], grouped_rules["dac"]
+        )
     )
     findings.extend(check_cron(content_rules, actual["cron"]))
     findings.extend(check_polkit(content_rules, actual["polkit"]))

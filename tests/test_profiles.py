@@ -60,3 +60,21 @@ def test_explicit_resolution_skips_detection() -> None:
 def test_invalid_profile_is_rejected() -> None:
     with pytest.raises(ValueError, match="Unsupported profile"):
         resolve_profile("workstation", {}, PROFILES)
+
+
+def test_detects_ubuntu_reference_as_desktop() -> None:
+    info = {
+        "NAME": "Ubuntu",
+        "VERSION_ID": "24.04",
+        "PRETTY_NAME": "Ubuntu 24.04.2 LTS",
+    }
+    assert detect_profile(info) == "desktop"
+
+
+def test_detects_centos_reference_as_server() -> None:
+    info = {
+        "NAME": "CentOS Linux",
+        "VERSION_ID": "8.2",
+        "PRETTY_NAME": "CentOS Linux 8.2.2004 (Core)",
+    }
+    assert detect_profile(info) == "server"

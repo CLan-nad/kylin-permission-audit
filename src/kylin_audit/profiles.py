@@ -10,6 +10,10 @@ PROFILE_CHOICES = ("auto", "desktop", "server")
 SYSTEM_TYPE_LABELS = {"desktop": "桌面", "server": "服务器"}
 _DESKTOP_MARKERS = ("desktop", "桌面")
 _SERVER_MARKERS = ("server", "服务器")
+_DISTRO_FALLBACKS = (
+    ("ubuntu", "desktop"),
+    ("centos", "server"),
+)
 _IDENTITY_FIELDS = (
     "NAME",
     "VERSION",
@@ -74,6 +78,10 @@ def detect_profile(system_info: Mapping[str, str]) -> str:
         return "desktop"
     if server_fields:
         return "server"
+    identity = " ".join(values.values())
+    for marker, profile in _DISTRO_FALLBACKS:
+        if marker in identity:
+            return profile
     raise ProfileDetectionError(
         "无法从 os-release 判断系统类型，请用 --profile 显式指定 desktop 或 server。"
     )

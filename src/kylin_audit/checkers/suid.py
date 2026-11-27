@@ -13,6 +13,13 @@ def _special_bits(mode: int) -> int:
     return mode & 0o7000
 
 
+# Debian/Ubuntu name the ssh-agent group `_ssh`; Kylin and Red Hat
+# derivatives use `ssh`.  Both refer to the same package-private group.
+_GROUP_ALIASES = {
+    ("/usr/bin/ssh-agent", "ssh"): frozenset({"ssh", "_ssh"}),
+}
+
+
 _CANDIDATE_PRIORITY = {
     Status.PASS: 4,
     Status.STRICTER: 3,
@@ -48,8 +55,10 @@ def _evaluate_candidate(
         status = Status.FAIL
         messages.append("属主不符合白名单。")
     if rule.group and resource.group != rule.group:
-        status = Status.FAIL
-        messages.append("属组不符合白名单。")
+        allowed_groups = _GROUP_ALIASES.get((resource.path, rule.group))
+        if allowed_groups is None or resource.group not in allowed_groups:
+            status = Status.FAIL
+            messages.append("属组不符合白名单。")
     if status is Status.FAIL:
         messages = [message for message in messages if message != "符合 SUID/SGID 白名单。"]
     return status, messages

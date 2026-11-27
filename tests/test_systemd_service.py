@@ -3,7 +3,7 @@ import json
 import pytest
 
 from kylin_audit.checkers.systemd_service import check_systemd_service
-from kylin_audit.models import ContentRule, Status
+from kylin_audit.models import BaselineRule, ContentRule, ModeSpec, Status
 
 
 def make_content_rule(
@@ -502,7 +502,7 @@ def test_auxiliary_exec_issue_needs_review() -> None:
     [
         (0o755, "root", Status.PASS, ""),
         (0o775, "root", Status.FAIL, "允许属组或其他用户写入"),
-        (0o757, "root", Status.FAIL, "允许属组或其他用户写入"),
+        (0o757, "root", Status.FAIL, "允许其他用户写入"),
         (0o755, "kylin", Status.FAIL, "不是 root"),
         (0o755, "", Status.FAIL, "属主信息缺失"),
         ("not-octal", "root", Status.NEED_REVIEW, "无法解析"),
@@ -540,6 +540,88 @@ def test_directory_resource_permissions(
     assert findings[0].status is expected
     if message:
         assert message in findings[0].message
+
+
+def test_directory_matching_dac_baseline_is_not_failed() -> None:
+    unit = make_unit()
+    resource = make_resource(
+        path="/var/log",
+        owner="root",
+        group="syslog",
+        mode=0o775,
+        kind="dir",
+        refs=[
+            {
+                "unit": "demo.service",
+                "field": "LogsDirectory",
+                "role": "directory",
+                "scope": "directories_umask",
+            }
+        ],
+    )
+    dac_rule = BaselineRule(
+        id="dac-test",
+        checker="dac",
+        sheet="文件属主与基础权限位",
+        category="test",
+        reference="ubuntu",
+        patterns=("/var/log",),
+        owner="root",
+        group="syslog",
+        modes=(ModeSpec("any", 0o775),),
+        capabilities=(),
+        note="",
+        row_number=46,
+    )
+
+    findings = check_systemd_service(
+        [make_content_rule("directories_umask")],
+        {"units": [unit], "resources": [resource], "errors": []},
+        [dac_rule],
+    )
+
+    assert findings[0].status is Status.PASS
+
+
+def test_directory_wider_than_dac_baseline_still_fails() -> None:
+    unit = make_unit()
+    resource = make_resource(
+        path="/var/log",
+        owner="root",
+        group="syslog",
+        mode=0o777,
+        kind="dir",
+        refs=[
+            {
+                "unit": "demo.service",
+                "field": "LogsDirectory",
+                "role": "directory",
+                "scope": "directories_umask",
+            }
+        ],
+    )
+    dac_rule = BaselineRule(
+        id="dac-test",
+        checker="dac",
+        sheet="文件属主与基础权限位",
+        category="test",
+        reference="ubuntu",
+        patterns=("/var/log",),
+        owner="root",
+        group="syslog",
+        modes=(ModeSpec("any", 0o775),),
+        capabilities=(),
+        note="",
+        row_number=46,
+    )
+
+    findings = check_systemd_service(
+        [make_content_rule("directories_umask")],
+        {"units": [unit], "resources": [resource], "errors": []},
+        [dac_rule],
+    )
+
+    assert findings[0].status is Status.FAIL
 
 
 def test_service_owned_runtime_directory_is_not_a_root_owner_failure() -> None:
@@ -665,6 +747,134 @@ def test_explicit_root_read_write_path_is_still_checked() -> None:
 
     assert findings[0].status is Status.FAIL
     assert "/ 权限位 0775" in findings[0].message
+
+
+def test_directory_group_writable_by_explicit_service_group_needs_review() -> None:
+    unit = make_unit(
+        "uuidd.service",
+        fields={"User": ["uuidd"], "Group": ["uuidd"], "UMask": ["0022"]},
+    )
+    resource = make_resource(
+        path="/var/lib/libuuid",
+        owner="uuidd",
+        group="uuidd",
+        mode=0o2775,
+        kind="dir",
+        refs=[
+            {
+                "unit": "uuidd.service",
+                "field": "ReadWritePaths",
+                "role": "read_write_path",
+                "scope": "directories_umask",
+                "relation": "self",
+            }
+        ],
+    )
+
+    findings = run_check(
+        make_content_rule("directories_umask"),
+        [unit],
+        [resource],
+    )
+
+    assert findings[0].status is Status.NEED_REVIEW
+    assert "服务专用组 uuidd" in findings[0].message
+
+
+def test_directory_group_writable_by_inferred_service_group_needs_review() -> None:
+    unit = make_unit(
+        "maodou.service",
+        fields={"User": ["maodou"], "UMask": ["0022"]},
+    )
+    resource = make_resource(
+        path="/opt/maodou/.venv",
+        owner="maodou",
+        group="maodou",
+        mode=0o775,
+        kind="dir",
+        refs=[
+            {
+                "unit": "maodou.service",
+                "field": "WorkingDirectory",
+                "role": "working_directory",
+                "scope": "environment",
+                "relation": "self",
+            }
+        ],
+    )
+
+    findings = run_check(
+        make_content_rule("environment"),
+        [unit],
+        [resource],
+    )
+
+    assert findings[0].status is Status.NEED_REVIEW
+    assert "服务专用组 maodou" in findings[0].message
+
+
+def test_directory_group_writable_by_unrelated_group_fails() -> None:
+    unit = make_unit(
+        "chrony.service",
+        fields={"User": ["_chrony"], "UMask": ["0022"]},
+    )
+    resource = make_resource(
+        path="/var/log",
+        owner="root",
+        group="syslog",
+        mode=0o775,
+        kind="dir",
+        refs=[
+            {
+                "unit": "chrony.service",
+                "field": "LogsDirectory",
+                "role": "directory",
+                "scope": "directories_umask",
+                "relation": "ancestor",
+            }
+        ],
+    )
+
+    findings = run_check(
+        make_content_rule("directories_umask"),
+        [unit],
+        [resource],
+    )
+
+    assert findings[0].status is Status.FAIL
+    assert "允许属组或其他用户写入" in findings[0].message
+
+
+def test_directory_other_writable_still_fails_for_service_user() -> None:
+    unit = make_unit(
+        "demo.service",
+        fields={"User": ["demo"], "Group": ["demo"], "UMask": ["0022"]},
+    )
+    resource = make_resource(
+        path="/var/crash",
+        owner="demo",
+        group="demo",
+        mode=0o3777,
+        kind="dir",
+        refs=[
+            {
+                "unit": "demo.service",
+                "field": "ReadWritePaths",
+                "role": "read_write_path",
+                "scope": "directories_umask",
+                "relation": "self",
+            }
+        ],
+    )
+
+    findings = run_check(
+        make_content_rule("directories_umask"),
+        [unit],
+        [resource],
+    )
+
+    assert findings[0].status is Status.FAIL
+    assert "允许其他用户写入" in findings[0].message
 
 
 def test_symlink_mode_is_not_checked_directly() -> None:
@@ -945,3 +1155,47 @@ def test_root_whitelist_recognizes_template_without_flag() -> None:
 
     assert len(findings) == 1
     assert findings[0].status is Status.NOT_APPLICABLE
+
+
+def test_exec_target_owned_by_service_user_passes() -> None:
+    unit = make_unit(
+        fields={"User": ["demo"], "UMask": ["0022"]},
+        exec=[{"field": "ExecStart", "scope": "main", "value": "/opt/demo/app"}],
+    )
+    resource = make_resource(
+        path="/opt/demo/app",
+        owner="demo",
+        group="demo",
+        mode=0o755,
+    )
+
+    findings = run_check(make_content_rule(), [unit], [resource])
+
+    assert findings[0].status is Status.PASS
+
+
+def test_privileged_exec_target_owned_by_service_user_fails() -> None:
+    unit = make_unit(
+        fields={"User": ["demo"], "UMask": ["0022"]},
+        exec=[{"field": "ExecStart", "scope": "main", "value": "+/opt/demo/app"}],
+    )
+    resource = make_resource(
+        path="/opt/demo/app",
+        owner="demo",
+        group="demo",
+        mode=0o755,
+        refs=[
+            {
+                "unit": "demo.service",
+                "field": "ExecStart",
+                "role": "executable",
+                "scope": "main",
+                "privileged": True,
+            }
+        ],
+    )
+
+    findings = run_check(make_content_rule(), [unit], [resource])
+
+    assert findings[0].status is Status.FAIL
+    assert "特权" in findings[0].message

@@ -329,7 +329,7 @@ def resolve_bare_executable(name):
     return None
 
 
-def add_ref(record, field, path, role, scope, optional=False):
+def add_ref(record, field, path, role, scope, optional=False, privileged=False):
     path = norm_path(path)
     if not path:
         return
@@ -341,6 +341,7 @@ def add_ref(record, field, path, role, scope, optional=False):
             and item["scope"] == scope
         ):
             item["optional"] = bool(item.get("optional") or optional)
+            item["privileged"] = bool(item.get("privileged") or privileged)
             return
     record["path_refs"].append(
         {
@@ -349,6 +350,7 @@ def add_ref(record, field, path, role, scope, optional=False):
             "role": role,
             "scope": scope,
             "optional": bool(optional),
+            "privileged": bool(privileged),
         }
     )
 
@@ -414,7 +416,7 @@ def strip_exec_prefix(command):
     return command
 
 
-def parse_command(value, field, scope, record):
+def parse_command(value, field, scope, record, working_directory=None):
     result = {
         "field": field,
         "base_field": field[:-2] if field.endswith("Ex") else field,
@@ -451,6 +453,10 @@ def parse_command(value, field, scope, record):
         add_issue(record, field, "empty_command", value, issue["message"])
         return result
 
+    raw_command = parts[0]
+    prefix_length = len(raw_command) - len(raw_command.lstrip("-@+!:"))
+    privileged = any(character in "+!" for character in raw_command[:prefix_length])
+    result["privileged"] = privileged
     command = strip_exec_prefix(parts[0])
     arguments = list(parts[1:])
     if not command:
@@ -545,9 +551,9 @@ def parse_command(value, field, scope, record):
 
     result["command"] = command
     result["arguments"] = arguments
-    add_ref(record, field, command, "executable", scope)
+    add_ref(record, field, command, "executable", scope, privileged=privileged)
     if env_interpreter:
-        add_ref(record, field, env_interpreter, "interpreter", scope)
+        add_ref(record, field, env_interpreter, "interpreter", scope, privileged=privileged)
 
     for interpreter in shebang_paths(first_shebang(command) or ""):
         if has_dynamic(interpreter):
@@ -560,7 +566,7 @@ def parse_command(value, field, scope, record):
             result["issues"].append(issue)
             add_issue(record, field, "dynamic_interpreter", interpreter, issue["message"], "interpreter")
         elif interpreter.startswith("/"):
-            add_ref(record, field, interpreter, "interpreter", scope)
+            add_ref(record, field, interpreter, "interpreter", scope, privileged=privileged)
         else:
             issue = {
                 "field": field,
@@ -619,13 +625,17 @@ def parse_command(value, field, scope, record):
                 result["issues"].append(issue)
                 add_issue(record, field, "dynamic_script", script, issue["message"], "script")
             elif script.startswith("/"):
-                add_ref(record, field, script, "script", scope)
+                add_ref(record, field, script, "script", scope, privileged=privileged)
+            elif working_directory:
+                script = norm_path(posixpath.join(working_directory, script))
+                result["script"] = script
+                add_ref(record, field, script, "script", scope, privileged=privileged)
             else:
                 issue = {
                     "field": field,
                     "kind": "unresolved_path",
                     "value": script,
-                    "message": "解释器脚本不是绝对路径",
+                    "message": "解释器脚本不是绝对路径，且未配置可静态确认的工作目录",
                 }
                 result["issues"].append(issue)
                 add_issue(record, field, "unresolved_path", script, issue["message"], "script")
@@ -634,6 +644,7 @@ def parse_command(value, field, scope, record):
 
 def collect_exec(record, fields):
     executions = []
+    working_directory, _, _, _ = resolve_working_directory(fields)
     for base_field in EXEC_FIELDS:
         extended = base_field + "Ex"
         if fields.get(extended):
@@ -648,9 +659,49 @@ def collect_exec(record, fields):
         for value in values:
             if not value:
                 continue
-            executions.append(parse_command(value, field, scope, record))
+            executions.append(
+                parse_command(
+                    value,
+                    field,
+                    scope,
+                    record,
+                    working_directory=working_directory,
+                )
+            )
     record["exec"] = executions
     return executions
+
+
+def resolve_working_directory(fields):
+    working_directory = last_value(fields, "WorkingDirectory")
+    if not working_directory:
+        return None, False, "", ""
+    optional = working_directory.startswith("-")
+    path = working_directory[1:] if optional else working_directory
+    if path == "~":
+        path = "/root"
+    elif path.startswith("~/"):
+        path = "/root/" + path[2:]
+    elif path.startswith("~"):
+        user = path[1:].split("/", 1)[0]
+        suffix = path[len(user) + 1 :]
+        try:
+            path = pwd.getpwnam(user).pw_dir + suffix
+        except KeyError:
+            return (
+                None,
+                optional,
+                "unresolved_path",
+                "工作目录使用了无法解析的用户家目录",
+            )
+    if has_dynamic(path) or has_glob(path) or not path.startswith("/"):
+        return (
+            None,
+            optional,
+            "dynamic_path",
+            "工作目录不是可静态确认的绝对路径",
+        )
+    return norm_path(path), optional, "", ""
 
 
 def collect_field_refs(record, fields):
@@ -688,46 +739,25 @@ def collect_field_refs(record, fields):
 
     working_directory = last_value(fields, "WorkingDirectory")
     if working_directory:
-        optional = working_directory.startswith("-")
-        path = working_directory[1:] if optional else working_directory
-        if path == "~":
-            path = "/root"
-        elif path.startswith("~/"):
-            path = "/root/" + path[2:]
-        elif path.startswith("~"):
-            user = path[1:].split("/", 1)[0]
-            suffix = path[len(user) + 1 :]
-            try:
-                path = pwd.getpwnam(user).pw_dir + suffix
-            except KeyError:
-                add_issue(
-                    record,
-                    "WorkingDirectory",
-                    "unresolved_path",
-                    path,
-                    "工作目录使用了无法解析的用户家目录",
-                    "working_directory",
-                )
-                path = ""
-        if path:
-            if has_dynamic(path) or has_glob(path) or not path.startswith("/"):
-                add_issue(
-                    record,
-                    "WorkingDirectory",
-                    "dynamic_path",
-                    path,
-                    "工作目录不是可静态确认的绝对路径",
-                    "working_directory",
-                )
-            else:
-                add_ref(
-                    record,
-                    "WorkingDirectory",
-                    path,
-                    "working_directory",
-                    "environment",
-                    optional,
-                )
+        path, optional, issue_kind, issue_message = resolve_working_directory(fields)
+        if issue_kind:
+            add_issue(
+                record,
+                "WorkingDirectory",
+                issue_kind,
+                working_directory.lstrip("-"),
+                issue_message,
+                "working_directory",
+            )
+        elif path:
+            add_ref(
+                record,
+                "WorkingDirectory",
+                path,
+                "working_directory",
+                "environment",
+                optional,
+            )
 
     for field, base in DIRECTORY_FIELDS:
         for value in fields.get(field, []):

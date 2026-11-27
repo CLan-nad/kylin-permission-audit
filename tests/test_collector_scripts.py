@@ -273,6 +273,7 @@ def test_systemd_collect_exec_resolves_absolute_command() -> None:
             "role": "executable",
             "scope": "main",
             "optional": False,
+            "privileged": False,
         }
     ]
 
@@ -288,6 +289,42 @@ def test_systemd_collect_exec_resolves_bare_command() -> None:
 
     assert record["exec"][0]["command"] == "/usr/bin/demo"
     assert record["issues"] == []
+
+
+def test_systemd_collect_exec_resolves_relative_script_against_working_directory() -> None:
+    namespace = _systemd_namespace()
+    record = _systemd_record()
+
+    executions = namespace["collect_exec"](
+        record,
+        {
+            "WorkingDirectory": ["/opt/maodou"],
+            "ExecStart": ["/opt/maodou/.venv/bin/python main.py"],
+        },
+    )
+
+    assert executions[0]["script"] == "/opt/maodou/main.py"
+    assert record["issues"] == []
+    assert any(
+        ref["path"] == "/opt/maodou/main.py" and ref["role"] == "script"
+        for ref in record["path_refs"]
+    )
+
+
+def test_systemd_collect_exec_keeps_relative_script_unresolved_without_static_workdir() -> None:
+    namespace = _systemd_namespace()
+    record = _systemd_record()
+
+    executions = namespace["collect_exec"](
+        record,
+        {
+            "WorkingDirectory": ["/opt/%i"],
+            "ExecStart": ["/opt/maodou/.venv/bin/python main.py"],
+        },
+    )
+
+    assert executions[0]["script"] == "main.py"
+    assert record["issues"][0]["kind"] == "unresolved_path"
 
 
 def test_systemd_collect_exec_prefers_extended_fields() -> None:
@@ -510,8 +547,51 @@ def test_cron_command_target_keeps_shell_for_inline_command() -> None:
     assert interpreter == "/bin/bash"
 
 
-def test_polkit_script_parses_as_python_38() -> None:
-    ast.parse(POLKIT_SCRIPT, feature_version=(3, 8))
+def test_cron_command_target_extracts_run_parts_dir_from_shell_expression() -> None:
+    namespace = _cron_namespace()
+
+    target, run_parts, interpreter = namespace["command_target"](
+        "test -x /usr/sbin/anacron || "
+        "{ cd / && run-parts --report /etc/cron.daily; }"
+    )
+
+    assert target == "/etc/cron.daily"
+    assert run_parts is True
+    assert interpreter == ""
+
+
+def test_cron_command_target_ignores_command_v_probe_and_resolves_real_target() -> None:
+    namespace = _cron_namespace()
+    namespace["resolve_command_path"] = (
+        lambda name, search_path: "/usr/lib/sysstat/" + name
+        if name == "debian-sa1"
+        else name
+    )
+
+    target, run_parts, interpreter = namespace["command_target"](
+        "command -v debian-sa1 > /dev/null && debian-sa1 1 1",
+        "/usr/lib/sysstat:/usr/bin:/bin",
+    )
+
+    assert target == "/usr/lib/sysstat/debian-sa1"
+    assert run_parts is False
+    assert interpreter == ""
+
+
+def test_cron_command_target_skips_timeout_duration() -> None:
+    namespace = _cron_namespace()
+
+    target, run_parts, interpreter = namespace["command_target"](
+        "/usr/bin/timeout -s TERM 30 /usr/local/sbin/backup --run"
+    )
+
+    assert target == "/usr/local/sbin/backup"
+    assert run_parts is False
+    assert interpreter == ""
+
+
+def test_polkit_script_parses_as_python_36() -> None:
+    ast.parse(POLKIT_SCRIPT, feature_version=(3, 6))
 
 
 def _polkit_namespace() -> dict:
@@ -526,6 +606,7 @@ def test_polkit_run_pkaction_accepts_valid_stdout_on_nonzero_exit() -> None:
 
     class FakeSubprocess:
         SubprocessError = RuntimeError
+        PIPE = object()
 
         @staticmethod
         def run(*args, **kwargs):
@@ -548,6 +629,7 @@ def test_polkit_run_pkaction_reports_nonzero_without_actions() -> None:
 
     class FakeSubprocess:
         SubprocessError = RuntimeError
+        PIPE = object()
 
         @staticmethod
         def run(*args, **kwargs):
@@ -559,3 +641,39 @@ def test_polkit_run_pkaction_reports_nonzero_without_actions() -> None:
 
     assert actions == {}
     assert error == "pkaction 退出码 1"
+
+
+def test_systemd_privileged_exec_prefix_is_recorded() -> None:
+    namespace = _systemd_namespace()
+    record = _systemd_record()
+
+    parsed = namespace["parse_command"](
+        "+/opt/demo/app --flag",
+        "ExecStart",
+        "main",
+        record,
+    )
+
+    assert parsed["privileged"] is True
+    assert any(
+        ref["path"] == "/opt/demo/app" and ref["privileged"]
+        for ref in record["path_refs"]
+    )
+
+
+def test_systemd_normal_exec_is_not_privileged() -> None:
+    namespace = _systemd_namespace()
+    record = _systemd_record()
+
+    parsed = namespace["parse_command"](
+        "/opt/demo/app",
+        "ExecStop",
+        "auxiliary",
+        record,
+    )
+
+    assert parsed["privileged"] is False
+    assert any(
+        ref["path"] == "/opt/demo/app" and not ref["privileged"]
+        for ref in record["path_refs"]
+    )
