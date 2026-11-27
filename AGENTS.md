@@ -18,7 +18,7 @@
 
 ## 当前状态（2026-11-27）
 
-- 当前 HEAD：`0c731f2 docs: consolidate agent status into AGENTS`；本轮 checker 调整尚在工作区，未提交。
+- 最近功能提交：`ed48502 refactor: treat unlisted baseline objects as need review`。
 - 八类基线已全部纳入，`deferred_sheets: []`；基线版本 `2026.11.27`，规则 148 条（其中 content rules 54 条）。
 - 判定语义：已审批对象发生权限、能力、内容或执行链变化判 `FAIL`；未审批的 SUID/capability/systemd/cron 对象判 `NEED_REVIEW`；明确危险配置仍判 `FAIL`。高风险未审批 capability 在 `actual.review_priority` 标记为 `high`。
 - systemd `root_service_whitelist` 只审批 `active`、`enabled_not_running`、`generated`；`installed_not_running` 不逐项产生 finding。cron 未列出的 root 入口改为 `NEED_REVIEW`；cron 文件权限、属主、执行链和环境变量问题仍按原逻辑处理。
