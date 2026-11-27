@@ -420,13 +420,37 @@ def _check_inventory(
     rule: ContentRule,
     inventory_paths: list[str],
     known_paths: set[str],
+    permission_paths: set[str],
+    index: dict[str, dict[str, Any]],
 ) -> Finding:
     additional = [path for path in inventory_paths if path not in known_paths]
+    unchecked = sorted(
+        path
+        for path in inventory_paths
+        if path in known_paths and path not in permission_paths
+    )
+    problems: list[str] = []
+    for path in unchecked:
+        entry = index.get(path) or {}
+        chain = _chain(entry)
+        if not chain or chain[-1].get("type") == "missing":
+            continue
+        for problem in _chain_problems(chain):
+            problems.append("%s: %s" % (path, problem))
+        if chain[-1].get("type") != "file":
+            problems.append(
+                "%s 最终类型为 %s，不是普通文件"
+                % (path, chain[-1].get("type"))
+            )
+    problems = list(dict.fromkeys(problems))
     actual: dict[str, object] = {
         "rules": len(inventory_paths),
         "known": len([path for path in inventory_paths if path in known_paths]),
         "additional_count": len(additional),
         "additional": additional[:DETAIL_LIMIT],
+        "unchecked_known_count": len(unchecked),
+        "unchecked_known_problem_count": len(problems),
+        "unchecked_known_problems": problems[:DETAIL_LIMIT],
     }
     resource = "polkit 规则文件盘点"
     if not inventory_paths:
@@ -437,6 +461,14 @@ def _check_inventory(
             Status.NOT_APPLICABLE,
             "系统未发现 polkit 规则文件。",
         )
+    if problems:
+        return _finding(
+            rule,
+            resource,
+            actual,
+            Status.FAIL,
+            "已审批 polkit 规则文件或其符号链接链权限不安全：" + _summarize(problems),
+        )
     if additional:
         return _finding(
             rule,
@@ -446,12 +478,15 @@ def _check_inventory(
             "发现 %d 个未纳入基线的 polkit 规则文件，需确认来源和内容。"
             % len(additional),
         )
+    message = "系统内 polkit 规则文件均已纳入基线清单。"
+    if unchecked:
+        message += "已校验 %d 个仅盘点文件的权限。" % len(unchecked)
     return _finding(
         rule,
         resource,
         actual,
         Status.PASS,
-        "系统内 polkit 规则文件均已纳入基线清单。",
+        message,
     )
 
 
@@ -469,13 +504,18 @@ def check_polkit(
     inventory_paths = list(index)
 
     known_paths: set[str] = set()
+    permission_paths: set[str] = set()
     for rule in applicable:
         if rule.check != "polkit_rule_files":
             continue
         params = rule.params or {}
         raw_paths = params.get("paths")
-        if isinstance(raw_paths, list):
-            known_paths.update(str(path) for path in raw_paths if isinstance(path, str))
+        if not isinstance(raw_paths, list):
+            continue
+        paths = {str(path) for path in raw_paths if isinstance(path, str)}
+        known_paths.update(paths)
+        if params.get("inventory") is not True:
+            permission_paths.update(paths)
 
     for rule in applicable:
         params = rule.params or {}
@@ -484,7 +524,15 @@ def check_polkit(
             continue
         if rule.check == "polkit_rule_files":
             if params.get("inventory") is True:
-                findings.append(_check_inventory(rule, inventory_paths, known_paths))
+                findings.append(
+                    _check_inventory(
+                        rule,
+                        inventory_paths,
+                        known_paths,
+                        permission_paths,
+                        index,
+                    )
+                )
                 continue
             raw_paths = params.get("paths")
             paths = (

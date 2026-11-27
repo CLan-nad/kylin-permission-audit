@@ -334,6 +334,50 @@ def test_rule_inventory_pass() -> None:
 
     assert finding.status is Status.PASS
     assert finding.actual["additional_count"] == 0
+    assert finding.actual["unchecked_known_count"] == 1
+    assert finding.actual["unchecked_known_problem_count"] == 0
+
+
+def test_rule_inventory_unchecked_known_path_writable_fails() -> None:
+    path = "/etc/polkit-1/rules.d/50-test.rules"
+    rule = _rule(
+        "polkit_rule_files",
+        {"component": "test", "paths": [path], "inventory": True},
+        rule_id="polkit-inventory",
+    )
+
+    finding = check_polkit(
+        [rule],
+        _inventory(rules=[_rule_entry(path, chain=[_hop(path, mode=0o664)])]),
+    )[0]
+
+    assert finding.status is Status.FAIL
+    assert finding.actual["unchecked_known_count"] == 1
+    assert finding.actual["unchecked_known_problem_count"] == 1
+    assert "可写" in finding.message
+
+
+def test_rule_inventory_does_not_recheck_permission_path() -> None:
+    path = "/etc/polkit-1/rules.d/50-test.rules"
+    permission = _rule(
+        "polkit_rule_files",
+        {"component": "test", "paths": [path], "inventory": False},
+        rule_id="polkit-permission",
+    )
+    inventory = _rule(
+        "polkit_rule_files",
+        {"component": "test", "paths": [path], "inventory": True},
+        rule_id="polkit-inventory",
+    )
+
+    findings = check_polkit(
+        [permission, inventory],
+        _inventory(rules=[_rule_entry(path)]),
+    )
+    finding = next(item for item in findings if item.baseline["id"] == "polkit-inventory")
+
+    assert finding.status is Status.PASS
+    assert finding.actual["unchecked_known_count"] == 0
 
 
 def test_rule_inventory_extra_file_needs_review() -> None:
