@@ -512,3 +512,50 @@ def test_cron_command_target_keeps_shell_for_inline_command() -> None:
 
 def test_polkit_script_parses_as_python_38() -> None:
     ast.parse(POLKIT_SCRIPT, feature_version=(3, 8))
+
+
+def _polkit_namespace() -> dict:
+    source = POLKIT_SCRIPT.rsplit("\ninventory()", 1)[0]
+    namespace: dict = {}
+    exec(compile(source, "<polkit-script>", "exec"), namespace)
+    return namespace
+
+
+def test_polkit_run_pkaction_accepts_valid_stdout_on_nonzero_exit() -> None:
+    namespace = _polkit_namespace()
+
+    class FakeSubprocess:
+        SubprocessError = RuntimeError
+
+        @staticmethod
+        def run(*args, **kwargs):
+            return types.SimpleNamespace(
+                returncode=1,
+                stdout="org.test.action:\n  implicit any: auth_admin\n",
+                stderr="",
+            )
+
+    namespace["subprocess"] = FakeSubprocess
+
+    actions, error = namespace["run_pkaction"]()
+
+    assert error is None
+    assert actions == {"org.test.action": {"any": "auth_admin"}}
+
+
+def test_polkit_run_pkaction_reports_nonzero_without_actions() -> None:
+    namespace = _polkit_namespace()
+
+    class FakeSubprocess:
+        SubprocessError = RuntimeError
+
+        @staticmethod
+        def run(*args, **kwargs):
+            return types.SimpleNamespace(returncode=1, stdout="", stderr="")
+
+    namespace["subprocess"] = FakeSubprocess
+
+    actions, error = namespace["run_pkaction"]()
+
+    assert actions == {}
+    assert error == "pkaction 退出码 1"

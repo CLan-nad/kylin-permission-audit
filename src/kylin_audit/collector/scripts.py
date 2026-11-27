@@ -933,8 +933,9 @@ def run_pkaction():
         except (OSError, subprocess.SubprocessError) as exc:
             last_error = str(exc)
             continue
-        if process.returncode == 0 and process.stdout.strip():
-            return parse_actions(process.stdout), None
+        actions = parse_actions(process.stdout or "")
+        if actions:
+            return actions, None
         last_error = (process.stderr or "").strip() or "pkaction 退出码 %d" % process.returncode
     return {}, last_error
 
