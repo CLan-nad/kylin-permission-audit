@@ -44,7 +44,7 @@
 
 ## 当前状态（2026-11-27）
 
-- 最近功能提交：`PENDING feat: add polkit action inventory check`。
+- 最近功能提交：`1653ecc feat: add polkit action inventory check`。
 - 八类基线已全部纳入，`deferred_sheets: []`；基线版本 `2026.11.27`，148 条事实规则 + 55 条 content 规则（合计 203），JSON SHA256 `bc1f2a772517fdd190ea81b0a32534822b94a3e1150151a929e86eb1a090ecc4`。
 - polkit `0044`：新增 `polkit_action_inventory`，以 32 条 action 授权规则引用的 ID 并集为已列入；未列入且 `allow_any` 为 `yes`/`auth_self`/`auth_self_keep` 的 action 聚合为一条 `NEED_REVIEW`（明细上限 20 条 + 总数），默认 `no`/`auth_admin` 的未列入项只计数。用于覆盖自研组件新增 action 默认放行的盲区。
 - polkit 补充：`polkit-0043` 对“已在基线、但 0033-0042 未做权限校验”的规则文件执行属主、权限和符号链接链检查。
