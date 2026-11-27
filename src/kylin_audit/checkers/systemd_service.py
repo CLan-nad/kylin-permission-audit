@@ -833,6 +833,11 @@ def _is_template_unit(unit: dict[str, object]) -> bool:
     return str(unit.get("id") or "").endswith("@.service")
 
 
+_EXPOSED_ROOT_UNIT_STATES = frozenset(
+    {"active", "enabled_not_running", "generated"}
+)
+
+
 def _unit_exposure(unit: dict[str, object]) -> str:
     active_state = str(unit.get("active_state") or "").strip().lower()
     unit_file_state = str(unit.get("unit_file_state") or "").strip().lower()
@@ -847,12 +852,12 @@ def _unit_exposure(unit: dict[str, object]) -> str:
 
 def _root_whitelist_message(exposure: str) -> str:
     if exposure == "active":
-        return "root 服务当前处于运行状态，且不在 systemd 服务白名单内。"
+        return "root 服务当前处于运行状态，且不在 systemd 服务审批白名单内。"
     if exposure == "enabled_not_running":
-        return "root 服务已启用但当前未运行，且不在 systemd 服务白名单内。"
+        return "root 服务已启用但当前未运行，且不在 systemd 服务审批白名单内。"
     if exposure == "generated":
-        return "root 服务由生成器产生，且不在 systemd 服务白名单内。"
-    return "root 服务已安装但未运行且未处于启用状态，且不在 systemd 服务白名单内。"
+        return "root 服务由生成器产生，且不在 systemd 服务审批白名单内。"
+    return "root 服务当前未实际暴露，不纳入服务审批。"
 
 
 def _check_root_whitelist(
@@ -866,13 +871,14 @@ def _check_root_whitelist(
         if not unit.get("masked")
         and not _is_template_unit(unit)
         and _unit_is_root(unit)
+        and _unit_exposure(unit) in _EXPOSED_ROOT_UNIT_STATES
     ]
     if not root_units:
         actual = {
             "unit": None,
             "field": None,
             "path": None,
-            "issue": "未发现以 root 运行的服务",
+            "issue": "未发现实际暴露的 root 服务",
         }
         findings.append(
             Finding(
@@ -882,7 +888,7 @@ def _check_root_whitelist(
                 baseline=_baseline_dict(rule),
                 actual=actual,
                 status=Status.NOT_APPLICABLE,
-                message="未采集到以 root 运行的服务。",
+                message="未发现实际暴露的 root systemd 服务。",
             )
         )
         return findings
@@ -902,9 +908,9 @@ def _check_root_whitelist(
         )
         if _matches_services(unit, rule.services):
             status = Status.PASS
-            message = "root 服务在 systemd 服务白名单内。"
+            message = "root 服务在 systemd 服务审批白名单内。"
         else:
-            status = Status.FAIL
+            status = Status.NEED_REVIEW
             message = _root_whitelist_message(exposure)
             result.add(
                 status,

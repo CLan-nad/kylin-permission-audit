@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "baseline_version": "2026.11.26",
+  "baseline_version": "2026.11.27",
   "source_workbook": "kylin-permission-baseline.xlsx",
   "profiles": {
     "desktop": {
@@ -4088,7 +4088,7 @@
       "reference": "common",
       "category": "systemd 服务配置基线",
       "check": "root_service_whitelist",
-      "description": "只允许白名单中的系统服务以 root 运行。",
+      "description": "只审批实际运行、已启用或由生成器产生的 root systemd 服务；未列入审批白名单的服务进入人工复核，白名单内服务的内容或权限异常仍需整改。",
       "services": [
         "systemd-journald.service",
         "systemd-journald@.service",
@@ -4251,7 +4251,7 @@
       "reference": "common",
       "category": "cron 定时任务基线",
       "check": "cron_root_whitelist",
-      "description": "root 定时任务必须来自下方白名单；未列出的 root 任务即为新增执行面，需纳入基线或整改。",
+      "description": "root 定时任务入口应纳入审批白名单；未列出入口作为新增执行面进入人工复核，明确不安全的配置仍按失败处理。",
       "services": [
         "*"
       ],

@@ -72,11 +72,15 @@ def check_capabilities(
         if not candidates:
             actual_names = _capability_names(resource.capabilities)
             high_risk = sorted(actual_names & _HIGH_RISK_CAPABILITIES)
+            actual = actual_dict(resource)
             if high_risk:
-                status = Status.FAIL
-                message = "存在白名单外的高风险权能：" + ", ".join(high_risk) + "。"
+                actual["review_priority"] = "high"
+                message = (
+                    "【高优先级】文件权能不在白名单内且包含高风险权能："
+                    + ", ".join(high_risk)
+                    + "，需复核。"
+                )
             else:
-                status = Status.NEED_REVIEW
                 message = (
                     "文件权能不在白名单内，需复核发行版差异、镜像层或自研组件。"
                 )
@@ -86,8 +90,8 @@ def check_capabilities(
                     reference=reference,
                     resource=resource.path,
                     baseline={},
-                    actual=actual_dict(resource),
-                    status=status,
+                    actual=actual,
+                    status=Status.NEED_REVIEW,
                     message=message,
                 )
             )

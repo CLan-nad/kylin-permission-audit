@@ -507,15 +507,15 @@ def _check_root_whitelist(rule: ContentRule, files: list[dict[str, Any]]) -> Fin
                 "unlisted_count": len(unlisted),
                 "unlisted": unlisted[:DETAIL_LIMIT],
             },
-            Status.FAIL,
-            "存在不在白名单内的 root 定时任务：" + _summarize(unlisted),
+            Status.NEED_REVIEW,
+            "存在未纳入审批白名单的 root 定时任务，需复核：" + _summarize(unlisted),
         )
     return _finding(
         rule,
         "root 定时任务白名单",
         {"entries": len(entries), "unlisted": []},
         Status.PASS,
-        "检查 %d 个 root 定时任务入口，均在白名单内。" % len(entries),
+        "检查 %d 个 root 定时任务入口，均在审批白名单内。" % len(entries),
     )
 
 

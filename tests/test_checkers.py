@@ -639,15 +639,15 @@ def test_capability_checker_compares_names_without_flags() -> None:
 
 
 @pytest.mark.parametrize(
-    ("capability", "expected_status"),
+    ("capability", "expected_priority"),
     [
-        ("cap_net_bind_service+ep", Status.NEED_REVIEW),
-        ("cap_dac_override+ep", Status.FAIL),
+        ("cap_net_bind_service+ep", None),
+        ("cap_dac_override+ep", "high"),
     ],
 )
 def test_capability_checker_classifies_unlisted_capabilities(
     capability: str,
-    expected_status: Status,
+    expected_priority: object,
 ) -> None:
     actual = [
         ActualResource(
@@ -662,7 +662,8 @@ def test_capability_checker_classifies_unlisted_capabilities(
 
     finding = check_capabilities([], actual, "ubuntu")[0]
 
-    assert finding.status is expected_status
+    assert finding.status is Status.NEED_REVIEW
+    assert finding.actual.get("review_priority") == expected_priority
 
 
 def test_capability_checker_rejects_extra_capability_on_whitelisted_path() -> None:

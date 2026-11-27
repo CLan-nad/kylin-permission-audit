@@ -16,11 +16,14 @@
 7. 项目内只保留 `AGENTS.md` 作为协作约束/状态入口；不新增 `TASK.md` 或 `HANDOFF.md`，临时交接内容并入本文件。
 8. `outputs/`、`dist/` 已被 gitignore；提交时显式列出文件，禁止 `git add -A`。
 
-## 当前状态（2026-11-26）
+## 当前状态（2026-11-27）
 
-- 最近功能提交：`91b28d1 feat: add cron and polkit baseline checks`
-- 八类基线已全部纳入，`deferred_sheets: []`；基线版本 `2026.11.26`，规则 148 条（其中 content rules 54 条）。
-- 验证：`pytest` 310 passed；`validate-baseline` 通过；服务端只读 e2e `COLLECT_ERROR=0`（PASS 5917 / STRICTER 84 / FAIL 332 / N/A 684 / NEED_REVIEW 52）。cron 仅 PASS；polkit 无 FAIL、无 NEED_REVIEW。
-- 产物：`dist\kylin-audit.tar.gz` 已构建并通过 bundle 内基线校验。
-- 待办：仅剩桌面目标 `10.60.112.65` 的只读 e2e；当前无可用 SSH 凭据，不阻塞交付。
+- 当前 HEAD：`0c731f2 docs: consolidate agent status into AGENTS`；本轮 checker 调整尚在工作区，未提交。
+- 八类基线已全部纳入，`deferred_sheets: []`；基线版本 `2026.11.27`，规则 148 条（其中 content rules 54 条）。
+- 判定语义：已审批对象发生权限、能力、内容或执行链变化判 `FAIL`；未审批的 SUID/capability/systemd/cron 对象判 `NEED_REVIEW`；明确危险配置仍判 `FAIL`。高风险未审批 capability 在 `actual.review_priority` 标记为 `high`。
+- systemd `root_service_whitelist` 只审批 `active`、`enabled_not_running`、`generated`；`installed_not_running` 不逐项产生 finding。cron 未列出的 root 入口改为 `NEED_REVIEW`；cron 文件权限、属主、执行链和环境变量问题仍按原逻辑处理。
+- 验证：`pytest` 311 passed；`validate-baseline` 通过（SHA256 `af013943965810e8caa21e6a9a31dec3c5cf8e082168657b6148b84484fb08e4`）。服务端 e2e 证据按新逻辑离线重算：PASS 5894 / STRICTER 84 / FAIL 12 / N/A 684 / NEED_REVIEW 132；FAIL 由 332 降至 12，`systemd-0007` 由 309 FAIL 变为 69 NEED_REVIEW + 27 PASS，11 项白名单外高风险 capability 转为 NEED_REVIEW。
+- 桌面历史证据重算：总 FAIL 272→45，`systemd-0007` 227 FAIL→92 NEED_REVIEW + 33 PASS。剩余 systemd FAIL 均为明确危险配置。
+- 产物：`dist\kylin-audit.tar.gz` 已重建并通过 bundle 内基线校验（292648 bytes，SHA256 `4761F411DCF03616CD15C28292865B51309DC660F68922D73581618DF1E84B86`）。
+- 待办：仅剩桌面目标 `10.60.112.65` 的只读现场 e2e，需可用 SSH 凭据，不阻塞交付。
 - 文档：`docs/HANDOFF.md` 已移除；不再新增 `TASK.md`，后续状态在本节原地更新。

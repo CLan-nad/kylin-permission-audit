@@ -186,8 +186,8 @@ def test_root_whitelist_accepts_exact_and_wildcard_services() -> None:
         services=("systemd-journald.service", "lvm2-*.service"),
     )
     units = [
-        make_unit("systemd-journald.service"),
-        make_unit("lvm2-lvmetad.service"),
+        make_unit("systemd-journald.service", active_state="active"),
+        make_unit("lvm2-lvmetad.service", active_state="active"),
     ]
 
     findings = run_check(rule, units)
@@ -199,24 +199,27 @@ def test_root_whitelist_accepts_exact_and_wildcard_services() -> None:
     ]
 
 
-def test_root_whitelist_rejects_unknown_root_service() -> None:
+def test_root_whitelist_needs_review_for_unknown_root_service() -> None:
     rule = make_content_rule(
         "root_service_whitelist",
         services=("systemd-journald.service",),
     )
 
-    findings = run_check(rule, [make_unit("demo.service")])
+    findings = run_check(
+        rule,
+        [make_unit("demo.service", active_state="active", sub_state="running")],
+    )
 
     assert len(findings) == 1
-    assert findings[0].status is Status.FAIL
-    assert "不在 systemd 服务白名单内" in findings[0].message
-    assert findings[0].actual["exposure"] == "installed_not_running"
-    assert findings[0].actual["active_state"] == ""
+    assert findings[0].status is Status.NEED_REVIEW
+    assert "不在 systemd 服务审批白名单内" in findings[0].message
+    assert findings[0].actual["exposure"] == "active"
+    assert findings[0].actual["active_state"] == "active"
     assert findings[0].actual["unit_file_state"] == ""
     assert "services" not in findings[0].actual
 
 
-def test_root_whitelist_distinguishes_active_and_enabled_exposure() -> None:
+def test_root_whitelist_checks_only_exposed_unit_states() -> None:
     rule = make_content_rule("root_service_whitelist", services=())
     units = [
         make_unit(
@@ -237,6 +240,12 @@ def test_root_whitelist_distinguishes_active_and_enabled_exposure() -> None:
             sub_state="dead",
             unit_file_state="static",
         ),
+        make_unit(
+            "generated.service",
+            active_state="inactive",
+            sub_state="dead",
+            unit_file_state="generated",
+        ),
     ]
 
     findings = run_check(rule, units)
@@ -244,11 +253,34 @@ def test_root_whitelist_distinguishes_active_and_enabled_exposure() -> None:
     assert [finding.actual["exposure"] for finding in findings] == [
         "active",
         "enabled_not_running",
-        "installed_not_running",
+        "generated",
+    ]
+    assert [finding.status for finding in findings] == [
+        Status.NEED_REVIEW,
+        Status.NEED_REVIEW,
+        Status.NEED_REVIEW,
     ]
     assert "当前处于运行状态" in findings[0].message
     assert "已启用但当前未运行" in findings[1].message
-    assert "已安装但未运行且未处于启用状态" in findings[2].message
+    assert "由生成器产生" in findings[2].message
+    assert all(finding.resource != "static.service" for finding in findings)
+
+
+def test_root_whitelist_ignores_installed_not_running_units() -> None:
+    rule = make_content_rule("root_service_whitelist", services=())
+    unit = make_unit(
+        "static.service",
+        active_state="inactive",
+        sub_state="dead",
+        unit_file_state="static",
+    )
+
+    findings = run_check(rule, [unit])
+
+    assert len(findings) == 1
+    assert findings[0].status is Status.NOT_APPLICABLE
+    assert findings[0].actual["unit"] is None
+    assert "实际暴露" in findings[0].message
 
 
 def test_root_whitelist_skips_masked_and_non_root_units() -> None:
@@ -266,7 +298,7 @@ def test_root_whitelist_skips_masked_and_non_root_units() -> None:
     assert len(findings) == 1
     assert findings[0].status is Status.NOT_APPLICABLE
     assert findings[0].resource == "root systemd 服务"
-    assert "未采集到以 root 运行的服务" in findings[0].message
+    assert "未发现实际暴露的 root systemd 服务" in findings[0].message
 
 
 def test_root_whitelist_without_root_units_is_not_applicable() -> None:
@@ -896,7 +928,7 @@ def test_root_whitelist_ignores_bare_template_units() -> None:
     )
     units = [
         make_unit("getty@.service", template=True),
-        make_unit("systemd-journald.service"),
+        make_unit("systemd-journald.service", active_state="active"),
     ]
 
     findings = run_check(rule, units)

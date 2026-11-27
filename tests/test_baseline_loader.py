@@ -27,7 +27,7 @@ def test_load_real_json_baseline() -> None:
     baseline = load_baseline(BASELINE)
     assert baseline.sha256
     assert baseline.schema_version == 2
-    assert baseline.baseline_version == "2026.11.26"
+    assert baseline.baseline_version == "2026.11.27"
     assert baseline.source_workbook == "kylin-permission-baseline.xlsx"
     assert len(baseline.rules) == 148
     assert len(baseline.content_rules) == 54

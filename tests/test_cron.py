@@ -265,7 +265,7 @@ def test_cron_root_whitelist_passes_listed_entries() -> None:
     assert findings[0].status is Status.PASS
 
 
-def test_cron_root_whitelist_flags_unlisted_entry() -> None:
+def test_cron_root_whitelist_needs_review_for_unlisted_entry() -> None:
     entry = _entry("/etc/cron.daily/demo", kind="run_parts_script")
     rule = _rule(
         "cron_root_whitelist",
@@ -277,7 +277,7 @@ def test_cron_root_whitelist_flags_unlisted_entry() -> None:
         {"files": [entry], "path_dirs": [], "errors": []},
     )
 
-    assert findings[0].status is Status.FAIL
+    assert findings[0].status is Status.NEED_REVIEW
     assert entry["path"] in findings[0].actual["unlisted"]
 
 
