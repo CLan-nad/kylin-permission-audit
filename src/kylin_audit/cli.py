@@ -36,7 +36,7 @@ from kylin_audit.collector.collect import (
     parse_system_info,
 )
 from kylin_audit.collector.runner import LocalRunner, SSHRunner
-from kylin_audit.models import BaselineRule, Finding, Status
+from kylin_audit.models import BaselineRule, ContentRule, Finding, Status
 from kylin_audit.profiles import PROFILE_CHOICES, ProfileDetectionError, resolve_profile
 from kylin_audit.report.html_report import write_html
 from kylin_audit.report.json_report import (
@@ -74,6 +74,34 @@ def _resolve_baseline(baseline: str | None) -> tuple[Path, str]:
     target = Path(tempfile.gettempdir()) / f"kylin-audit-{EMBEDDED_BASELINE}"
     target.write_bytes(data)
     return target, f"内置基线 {EMBEDDED_BASELINE}"
+
+
+def _report_content_rules(payload: dict[str, object]) -> tuple[ContentRule, ...]:
+    """Load matching content-rule metadata for report-only baseline context."""
+    baseline = payload.get("baseline")
+    meta = baseline if isinstance(baseline, dict) else {}
+    expected = str(meta.get("sha256") or "").lower()
+    candidates: list[Path] = []
+    recorded = str(meta.get("path") or "")
+    if recorded:
+        candidate = Path(recorded)
+        if candidate.is_file():
+            candidates.append(candidate)
+    try:
+        embedded, _ = _resolve_baseline(None)
+    except click.ClickException:
+        pass
+    else:
+        if embedded not in candidates:
+            candidates.append(embedded)
+    for candidate in candidates:
+        try:
+            loaded = load_baseline(candidate)
+        except (OSError, ValueError):
+            continue
+        if not expected or loaded.sha256.lower() == expected:
+            return loaded.content_rules
+    return ()
 
 
 def _summary(findings: list[Finding]) -> dict[str, int]:
@@ -353,7 +381,9 @@ def scan(
         if not inline_evidence:
             full, _ = split_evidence(full)
         full_path = write_gzip_json(full, output / "result.full.json.gz")
-    html_path = write_html(result, output / "report.html")
+    html_path = write_html(
+        result, output / "report.html", content_rules=content_rules
+    )
     click.echo(
         f"Profile: {resolved.system_type_label} -> {resolved.reference_label} ({resolved.reference})"
     )
@@ -383,7 +413,11 @@ def report(result: str, output_format: str, output: str | None) -> None:
     payload = read_json(source)
     if output_format == "html":
         target = Path(output or Path(result).with_suffix(".html"))
-        path = write_html(payload, target)
+        path = write_html(
+            payload,
+            target,
+            content_rules=_report_content_rules(payload),
+        )
         click.echo(f"HTML report: {path}")
 
 

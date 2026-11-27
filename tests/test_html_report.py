@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from kylin_audit.models import ContentRule
 from kylin_audit.report.html_report import _actual_text, _baseline_text, write_html
 
 
@@ -359,19 +360,124 @@ def test_actual_text_shows_target_for_followed_symlink() -> None:
     assert "/run/systemd/resolve/resolv.conf" in text
 
 
-def test_baseline_text_shows_systemd_description() -> None:
+def test_baseline_text_shows_content_requirement_not_impact() -> None:
     text = _baseline_text(
         {
             "id": "systemd-0001",
+            "checker": "systemd_service",
             "check": "exec_target",
             "description": "执行目标被替换后可直接提权。",
             "services": ["*"],
         }
     )
 
-    assert "说明 执行目标被替换后可直接提权。" in text
-    assert "检查项 exec_target" in text
-    assert "服务 *" in text
+    assert "要求 主执行目标" in text
+    assert "适用全部 service" in text
+    assert "执行目标被替换后可直接提权" not in text
+    assert "检查项" not in text
+
+
+def test_baseline_text_shows_cron_scope() -> None:
+    text = _baseline_text(
+        {
+            "id": "cron-0003",
+            "checker": "cron",
+            "check": "cron_environment",
+            "description": "PATH 可被劫持时会提权。",
+            "params": {
+                "files": ["/etc/crontab", "/etc/cron.d/*"],
+                "run_parts_dirs": ["/etc/cron.daily"],
+            },
+        }
+    )
+
+    assert "要求 cron 的 PATH" in text
+    assert "范围 2 个 cron 文件模式" in text
+    assert "1 个 run-parts 目录" in text
+    assert "PATH 可被劫持时会提权" not in text
+
+
+def test_baseline_text_shows_polkit_expected_values() -> None:
+    text = _baseline_text(
+        {
+            "id": "polkit-0001",
+            "checker": "polkit",
+            "check": "polkit_action_defaults",
+            "description": "授权过宽可导致拒绝服务。",
+            "params": {
+                "component": "tuned",
+                "actions": [
+                    {
+                        "id": "com.redhat.tuned.start",
+                        "expected": {
+                            "any": "auth_admin",
+                            "inactive": "auth_admin",
+                            "active": "yes",
+                        },
+                    }
+                ],
+            },
+        }
+    )
+
+    assert "要求 action 的 any/inactive/active 默认授权" in text
+    assert "组件 tuned" in text
+    assert "审批 1 个 action" in text
+    assert "any=auth_admin/inactive=auth_admin/active=yes" in text
+    assert "授权过宽可导致拒绝服务" not in text
+
+
+def test_html_attaches_content_rule_baseline_scope(tmp_path: Path) -> None:
+    result = make_result()
+    result["summary"]["NEED_REVIEW"] = 1
+    result["findings"].append(
+        {
+            "checker": "polkit",
+            "reference": "common",
+            "resource": "polkit action defaults",
+            "baseline": {
+                "id": "polkit-0001",
+                "checker": "polkit",
+                "check": "polkit_action_defaults",
+                "description": "授权过宽会导致拒绝服务。",
+            },
+            "actual": {"component": "tuned"},
+            "status": "NEED_REVIEW",
+            "message": "需复核",
+            "evidence": None,
+        }
+    )
+    rule = ContentRule(
+        id="polkit-0001",
+        checker="polkit",
+        sheet="polkit 策略基线",
+        category="polkit",
+        reference="common",
+        check="polkit_action_defaults",
+        description="授权过宽会导致拒绝服务。",
+        services=("*",),
+        row_number=1,
+        params={
+            "component": "tuned",
+            "actions": [
+                {
+                    "id": "com.redhat.tuned.start",
+                    "expected": {
+                        "any": "auth_admin",
+                        "inactive": "auth_admin",
+                        "active": "yes",
+                    },
+                }
+            ],
+        },
+    )
+
+    path = write_html(result, tmp_path / "report.html", content_rules=[rule])
+    html = path.read_text(encoding="utf-8")
+
+    assert "组件 tuned" in html
+    assert "审批 1 个 action" in html
+    assert "any=auth_admin/inactive=auth_admin/active=yes" in html
 
 
 def test_baseline_text_summarizes_large_service_whitelist() -> None:
