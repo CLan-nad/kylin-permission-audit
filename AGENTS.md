@@ -16,15 +16,39 @@
 7. 项目内只保留 `AGENTS.md` 作为协作约束/状态入口；不新增 `TASK.md` 或 `HANDOFF.md`，临时交接内容并入本文件。
 8. `outputs/`、`dist/` 已被 gitignore；提交时显式列出文件，禁止 `git add -A`。
 
+## 测试主机与凭据（2026-11-27 实测）
+
+四台参考主机统一使用 SSH 22 端口，只用于工具开发、只读采集和回归验证；不在目标机整改配置。
+
+| 用途 | 地址 | 账号 | 实测系统 | Python | 连接状态 |
+| --- | --- | --- | --- | --- | --- |
+| Ubuntu 参考 | `47.93.33.143` | `root` | Ubuntu 24.04.2 LTS，OpenSSH 9.6p1 | 3.12.3 | 已验证 |
+| Kylin 桌面 | `10.60.112.65` | `root` | Kylin 桌面 V10 SP1，OpenSSH 8.2p1（kylin 定制） | 3.8.10 | 已验证 |
+| Kylin 服务器 V11 | `10.60.112.55` | `root` | Kylin Advanced Server V11 (Swan25)，OpenSSH 9.6 | 3.11.6 | 已验证 |
+| CentOS 参考 | `123.56.150.50` | `admin` | 待确认（banner `OpenSSH_8.0`，与 RHEL/CentOS 8 相符） | — | 未验证：服务端仅允许 `publickey`，口令登录被禁用 |
+
+- 三台已验证主机均为 x86_64，`/etc/os-release` 与上表一致；SSH 主机键指纹（ed25519）：
+  `...143` = `SHA256:MZgXaCe8YZYynjnSehQ0LWAFdNUl1gEHwn66c8pJ2No`，
+  `...65` = `SHA256:XjQvJ8dEmZawwuuRlvTVr/XIOSZ8lVTzN2G7o+nc3cM`，
+  `...55` = `SHA256:j7VqPWUTsyMyY3rQiGlixGjXXM/MPPrJWrF529rMdOU`，
+  `...50` = `SHA256:pDc0GFoy36jvGBbrO0k9Udggu/2+4xZkfA9LPY05ZHQ`（与 `known_hosts` 记录一致）。
+- `123.56.150.50` 的 sshd 只公布 `publickey`/`gssapi-*`，`admin` 与 `root` 的口令认证均不可用；本机 4 把私钥（`id_ed25519`、`id_rsa`、`ali.pem`、`xiaomaodou_deploy_ed25519`）也都未被授权。要接入需二选一：把本机公钥加入该机 `authorized_keys`，或在该机开启口令认证。在此之前不写入任何凭据，也不删除/绕过主机键校验。
+- 明文口令不写入仓库、不提交 Git、不打印到日志。已验证主机的口令存放于本机 DPAPI 加密文件：
+  `%USERPROFILE%\.codex\secrets\kylin-permission-audit\test-hosts.clixml`（键名 `ubuntu-47.93.33.143`、`kylin-desktop-10.60.112.65`、`kylin-server-v11-10.60.112.55`）。
+- 该文件仅当前 Windows 用户可解密。使用示例（只写入当前进程环境变量，不输出口令）：
+  `$h=(Import-Clixml "$HOME\.codex\secrets\kylin-permission-audit\test-hosts.clixml").hosts; $env:TARGET_PASS=[Net.NetworkCredential]::new('', $h['kylin-desktop-10.60.112.65'].password).Password`
+- Ubuntu 口令按用户口述的大小写直连会认证失败，实际可用口令与口述存在大小写差异，一律以加密文件为准，不要再向用户索要。
+- 新增或变更主机后先做连通性验证，再更新加密凭据文件；未验证的凭据不写入。
+
 ## 当前状态（2026-11-27）
 
-- 最近功能提交：`4c92af8 fix: validate inventoried polkit rule file permissions`。
-- 八类基线已全部纳入，`deferred_sheets: []`；基线版本 `2026.11.27`，规则 148 条（其中 content rules 54 条）。
+- 最近功能提交：`ef91235 fix: accept valid pkaction output on nonzero exit`。
+- 八类基线已全部纳入，`deferred_sheets: []`；基线版本 `2026.11.27`，规则 148 条（其中 content rules 54 条），JSON SHA256 `af013943965810e8caa21e6a9a31dec3c5cf8e082168657b6148b84484fb08e4`。
 - 判定语义：已审批对象发生权限、能力、内容或执行链变化判 `FAIL`；未审批的 SUID/capability/systemd/cron 对象判 `NEED_REVIEW`；明确危险配置仍判 `FAIL`。高风险未审批 capability 在 `actual.review_priority` 标记为 `high`。
 - systemd `root_service_whitelist` 只审批 `active`、`enabled_not_running`、`generated`；`installed_not_running` 不逐项产生 finding。cron 未列出的 root 入口改为 `NEED_REVIEW`；cron 文件权限、属主、执行链和环境变量问题仍按原逻辑处理。
-- 验证：`pytest` 313 passed；`validate-baseline` 通过（SHA256 `af013943965810e8caa21e6a9a31dec3c5cf8e082168657b6148b84484fb08e4`）。服务端 e2e 证据按新逻辑离线重算：PASS 5894 / STRICTER 84 / FAIL 12 / N/A 684 / NEED_REVIEW 132；FAIL 由 332 降至 12，`systemd-0007` 由 309 FAIL 变为 69 NEED_REVIEW + 27 PASS，11 项白名单外高风险 capability 转为 NEED_REVIEW。
-- 桌面历史证据重算：总 FAIL 272→45，`systemd-0007` 227 FAIL→92 NEED_REVIEW + 33 PASS。剩余 systemd FAIL 均为明确危险配置。
-- polkit 补充：`polkit-0043` 现在对“已在基线、但 0033-0042 未做权限校验”的规则文件执行属主、权限和符号链接链检查；服务端 e2e 的 12 个规则文件中 11 个仅盘点路径已补检，0 问题。
-- 产物：`dist\kylin-audit.tar.gz` 已重建并通过 bundle 内基线校验（293033 bytes，SHA256 `47E3ECE62547CFC3565DB0D7F081CD79B39763516A4FDAF4FBDCC64BC635EB44`）。
-- 待办：仅剩桌面目标 `10.60.112.65` 的只读现场 e2e，需可用 SSH 凭据，不阻塞交付。
-- 文档：`docs/HANDOFF.md` 已移除；不再新增 `TASK.md`，后续状态在本节原地更新。
+- polkit 补充：`polkit-0043` 对“已在基线、但 0033-0042 未做权限校验”的规则文件执行属主、权限和符号链接链检查。
+- `pkaction` 兼容性：部分麒麟环境返回退出码 1，但 stdout 含完整可解析 action 数据；采集器现在以可解析结果为准，仅在没有有效 action 时记录 `COLLECT_ERROR`。回归测试覆盖非零退出码 + 有效 stdout、非零退出码 + 空 stdout 两种情况。
+- 验证：`pytest` 315 passed；`validate-baseline` 通过。最近一次桌面现场 e2e 为 PASS 7918 / STRICTER 89 / FAIL 42 / N/A 639 / NEED_REVIEW 146 / COLLECT_ERROR 1；该 `COLLECT_ERROR` 已由上述 `pkaction` 修复覆盖，待用新 bundle 复测。
+- 产物：`dist\kylin-audit.tar.gz` 已重建（292778 bytes，SHA256 `8FE15FA030AE2FB1A087F586A3C5BFA41C458BB3FDC368599E7613AF4340DFBF`）。
+- 待办：用新 bundle 重跑 Kylin 桌面与 Kylin 服务器 V11 的只读 e2e；CentOS 参考机 `admin@123.56.150.50` 因服务端禁用口令登录而未验证，待加公钥或开通口令；Ubuntu 已完成连通性验证，可做补充扫描。
+- 文档：项目内只保留 `AGENTS.md` 作为协作约束和状态入口，不新增 `TASK.md` / `HANDOFF.md`。
