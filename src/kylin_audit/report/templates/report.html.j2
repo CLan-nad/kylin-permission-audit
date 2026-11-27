@@ -31,6 +31,7 @@
     code { white-space: pre-wrap; word-break: break-all; }
     .muted { color: #666; }
     .cell-label { color: #555; font-weight: 600; }
+    .baseline-cell { white-space: pre-line; line-height: 1.55; }
     .finding-impact { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #ddd; color: #333; }
   </style>
 </head>
@@ -56,7 +57,7 @@
             <tr>
               <td>{{ finding.checker_label }}</td>
               <td><code>{{ finding.resource }}</code></td>
-              <td>{{ finding.baseline_text }}</td>
+              <td class="baseline-cell">{{ finding.baseline_text }}</td>
               <td>{{ finding.actual_text }}</td>
               <td>
                 <div><span class="cell-label">判定：</span>{{ finding.message_text }}</div>

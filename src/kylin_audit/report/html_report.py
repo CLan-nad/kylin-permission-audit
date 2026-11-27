@@ -73,59 +73,53 @@ _IMPACT_FALLBACKS = {
 
 _CONTENT_REQUIREMENTS = {
     ("systemd_service", "exec_target"): (
-        "主执行目标、解释器、脚本及其祖先目录必须由可信账户拥有，"
-        "且不能被非特权用户写入或替换。"
+        "执行目标、解释器、脚本及祖先目录必须归属可信账户，且不可被非特权用户改写",
     ),
     ("systemd_service", "auxiliary_exec"): (
-        "ExecStartPre/Post、ExecReload、ExecStop 等生命周期命令及其执行链"
-        "必须不可被非特权用户改写。"
+        "ExecStartPre/Post、ExecReload、ExecStop 等生命周期命令及其执行链必须不可被非特权用户改写",
     ),
     ("systemd_service", "shell_interpolation"): (
-        "Exec* 不得通过 sh -c 执行外部可控的动态插值；动态脚本或解释器"
-        "必须确认输入边界。"
+        "Exec* 不得通过 sh -c 执行外部可控的动态插值",
+        "动态脚本或解释器必须确认输入边界",
     ),
     ("systemd_service", "environment"): (
-        "EnvironmentFile、WorkingDirectory、RootDirectory/RootImage 等引用"
-        "必须安全；可写环境文件或工作目录不得进入 root 服务执行链。"
+        "EnvironmentFile、WorkingDirectory 不得指向非特权用户可写位置",
+        "RootDirectory/RootImage 无法静态确认时必须复核",
     ),
     ("systemd_service", "directories_umask"): (
-        "运行时、状态、缓存、日志和 ReadWritePaths 等目录必须归属安全且不可被"
-        "非特权用户写入；服务 UMask 必须屏蔽属组和其他用户写权限。"
+        "运行时、状态、缓存、日志及 ReadWritePaths 目录不得被非特权用户写入",
+        "UMask 必须屏蔽属组和其他用户写权限",
     ),
     ("systemd_service", "identity_capabilities"): (
-        "高风险 AmbientCapabilities 不得使用；其他 AmbientCapabilities 必须"
-        "逐项审批并确认必要性。"
+        "不得使用高风险 AmbientCapabilities",
+        "其他 AmbientCapabilities 必须逐项审批",
     ),
     ("systemd_service", "root_service_whitelist"): (
-        "仅 active、enabled_not_running、generated 的 root service 纳入审批；"
-        "未列入白名单的服务入口必须人工复核。"
+        "仅 active、enabled_not_running、generated 的 root service 纳入审批",
+        "未列入白名单的服务入口必须人工复核",
     ),
     ("cron", "cron_exec_chain"): (
-        "cron 文件、run-parts 目录、被调用脚本/解释器及其祖先目录必须不可被"
-        "非特权用户写入或替换。"
+        "cron 文件、run-parts 目录及调用脚本/解释器的执行链不得被非特权用户改写",
     ),
     ("cron", "cron_referenced_objects"): (
-        "root 任务引用的配置、脚本和插件对象不得位于共享可写路径，且其执行链"
-        "必须不可被非特权用户改写。"
+        "root 任务引用的配置、脚本和插件不得位于共享可写路径",
     ),
     ("cron", "cron_environment"): (
-        "cron 的 PATH 与加载器相关环境变量不得指向非特权用户可写目录，"
-        "也不得使用空项、相对目录或可被劫持的值。"
+        "PATH 和加载器变量不得指向非特权用户可写目录、空项或相对目录",
     ),
     ("cron", "cron_root_whitelist"): (
-        "root 定时任务入口必须属于已审批白名单；未列入入口必须复核，"
-        "明确危险的配置仍判失败。"
+        "root 定时任务入口必须属于已审批白名单",
+        "未列入入口必须复核",
     ),
     ("polkit", "polkit_action_defaults"): (
-        "action 的 any/inactive/active 默认授权不得宽于基线审批值。"
+        "action 默认授权不得宽于审批值",
     ),
     ("polkit", "polkit_rule_files"): (
-        "规则文件及其符号链接链必须由 root 拥有、非 root 用户不可写，"
-        "且最终类型为普通文件。"
+        "规则文件及符号链接链必须由 root 拥有且非 root 不可写",
+        "最终类型必须为普通文件",
     ),
     ("polkit", "polkit_action_inventory"): (
-        "未列入审批且 allow_any 为 yes/auth_self/auth_self_keep 的 action "
-        "必须复核来源和默认授权。"
+        "宽松的未审批 action 必须复核来源和默认授权",
     ),
 }
 
@@ -149,9 +143,9 @@ def _content_scope_parts(baseline: dict[str, Any]) -> list[str]:
         actions = params.get("actions")
         actions = actions if isinstance(actions, list) else []
         if component:
-            parts.append(f"组件 {component}")
+            parts.append(f"组件：{component}")
         if actions:
-            parts.append(f"审批 {len(actions)} 个 action")
+            parts.append(f"审批：{len(actions)} 个 action")
         expected: list[str] = []
         for action in actions:
             if not isinstance(action, dict):
@@ -159,15 +153,14 @@ def _content_scope_parts(baseline: dict[str, Any]) -> list[str]:
             values = action.get("expected")
             if not isinstance(values, dict):
                 continue
-            rendered = "/".join(
-                f"{name}={values[name]}"
-                for name in ("any", "inactive", "active")
-                if values.get(name) is not None
-            )
-            if rendered and rendered not in expected:
-                expected.append(rendered)
+            for name in ("any", "inactive", "active"):
+                if values.get(name) is None:
+                    continue
+                rendered = f"{name}={values[name]}"
+                if rendered not in expected:
+                    expected.append(rendered)
         if expected:
-            parts.append("审批值 " + "；".join(expected))
+            parts.append("期望：\n" + "\n".join(expected))
     elif check == "polkit_rule_files":
         component = str(params.get("component") or "").strip()
         raw_paths = params.get("paths")
@@ -175,20 +168,20 @@ def _content_scope_parts(baseline: dict[str, Any]) -> list[str]:
             str(item) for item in raw_paths if isinstance(item, str)
         ] if isinstance(raw_paths, list) else []
         if component:
-            parts.append(f"组件 {component}")
+            parts.append(f"组件：{component}")
         if paths:
-            parts.append(f"审批文件 {_preview_paths(paths)}")
+            parts.append(f"审批文件：{_preview_paths(paths)}")
         if params.get("inventory") is True:
-            parts.append("同时盘点基线外规则文件")
+            parts.append("同时盘点：基线外规则文件")
     elif check == "polkit_action_inventory":
-        parts.append("范围 pkaction 全量 action")
+        parts.append("范围：pkaction 全量 action")
     elif checker == "cron":
         files = params.get("files")
         run_parts_dirs = params.get("run_parts_dirs")
         if isinstance(files, list):
-            parts.append(f"范围 {len(files)} 个 cron 文件模式")
+            parts.append(f"范围：{len(files)} 个 cron 文件模式")
         if isinstance(run_parts_dirs, list):
-            parts.append(f"{len(run_parts_dirs)} 个 run-parts 目录")
+            parts.append(f"run-parts：{len(run_parts_dirs)} 个目录")
     return parts
 
 
@@ -197,55 +190,62 @@ def _kind_label(kind: Any) -> str:
 
 
 def _baseline_text(baseline: dict[str, Any]) -> str:
-    parts: list[str] = []
+    lines: list[str] = []
     owner = baseline.get("owner")
     group = baseline.get("group")
     if owner or group:
         group_text = group or '-'
         if baseline.get("group_policy") == "no_write":
             group_text = f"{group_text}（属组允许只读差异）"
-        parts.append(f"属主 {owner or '-'}:{group_text}")
+        lines.append(f"属主：{owner or '-'}:{group_text}")
     modes = " / ".join(
         f"{_kind_label(item.get('kind'))} {item.get('mode')}"
         + ("（允许额外 x 位）" if item.get("allow_extra_exec") else "")
         for item in baseline.get("modes", [])
     )
     if modes:
-        parts.append(f"权限位 {modes}")
+        lines.append(f"权限：{modes}")
     managed_targets = baseline.get("managed_targets") or []
     if managed_targets:
         targets = " / ".join(
             f"{item.get('path')}（期望 {item.get('owner') or '-'}:{item.get('group') or '-'}）"
             for item in managed_targets
         )
-        parts.append(f"托管目标 {targets}")
+        lines.append(f"托管目标：{targets}")
     capabilities = ", ".join(baseline.get("capabilities") or [])
     if capabilities:
-        parts.append(f"权能 {capabilities}")
+        lines.append(f"权能：{capabilities}")
     directives = ", ".join(baseline.get("directives") or [])
     if directives:
-        parts.append(f"指令 {directives}")
-    requirement = str(baseline.get("requirement") or "").strip()
-    if not requirement:
-        requirement = _CONTENT_REQUIREMENTS.get(
-            (
-                str(baseline.get("checker") or ""),
-                str(baseline.get("check") or ""),
-            ),
-            "",
-        )
-    if requirement:
-        parts.append(f"要求 {requirement.rstrip('。；; ')}")
-    parts.extend(_content_scope_parts(baseline))
+        lines.append(f"指令：{directives}")
+
+    requirements = _CONTENT_REQUIREMENTS.get(
+        (
+            str(baseline.get("checker") or ""),
+            str(baseline.get("check") or ""),
+        ),
+        (),
+    )
+    if not requirements:
+        raw_requirement = str(baseline.get("requirement") or "").strip()
+        if raw_requirement:
+            requirements = tuple(
+                item.strip()
+                for item in raw_requirement.replace("\n", "；").split("；")
+                if item.strip()
+            )
+    lines.extend(requirements)
+    lines.extend(_content_scope_parts(baseline))
+
     services = baseline.get("services") or []
     if services:
         if services == ["*"]:
-            parts.append("适用全部 service")
+            lines.append("范围：全部 service")
         elif len(services) <= 6:
-            parts.append("服务白名单 " + ", ".join(str(item) for item in services))
+            lines.append("服务白名单：" + "、".join(str(item) for item in services))
         else:
-            parts.append(f"服务白名单 {len(services)} 项")
-    return "；".join(parts) or "-"
+            lines.append(f"服务白名单：{len(services)} 项")
+    return "\n".join(lines) or "-"
 
 
 def _actual_text(actual: dict[str, Any]) -> str:

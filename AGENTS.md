@@ -49,9 +49,9 @@
 - cron：未列出的 root 入口判 `NEED_REVIEW`；权限、属主、执行链和环境变量仍按原逻辑。
 - polkit：`0043` 盘点规则文件，`0044` 盘点未列入 action；`pkaction` 返回码 1 但 stdout 可解析不算采集失败。
 - 已完成兼容：cron `shlex`、systemd 相对 `WorkingDirectory`、DAC/systemd 去重、设备组权限语义、`ssh-agent` 组别名、Python 3.6 采集。
-- 报告：HTML“基线”列显示规则要求、审批范围和期望值，不再混入风险说明或内部 `check` 标识；风险说明只保留在“判定与影响”。
+- 报告：HTML“基线”列按行显示属主/权限、规则要求、范围、组件、审批值和期望值，不再用分号拼接；不混入风险说明或内部 `check` 标识，风险说明只保留在“判定与影响”。
 - 验证：`pytest` 354 passed，`validate-baseline` 通过；systemd 降噪功能提交 `f7ad6f8`。
-- bundle：`dist\kylin-audit.tar.gz`，300506 bytes，SHA256 `06EF47935A10B43F84E0CE1C4B45F53976E9FC35B0CBB0FF353FABC389CEB13F`。
+- bundle：`dist\kylin-audit.tar.gz`，300129 bytes，SHA256 `8A05DD0247B3D3277AE4DE77C765BE12C9CA7FE7E8EED1DDF5830A1E4EC294D4`。
 - 最新回归（四台现场 e2e，PASS/STRICTER/FAIL/N/A/NEED_REVIEW/COLLECT_ERROR）：Ubuntu `3649/8/8/11/26/0`；CentOS `2456/28/4/19/20/0`；Kylin V11 `5895/84/11/17/52/0`；Kylin 桌面 `7928/92/39/31/49/0`。
 - 降噪前历史回归：Ubuntu `3649/8/8/562/86/0`；CentOS `2456/28/4/380/65/0`；Kylin V11 `5895/84/11/684/132/0`；Kylin 桌面 `7928/92/39/629/148/0`；四台 systemd NEED_REVIEW 合计 `344 -> 60`、N/A `2177 -> 0`。降噪后报告目录：`outputs/upstream-ubuntu-noise-r1`、`outputs/upstream-centos-noise-r1`、`outputs/kylin-server-noise-r1`、`outputs/kylin-desktop-noise-r1`。
 

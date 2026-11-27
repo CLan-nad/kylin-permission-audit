@@ -371,8 +371,10 @@ def test_baseline_text_shows_content_requirement_not_impact() -> None:
         }
     )
 
-    assert "要求 主执行目标" in text
-    assert "适用全部 service" in text
+    assert "执行目标、解释器、脚本及祖先目录" in text
+    assert "范围：全部 service" in text
+    assert "\n" in text
+    assert "；" not in text
     assert "执行目标被替换后可直接提权" not in text
     assert "检查项" not in text
 
@@ -391,9 +393,10 @@ def test_baseline_text_shows_cron_scope() -> None:
         }
     )
 
-    assert "要求 cron 的 PATH" in text
-    assert "范围 2 个 cron 文件模式" in text
-    assert "1 个 run-parts 目录" in text
+    assert "PATH 和加载器变量" in text
+    assert "范围：2 个 cron 文件模式" in text
+    assert "run-parts：1 个目录" in text
+    assert "\n" in text
     assert "PATH 可被劫持时会提权" not in text
 
 
@@ -420,10 +423,11 @@ def test_baseline_text_shows_polkit_expected_values() -> None:
         }
     )
 
-    assert "要求 action 的 any/inactive/active 默认授权" in text
-    assert "组件 tuned" in text
-    assert "审批 1 个 action" in text
-    assert "any=auth_admin/inactive=auth_admin/active=yes" in text
+    assert "action 默认授权不得宽于审批值" in text
+    assert "组件：tuned" in text
+    assert "审批：1 个 action" in text
+    assert "期望：\nany=auth_admin\ninactive=auth_admin\nactive=yes" in text
+    assert "\n" in text
     assert "授权过宽可导致拒绝服务" not in text
 
 
@@ -475,9 +479,9 @@ def test_html_attaches_content_rule_baseline_scope(tmp_path: Path) -> None:
     path = write_html(result, tmp_path / "report.html", content_rules=[rule])
     html = path.read_text(encoding="utf-8")
 
-    assert "组件 tuned" in html
-    assert "审批 1 个 action" in html
-    assert "any=auth_admin/inactive=auth_admin/active=yes" in html
+    assert "组件：tuned" in html
+    assert "审批：1 个 action" in html
+    assert "期望：\nany=auth_admin\ninactive=auth_admin\nactive=yes" in html
 
 
 def test_baseline_text_summarizes_large_service_whitelist() -> None:
@@ -489,7 +493,7 @@ def test_baseline_text_summarizes_large_service_whitelist() -> None:
         }
     )
 
-    assert "服务白名单 10 项" in text
+    assert "服务白名单：10 项" in text
 
 
 def test_actual_text_shows_systemd_issue_details() -> None:
