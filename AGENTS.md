@@ -45,16 +45,17 @@
 
 - 基线 `2026.11.27`：150 条事实规则 + 55 条 content 规则 = 205 条，`deferred_sheets: []`；SHA256 `30bfe7932f2dae339b6325453ff758d11a6b882168a307bddc4656cf0fe8dd30`。
 - 判定：已审批对象变化判 `FAIL`；未审批的 SUID/capability/systemd/cron 对象判 `NEED_REVIEW`；明确危险配置仍判 `FAIL`。
-- systemd：`0001-0006` 逐 service；同规则下无意义 N/A 聚合为一条规则级 N/A，`path_missing` 仅记为不可判定而不报 `NEED_REVIEW`；`0007` 只核对 `active`/`enabled_not_running`/`generated` 的 root service，未审批项聚合为一条 `NEED_REVIEW`（前 30 个明细）；DAC 已审批路径不重复报错。
+- systemd：`0001-0006` 逐 service；同规则下无意义 N/A 聚合为一条规则级 N/A，`path_missing` 仅记为不可判定而不报 `NEED_REVIEW`；`0006` 仅对非 root 服务（含 `DynamicUser`）的能力判 `NEED_REVIEW`，高风险能力显示为“潜在风险”，root 服务能力仅记录、不单独产生异常；`0007` 只核对 `active`/`enabled_not_running`/`generated` 的 root service，未审批项聚合为一条 `NEED_REVIEW`（前 30 个明细）；DAC 已审批路径不重复报错。
 - cron：未列出的 root 入口判 `NEED_REVIEW`；权限、属主、执行链和环境变量仍按原逻辑。
 - polkit：`0043` 盘点规则文件，`0044` 盘点未列入 action；`pkaction` 返回码 1 但 stdout 可解析不算采集失败。
 - 已完成兼容：cron `shlex`、systemd 相对 `WorkingDirectory`、DAC/systemd 去重、设备组权限语义、`ssh-agent` 组别名、Python 3.6 采集。
-- 报告：HTML“基线”列按行显示属主/权限、规则要求、范围、组件、审批值和期望值，不再用分号拼接；不混入风险说明或内部 `check` 标识，风险说明只保留在“判定与影响”。
+- 报告：HTML“基线”列按行显示属主/权限、规则要求、组件、审批值和期望值，不再显示“范围：全部 service”或用分号拼接；systemd 目录规则显式列出 `RuntimeDirectory`、`StateDirectory`、`CacheDirectory`、`LogsDirectory`、`ReadWritePaths`，仅显示命中字段对应要求，`UMask` 独立显示；实测列只列事实，风险说明仅保留在“影响”列。
 - 报告状态标签：`NEED_REVIEW` 显示为“潜在风险”（原名“需复核”），`NOT_APPLICABLE` 显示为“未涉及”（原名“不适用”）；采集/判定文案统一用“需确认来源”，报告里不再出现“需复核”字样。
-- 验证：`pytest` 354 passed，`validate-baseline` 通过；systemd 降噪功能提交 `f7ad6f8`。
-- bundle：`dist\kylin-audit.tar.gz`，301374 bytes，SHA256 `6A58129B5D57948B3F47066CF36E33A32BF5788014A68B00E043381B3FC9347D`。
-- 最新回归（四台现场 e2e，PASS/STRICTER/FAIL/N/A/NEED_REVIEW/COLLECT_ERROR）：Ubuntu `3649/8/8/11/26/0`；CentOS `2456/28/4/19/20/0`；Kylin V11 `5895/84/11/17/52/0`；Kylin 桌面 `7928/92/39/31/49/0`。
-- 降噪前历史回归：Ubuntu `3649/8/8/562/86/0`；CentOS `2456/28/4/380/65/0`；Kylin V11 `5895/84/11/684/132/0`；Kylin 桌面 `7928/92/39/629/148/0`；四台 systemd NEED_REVIEW 合计 `344 -> 60`、N/A `2177 -> 0`。降噪后报告目录：`outputs/upstream-ubuntu-noise-r1`、`outputs/upstream-centos-noise-r1`、`outputs/kylin-server-noise-r1`、`outputs/kylin-desktop-noise-r1`。
+- 验证：`pytest` 362 passed，`validate-baseline` 通过；systemd 降噪提交 `f7ad6f8`，能力口径与报告文案提交 `af08797`。
+- bundle：`dist\kylin-audit.tar.gz`，302012 bytes，SHA256 `19E979AC7A55D2468919F2777861846D830CBF7E1EE70F206AA3D1345CB59979`。
+- 最新回归（四台现场 e2e，PASS/STRICTER/FAIL/N/A/NEED_REVIEW/COLLECT_ERROR）：Ubuntu `3652/8/5/11/27/0`；CentOS `2457/28/2/19/21/0`；Kylin V11 `5897/84/8/17/53/0`；Kylin 桌面 `7932/92/36/31/48/0`。
+- 降噪前历史回归：Ubuntu `3649/8/8/562/86/0`；CentOS `2456/28/4/380/65/0`；Kylin V11 `5895/84/11/684/132/0`；Kylin 桌面 `7928/92/39/629/148/0`；四台 systemd NEED_REVIEW 合计 `344 -> 60`、N/A `2177 -> 0`。历史报告目录：`outputs/upstream-ubuntu-noise-r1`、`outputs/upstream-centos-noise-r1`、`outputs/kylin-server-noise-r1`、`outputs/kylin-desktop-noise-r1`。
+- 口径调整后报告目录：`outputs/upstream-ubuntu-wording-r1`、`outputs/upstream-centos-wording-r1`、`outputs/kylin-server-wording-r1`、`outputs/kylin-desktop-wording-r1`。
 
 ## 已知真实问题
 
@@ -62,8 +63,9 @@
 
 - Kylin 桌面 `polkit-0018`：`udisks2.encrypted-unlock-system/active` 实际 `yes`，基线要求 `auth_admin_keep`。
 - Kylin 桌面 `polkit-0043`：4 个规则文件未入基线，待确认来源和内容。
-- Ubuntu 保留 FAIL：`/dev/btrfs-control`、`/dev/console`、`/dev/vfio/vfio`、PackageKit/fwupd polkit、e2scrub/xfs_scrub capability。
-- CentOS 保留 FAIL：`cloud-config.target`/`cloud-init.target 0664`、rngd `cap_sys_admin`。
+- systemd 保留 FAIL：Ubuntu 0；CentOS 0；Kylin V11 `accounts-daemon.service`（`systemd-0005`）、`qemu-pr-helper.service`（`systemd-0004`）；Kylin 桌面 `e2scrub@.service`、`e2scrub_reap.service`（均 `systemd-0004`）。
+- Ubuntu 保留 FAIL：`/dev/btrfs-control`、`/dev/console`、`/dev/vfio/vfio`、PackageKit/fwupd polkit。
+- CentOS 保留 FAIL：`cloud-config.target`/`cloud-init.target` 均为 `0664`。
 
 ## 后续计划
 
@@ -71,4 +73,4 @@
 2. **修复流程**：复现并加失败测试 → 修改 collector/checker → `pytest` → `validate-baseline` → 受影响主机回归并比较 FAIL 集合 → 重建 bundle → 显式提交 → 更新本文件。
 3. **P1 可选**：polkit `.rules`/`.pkla` 内容哈希或高风险模式扫描；先确定误报接受度和每机首次审批方案。
 4. **P2 可选**：CentOS 8 本机 bundle 支持（Python≥3.8）或新增参考主机；需用户授权。
-5. **暂不做**：服务器整改、`systemd-0006` 单列 `User=root`、与当前基线无关的加固建议。
+5. **暂不做**：服务器整改、与当前基线无关的加固建议。
