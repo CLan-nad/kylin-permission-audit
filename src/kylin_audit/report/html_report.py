@@ -73,7 +73,8 @@ _IMPACT_FALLBACKS = {
 
 _CONTENT_REQUIREMENTS = {
     ("systemd_service", "exec_target"): (
-        "执行目标、解释器、脚本及祖先目录必须归属可信账户，且不可被非特权用户改写",
+        "执行目标、解释器、脚本及祖先目录必须归属可信账户",
+        "执行目标及执行链不得被非特权用户改写",
     ),
     ("systemd_service", "auxiliary_exec"): (
         "ExecStartPre/Post、ExecReload、ExecStop 等生命周期命令及其执行链必须不可被非特权用户改写",
@@ -87,11 +88,11 @@ _CONTENT_REQUIREMENTS = {
         "RootDirectory/RootImage 无法静态确认时必须复核",
     ),
     ("systemd_service", "directories_umask"): (
-        "运行时、状态、缓存、日志及 ReadWritePaths 目录不得被非特权用户写入",
-        "UMask 必须屏蔽属组和其他用户写权限",
+        "RuntimeDirectory、StateDirectory、CacheDirectory、LogsDirectory、ReadWritePaths 目录不得被非特权用户写入",
+        "UMask 必须同时屏蔽属组和其他用户的写权限",
     ),
     ("systemd_service", "identity_capabilities"): (
-        "不得使用高风险 AmbientCapabilities",
+        "非 root 运行的服务不得使用高风险 AmbientCapabilities",
         "其他 AmbientCapabilities 必须逐项审批",
     ),
     ("systemd_service", "root_service_whitelist"): (
@@ -189,7 +190,10 @@ def _kind_label(kind: Any) -> str:
     return _KIND_LABELS.get(str(kind), str(kind))
 
 
-def _baseline_text(baseline: dict[str, Any]) -> str:
+def _baseline_text(
+    baseline: dict[str, Any],
+    actual: dict[str, Any] | None = None,
+) -> str:
     lines: list[str] = []
     owner = baseline.get("owner")
     group = baseline.get("group")
@@ -234,14 +238,37 @@ def _baseline_text(baseline: dict[str, Any]) -> str:
                 for item in raw_requirement.replace("\n", "；").split("；")
                 if item.strip()
             )
+    if str(baseline.get("check") or "") == "directories_umask" and actual:
+        directory_fields = {
+            "RuntimeDirectory",
+            "StateDirectory",
+            "CacheDirectory",
+            "LogsDirectory",
+            "ReadWritePaths",
+        }
+        hit_fields: list[str] = []
+        field = actual.get("field")
+        if field:
+            hit_fields.append(str(field))
+        issues = actual.get("issues")
+        if isinstance(issues, list):
+            hit_fields.extend(
+                str(item.get("field") or "")
+                for item in issues
+                if isinstance(item, dict)
+            )
+        directory_hit = any(item in directory_fields for item in hit_fields)
+        umask_hit = any(item.lower() == "umask" for item in hit_fields)
+        if directory_hit and not umask_hit:
+            requirements = requirements[:1]
+        elif umask_hit and not directory_hit:
+            requirements = requirements[1:2]
     lines.extend(requirements)
     lines.extend(_content_scope_parts(baseline))
 
     services = baseline.get("services") or []
-    if services:
-        if services == ["*"]:
-            lines.append("范围：全部 service")
-        elif len(services) <= 6:
+    if services and services != ["*"]:
+        if len(services) <= 6:
             lines.append("服务白名单：" + "、".join(str(item) for item in services))
         else:
             lines.append(f"服务白名单：{len(services)} 项")
@@ -335,26 +362,72 @@ def _actual_text(actual: dict[str, Any]) -> str:
         count = len(entries) if isinstance(entries, list) else (actual.get("count") or 0)
         return f"命中：{count} 条"
     if "unit" in actual or "services" in actual:
-        lines = []
-        if actual.get("unit"):
-            lines.append(f"服务：{actual['unit']}")
-        if actual.get("field"):
-            lines.append(f"字段：{actual['field']}")
-        if actual.get("path"):
-            lines.append(f"路径：{actual['path']}")
-        if actual.get("issue"):
-            lines.append(f"问题：{actual['issue']}")
-        if actual.get("user") or actual.get("group"):
-            lines.append(f"运行身份：{actual.get('user') or '-'}:{actual.get('group') or '-'}")
-        capabilities = ", ".join(actual.get("capabilities") or [])
-        if capabilities:
-            lines.append(f"能力：{capabilities}")
-        if actual.get("umask"):
-            lines.append(f"UMask：{actual['umask']}")
+        lines: list[str] = []
         issues = actual.get("issues")
-        if isinstance(issues, list) and len(issues) > 1:
-            lines.append(f"共 {len(issues)} 项问题")
-        return chr(10).join(lines) or "未提供细节"
+        if isinstance(issues, list) and issues:
+            for item in issues[:30]:
+                if not isinstance(item, dict):
+                    continue
+                field = str(item.get("field") or "")
+                path = str(item.get("path") or "")
+                issue = str(item.get("issue") or "")
+                value = str(item.get("value") or "")
+                if field and path:
+                    lines.append(f"{field}：{path}")
+                    mode = str(item.get("mode") or "")
+                    owner = str(item.get("owner") or "-")
+                    group = str(item.get("group") or "-")
+                    if mode:
+                        lines.append(f"权限：{mode} {owner}:{group}")
+                    if issue:
+                        lines.append(f"问题：{issue}")
+                elif field:
+                    text = issue or value
+                    if text:
+                        lines.append(f"{field}：{text}")
+                elif issue:
+                    lines.append(f"问题：{issue}")
+            return chr(10).join(lines) or "未提供细节"
+
+        field = str(actual.get("field") or "")
+        path = str(actual.get("path") or "")
+        issue = str(actual.get("issue") or "")
+        value = str(actual.get("value") or "")
+        if field.lower() == "umask":
+            umask = value or str(actual.get("umask") or "")
+            if umask:
+                lines.append(f"UMask：{umask}")
+            if issue:
+                lines.append(f"问题：{issue}")
+            return chr(10).join(lines) or "未提供细节"
+        if field == "AmbientCapabilities":
+            user = str(actual.get("user") or "")
+            group = str(actual.get("group") or "")
+            if user:
+                lines.append(f"运行身份：{user}" + (f":{group}" if group else ""))
+            capabilities = ", ".join(actual.get("capabilities") or [])
+            if capabilities:
+                lines.append(f"AmbientCapabilities：{capabilities}")
+            if issue:
+                lines.append(f"问题：{issue}")
+            return chr(10).join(lines) or "未提供细节"
+        if path:
+            lines.append(f"{field}：{path}" if field else f"路径：{path}")
+            mode = str(actual.get("mode") or "")
+            owner = str(actual.get("owner") or "-")
+            group = str(actual.get("group") or "-")
+            if mode:
+                lines.append(f"权限：{mode} {owner}:{group}")
+            elif owner != "-" or group != "-":
+                lines.append(f"属主：{owner}:{group}")
+            if issue:
+                lines.append(f"问题：{issue}")
+            return chr(10).join(lines)
+        if field:
+            return f"{field}：{issue or value or '-'}"
+        if issue:
+            return f"问题：{issue}"
+        return "未提供细节"
     lines = [
         f"属主：{actual.get('owner') or '-'}:{actual.get('group') or '-'}",
         f"权限：{actual.get('mode', '-')}（{_kind_label(actual.get('kind'))}）",
@@ -441,7 +514,10 @@ def _display_finding(finding: dict[str, Any]) -> dict[str, Any]:
         "status_label": STATUS_LABELS.get(
             finding.get("status", ""), finding.get("status", "")
         ),
-        "baseline_text": _baseline_text(finding.get("baseline") or {}),
+        "baseline_text": _baseline_text(
+            finding.get("baseline") or {},
+            finding.get("actual") or {},
+        ),
         "actual_text": _actual_text(finding.get("actual") or {}),
         "message_text": str(finding.get("message") or "").replace("。；", "；"),
         "impact_text": impact_text,

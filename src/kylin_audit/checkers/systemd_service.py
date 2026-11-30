@@ -388,17 +388,29 @@ class _UnitResult:
         field: object = "",
         path: object = "",
         issue: object = "",
+        owner: object = "",
+        group: object = "",
+        mode: object = "",
+        value: object = "",
     ) -> None:
         if not message:
             return
         self.statuses.append(status)
         if message not in self.messages:
             self.messages.append(message)
-        detail = {
+        detail: dict[str, object] = {
             "field": str(field or ""),
             "path": str(path or ""),
             "issue": str(issue or message),
         }
+        for key, item in (
+            ("owner", owner),
+            ("group", group),
+            ("mode", mode),
+            ("value", value),
+        ):
+            if item not in ("", None):
+                detail[key] = str(item)
         if detail not in self.details:
             self.details.append(detail)
 
@@ -423,6 +435,9 @@ class _UnitResult:
             "path": first.get("path") or None,
             "issue": first.get("issue") or None,
         }
+        for key in ("owner", "group", "mode", "value"):
+            if first.get(key):
+                actual[key] = first[key]
         if len(self.details) > 1:
             actual["issues"] = list(self.details[:30])
         actual.update(self.extra)
@@ -662,25 +677,40 @@ def _check_resources(
                     )
                 else:
                     problems.append(f"属主为 {owner}，不是 root")
-        if mode & 0o002:
-            problems.append(f"权限位 {mode:04o} 允许其他用户写入")
-        if mode & 0o020:
-            if _is_service_specific_group(unit, str(resource.get("group") or "")):
-                result.add(
-                    Status.NEED_REVIEW,
-                    f"{path} 权限位 {mode:04o} 允许服务专用组 "
-                    f"{resource.get('group')} 写入；需确认组成员范围和服务对该路径的信任边界",
-                    field=field,
-                    path=path,
-                )
-            else:
-                problems.append(f"权限位 {mode:04o} 允许属组或其他用户写入")
-        if problems:
+        mode_text = format(mode, "04o")
+        group_name = str(resource.get("group") or "")
+        group_writable = bool(mode & 0o020)
+        other_writable = bool(mode & 0o002)
+        if group_writable and _is_service_specific_group(unit, group_name):
             result.add(
-                Status.FAIL,
-                f"{path} " + "，".join(problems),
+                Status.NEED_REVIEW,
+                f"{path} 权限位 {mode_text} 允许服务专用组 "
+                f"{group_name} 写入；需确认组成员范围和服务对该路径的信任边界",
                 field=field,
                 path=path,
+                issue=f"权限位 {mode_text} 允许服务专用组 {group_name} 写入，需确认信任边界",
+                owner=owner,
+                group=group_name,
+                mode=mode_text,
+            )
+            group_writable = False
+        if group_writable and other_writable:
+            problems.append(f"权限位 {mode_text} 允许属组和其他用户写入")
+        elif group_writable:
+            problems.append(f"权限位 {mode_text} 允许属组写入")
+        elif other_writable:
+            problems.append(f"权限位 {mode_text} 允许其他用户写入")
+        if problems:
+            issue = "，".join(problems)
+            result.add(
+                Status.FAIL,
+                f"{path} {issue}",
+                field=field,
+                path=path,
+                issue=issue,
+                owner=owner,
+                group=group_name,
+                mode=mode_text,
             )
 
 
@@ -848,7 +878,8 @@ def _check_directories_umask(
                 Status.NEED_REVIEW,
                 f"UMask 无法解析为八进制值：{umask}",
                 field="UMask",
-                issue=umask,
+                issue="无法解析为八进制值",
+                value=umask,
             )
         else:
             result.extra["umask"] = format(mode, "04o")
@@ -857,7 +888,8 @@ def _check_directories_umask(
                     Status.FAIL,
                     f"UMask {umask} 未同时屏蔽属组和其他用户的写权限",
                     field="UMask",
-                    issue=umask,
+                    issue="未同时屏蔽属组和其他用户的写权限",
+                    value=format(mode, "04o"),
                 )
     else:
         result.relevant()
@@ -896,21 +928,28 @@ def _check_identity_capabilities(rule: ContentRule, unit: dict[str, object]) -> 
             "capabilities": capabilities,
         }
     )
-    high_risk = [item for item in capabilities if item in _HIGH_RISK_CAPABILITIES]
-    if high_risk:
-        result.add(
-            Status.FAIL,
-            "AmbientCapabilities 含高风险能力：" + ", ".join(high_risk),
-            field="AmbientCapabilities",
-            issue=", ".join(high_risk),
-        )
-    elif capabilities:
-        result.add(
-            Status.NEED_REVIEW,
-            "AmbientCapabilities 含非白名单能力，需确认必要性：" + ", ".join(capabilities),
-            field="AmbientCapabilities",
-            issue=", ".join(capabilities),
-        )
+    if not _unit_is_root(unit):
+        high_risk = [
+            item for item in capabilities if item in _HIGH_RISK_CAPABILITIES
+        ]
+        if high_risk:
+            result.add(
+                Status.NEED_REVIEW,
+                "AmbientCapabilities 含高风险能力，需确认必要性："
+                + ", ".join(high_risk),
+                field="AmbientCapabilities",
+                issue="含高风险能力，需确认必要性",
+                value=", ".join(capabilities),
+            )
+        elif capabilities:
+            result.add(
+                Status.NEED_REVIEW,
+                "AmbientCapabilities 含非白名单能力，需确认必要性："
+                + ", ".join(capabilities),
+                field="AmbientCapabilities",
+                issue="含非白名单能力，需确认必要性",
+                value=", ".join(capabilities),
+            )
     return result.finish(
         Status.PASS,
         "运行身份和 AmbientCapabilities 未发现高风险配置。",

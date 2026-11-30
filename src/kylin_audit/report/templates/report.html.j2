@@ -33,7 +33,8 @@
     .cell-label { color: #555; font-weight: 600; }
     .baseline-cell { white-space: pre-line; line-height: 1.55; }
     .actual-cell { white-space: pre-line; line-height: 1.55; }
-    .finding-impact { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #ddd; color: #333; }
+    .finding-impact { color: #333; }
+    .collect-error { color: #9f1d20; margin-bottom: 6px; }
   </style>
 </head>
 <body>
@@ -47,7 +48,7 @@
     <div class="group-body">
       <table>
         <thead>
-          <tr><th>类型</th><th>资源</th><th>基线</th><th>实测</th><th>判定与影响</th></tr>
+          <tr><th>类型</th><th>资源</th><th>基线</th><th>实测</th><th>影响</th></tr>
         </thead>
         <colgroup>
           <col style="width: 12%"><col style="width: 27%"><col style="width: 19%">
@@ -61,7 +62,9 @@
               <td class="baseline-cell">{{ finding.baseline_text }}</td>
               <td class="actual-cell">{{ finding.actual_text }}</td>
               <td>
-                <div><span class="cell-label">判定：</span>{{ finding.message_text }}</div>
+                {% if finding.status == "COLLECT_ERROR" and finding.message_text %}
+                <div class="collect-error">{{ finding.message_text }}</div>
+                {% endif %}
                 <div class="finding-impact">
                   <span class="cell-label">{{ finding.impact_label }}：</span>{{ finding.impact_text }}
                 </div>

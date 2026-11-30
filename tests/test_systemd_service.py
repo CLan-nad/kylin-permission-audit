@@ -635,7 +635,7 @@ def test_missing_auxiliary_exec_is_not_applicable() -> None:
     ("mode", "owner", "expected", "message"),
     [
         (0o755, "root", Status.PASS, ""),
-        (0o775, "root", Status.FAIL, "允许属组或其他用户写入"),
+        (0o775, "root", Status.FAIL, "允许属组写入"),
         (0o757, "root", Status.FAIL, "允许其他用户写入"),
         (0o755, "kylin", Status.FAIL, "不是 root"),
         (0o755, "", Status.FAIL, "属主信息缺失"),
@@ -976,7 +976,8 @@ def test_directory_group_writable_by_unrelated_group_fails() -> None:
     )
 
     assert findings[0].status is Status.FAIL
-    assert "允许属组或其他用户写入" in findings[0].message
+    assert "允许属组写入" in findings[0].message
+    assert "其他用户写入" not in findings[0].message
 
 
 def test_directory_other_writable_still_fails_for_service_user() -> None:
@@ -1089,16 +1090,16 @@ def test_umask_policy(umask, expected: Status, expected_actual) -> None:
         (None, Status.PASS),
         ("cap_net_bind_service", Status.NEED_REVIEW),
         ("cap_chown cap_net_raw", Status.NEED_REVIEW),
-        ("cap_sys_admin", Status.FAIL),
-        ("+CAP_DAC_OVERRIDE", Status.FAIL),
-        ("cap_sys_ptrace", Status.FAIL),
+        ("cap_sys_admin", Status.NEED_REVIEW),
+        ("+CAP_DAC_OVERRIDE", Status.NEED_REVIEW),
+        ("cap_sys_ptrace", Status.NEED_REVIEW),
     ],
 )
 def test_identity_capabilities(capabilities, expected: Status) -> None:
     fields = {"User": ["demo"], "Group": ["demo"], "DynamicUser": ["no"]}
     if capabilities:
         fields["AmbientCapabilities"] = [capabilities]
-    unit = make_unit(fields=fields)
+    unit = make_unit(fields=fields, root=False)
 
     findings = run_check(make_content_rule("identity_capabilities"), [unit])
 
@@ -1113,6 +1114,107 @@ def test_identity_capabilities(capabilities, expected: Status) -> None:
         ]
     else:
         assert finding.actual["capabilities"] == []
+
+
+def test_identity_capabilities_root_service_records_only() -> None:
+    unit = make_unit(
+        fields={
+            "User": ["root"],
+            "AmbientCapabilities": ["cap_sys_admin cap_sys_rawio"],
+        },
+        root=True,
+    )
+
+    findings = run_check(make_content_rule("identity_capabilities"), [unit])
+
+    finding = findings[0]
+    assert finding.status is Status.PASS
+    assert finding.actual["user"] == "root"
+    assert finding.actual["capabilities"] == ["cap_sys_admin", "cap_sys_rawio"]
+
+
+def test_identity_capabilities_dynamic_user_high_risk_needs_review() -> None:
+    unit = make_unit(
+        fields={
+            "User": ["root"],
+            "DynamicUser": ["yes"],
+            "AmbientCapabilities": ["cap_sys_admin"],
+        },
+        root=False,
+    )
+
+    findings = run_check(make_content_rule("identity_capabilities"), [unit])
+
+    finding = findings[0]
+    assert finding.status is Status.NEED_REVIEW
+    assert finding.actual["dynamic_user"] == "yes"
+    assert "含高风险能力，需确认必要性" in finding.message
+
+
+def test_directory_world_and_group_writable_uses_one_problem_statement() -> None:
+    unit = make_unit(fields={"User": ["root"], "UMask": ["0022"]})
+    resource = make_resource(
+        path="/var/lib/demo",
+        owner="root",
+        group="root",
+        mode=0o1777,
+        kind="dir",
+        refs=[
+            {
+                "unit": "demo.service",
+                "field": "StateDirectory",
+                "role": "directory",
+                "scope": "directories_umask",
+                "relation": "self",
+            }
+        ],
+    )
+
+    findings = run_check(
+        make_content_rule("directories_umask"),
+        [unit],
+        [resource],
+    )
+
+    finding = findings[0]
+    assert finding.status is Status.FAIL
+    assert finding.message.count("权限位 1777") == 1
+    assert "允许属组和其他用户写入" in finding.message
+    assert "属组或其他用户" not in finding.message
+
+
+def test_directory_finding_actual_contains_permission_facts() -> None:
+    unit = make_unit(fields={"User": ["root"], "UMask": ["0022"]})
+    resource = make_resource(
+        path="/var/lib/AccountsService",
+        owner="root",
+        group="root",
+        mode=0o775,
+        kind="dir",
+        refs=[
+            {
+                "unit": "demo.service",
+                "field": "StateDirectory",
+                "role": "directory",
+                "scope": "directories_umask",
+                "relation": "self",
+            }
+        ],
+    )
+
+    findings = run_check(
+        make_content_rule("directories_umask"),
+        [unit],
+        [resource],
+    )
+
+    finding = findings[0]
+    assert finding.actual["field"] == "StateDirectory"
+    assert finding.actual["path"] == "/var/lib/AccountsService"
+    assert finding.actual["owner"] == "root"
+    assert finding.actual["group"] == "root"
+    assert finding.actual["mode"] == "0775"
+    assert finding.actual["issue"] == "权限位 0775 允许属组写入"
 
 
 def test_issue_and_resource_failures_use_highest_status() -> None:
@@ -1145,7 +1247,8 @@ def test_issue_and_resource_failures_use_highest_status() -> None:
     finding = findings[0]
     assert finding.status is Status.FAIL
     assert "无法静态确认" in finding.message
-    assert "允许属组或其他用户写入" in finding.message
+    assert "允许属组写入" in finding.message
+    assert "其他用户写入" not in finding.message
     assert len(finding.actual["issues"]) == 2
 
 

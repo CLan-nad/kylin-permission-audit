@@ -71,9 +71,10 @@ def test_html_skips_passed_findings(tmp_path: Path) -> None:
     html = path.read_text(encoding="utf-8")
 
     assert "/etc/shadow" in html
-    assert "mode too wide" in html
+    assert "权限：0644" in html
     assert "。；" not in html
-    assert "判定与影响" in html
+    assert "<th>影响</th>" in html
+    assert "判定：" not in html
     assert "影响（基线 dac-0010）" in html
     assert "口令散列可被读取时" in html
     assert "/usr/bin/passwd" not in html
@@ -374,7 +375,7 @@ def test_baseline_text_shows_content_requirement_not_impact() -> None:
     )
 
     assert "执行目标、解释器、脚本及祖先目录" in text
-    assert "范围：全部 service" in text
+    assert "范围：全部 service" not in text
     assert "\n" in text
     assert "；" not in text
     assert "执行目标被替换后可直接提权" not in text
@@ -501,26 +502,120 @@ def test_baseline_text_summarizes_large_service_whitelist() -> None:
 def test_actual_text_shows_systemd_issue_details() -> None:
     text = _actual_text(
         {
-            "unit": "demo.service",
-            "field": "ExecStart",
-            "path": "/usr/bin/demo",
-            "issue": "script_writable",
-            "user": "root",
+            "unit": "accounts-daemon.service",
+            "field": "StateDirectory",
+            "path": "/var/lib/AccountsService",
+            "issue": "权限位 0775 允许属组写入",
+            "owner": "root",
             "group": "root",
-            "capabilities": ["cap_sys_admin"],
-            "umask": "0000",
-            "issues": ["script_writable", "environment_file_writable"],
+            "mode": "0775",
         }
     )
 
-    assert "服务：demo.service" in text
-    assert "字段：ExecStart" in text
-    assert "路径：/usr/bin/demo" in text
-    assert "问题：script_writable" in text
-    assert "运行身份：root:root" in text
-    assert "能力：cap_sys_admin" in text
-    assert "UMask：0000" in text
-    assert "共 2 项问题" in text
+    assert text.splitlines() == [
+        "StateDirectory：/var/lib/AccountsService",
+        "权限：0775 root:root",
+        "问题：权限位 0775 允许属组写入",
+    ]
+    assert "服务：" not in text
+
+
+def test_actual_text_shows_multiple_systemd_issues() -> None:
+    text = _actual_text(
+        {
+            "unit": "systemd-journald@.service",
+            "issues": [
+                {
+                    "field": "RuntimeDirectory",
+                    "issue": "服务生成目录名含说明符或通配符，无法静态确认",
+                },
+                {
+                    "field": "LogsDirectory",
+                    "issue": "服务生成目录名含说明符或通配符，无法静态确认",
+                },
+            ],
+        }
+    )
+
+    assert "RuntimeDirectory：服务生成目录名含说明符或通配符，无法静态确认" in text
+    assert "LogsDirectory：服务生成目录名含说明符或通配符，无法静态确认" in text
+    assert "共 2 项问题" not in text
+
+
+def test_actual_text_shows_umask_and_identity_facts() -> None:
+    umask_text = _actual_text(
+        {
+            "unit": "demo.service",
+            "field": "UMask",
+            "value": "0002",
+            "issue": "未同时屏蔽属组和其他用户的写权限",
+            "umask": "0002",
+        }
+    )
+    assert umask_text.splitlines() == [
+        "UMask：0002",
+        "问题：未同时屏蔽属组和其他用户的写权限",
+    ]
+
+    identity_text = _actual_text(
+        {
+            "unit": "demo.service",
+            "field": "AmbientCapabilities",
+            "value": "cap_sys_admin, cap_sys_rawio",
+            "issue": "含高风险能力，需确认必要性",
+            "user": "nobody",
+            "group": "",
+            "dynamic_user": "no",
+            "capabilities": ["cap_sys_admin", "cap_sys_rawio"],
+        }
+    )
+    assert identity_text.splitlines() == [
+        "运行身份：nobody",
+        "AmbientCapabilities：cap_sys_admin, cap_sys_rawio",
+        "问题：含高风险能力，需确认必要性",
+    ]
+
+
+def test_baseline_text_shows_only_hit_directories_requirement() -> None:
+    baseline = {
+        "id": "systemd-0005",
+        "checker": "systemd_service",
+        "check": "directories_umask",
+        "services": ["*"],
+    }
+    actual = {
+        "unit": "accounts-daemon.service",
+        "field": "StateDirectory",
+        "path": "/var/lib/AccountsService",
+        "issue": "权限位 0775 允许属组写入",
+    }
+
+    text = _baseline_text(baseline, actual)
+
+    assert "RuntimeDirectory、StateDirectory、CacheDirectory、LogsDirectory、ReadWritePaths" in text
+    assert "ReadWritePaths 目录不得被非特权用户写入" in text
+    assert "UMask 必须" not in text
+    assert "范围：全部 service" not in text
+
+
+def test_baseline_text_shows_only_hit_umask_requirement() -> None:
+    baseline = {
+        "id": "systemd-0005",
+        "checker": "systemd_service",
+        "check": "directories_umask",
+        "services": ["*"],
+    }
+    actual = {
+        "unit": "demo.service",
+        "field": "UMask",
+        "value": "0002",
+        "issue": "未同时屏蔽属组和其他用户的写权限",
+    }
+
+    text = _baseline_text(baseline, actual)
+
+    assert "UMask 必须同时屏蔽属组和其他用户的写权限" in text
+    assert "RuntimeDirectory" not in text
 
 
 def test_html_explains_systemd_collection_error(tmp_path: Path) -> None:
