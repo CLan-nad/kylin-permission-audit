@@ -98,7 +98,7 @@ def test_html_groups_non_actionable_statuses_collapsed(tmp_path: Path) -> None:
             "checker": "dac",
             "reference": "centos",
             "resource": "/etc/dnf",
-            "baseline": {"mode": "0755", "note": "该危害不应出现在不适用结果中。"},
+            "baseline": {"mode": "0755", "note": "该危害不应出现在无此项结果中。"},
             "actual": {},
             "status": "NOT_APPLICABLE",
             "message": "目标系统未匹配到该基线资源。",
@@ -110,9 +110,9 @@ def test_html_groups_non_actionable_statuses_collapsed(tmp_path: Path) -> None:
     html = path.read_text(encoding="utf-8")
 
     assert '<details class="status-group" data-status="NOT_APPLICABLE">' in html
-    assert "不适用 1 项" not in html
+    assert "无此项 1 项" not in html
     assert ">1 项</span>" in html
-    assert "该危害不应出现在不适用结果中" not in html
+    assert "该危害不应出现在无此项结果中" not in html
     assert "其他检查记录" in html
     assert "不计入需关注项" in html
 

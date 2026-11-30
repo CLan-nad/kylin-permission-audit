@@ -16,7 +16,7 @@ STATUS_LABELS = {
     "PASS": "通过",
     "STRICTER": "更严格",
     "FAIL": "不合规",
-    "NOT_APPLICABLE": "不适用",
+    "NOT_APPLICABLE": "无此项",
     "NEED_REVIEW": "潜在风险",
     "COLLECT_ERROR": "采集失败",
 }
