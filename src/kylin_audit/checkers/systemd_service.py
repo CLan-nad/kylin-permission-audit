@@ -1030,7 +1030,7 @@ def _check_root_whitelist(
             exposure_counts[exposure] = exposure_counts.get(exposure, 0) + 1
         details = [_root_unit_detail(unit) for unit in unapproved_units[:30]]
         total = len(unapproved_units)
-        message = f"发现 {total} 个未列入 systemd 服务审批白名单的 root 服务，需复核来源和用途。"
+        message = f"发现 {total} 个未列入 systemd 服务审批白名单的 root 服务，需确认来源和用途。"
         if exposure_counts.get("active"):
             message += f"其中 {exposure_counts['active']} 个当前处于运行状态。"
         findings.append(

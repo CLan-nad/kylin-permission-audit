@@ -519,7 +519,7 @@ def test_suid_checker_rejects_extra_resource() -> None:
     ]
     findings = check_suid([rule], actual, "ubuntu")
     assert findings[0].status is Status.NEED_REVIEW
-    assert "需复核发行版差异" in findings[0].message
+    assert "需确认来源：发行版差异" in findings[0].message
     assert findings[0].reference == "ubuntu"
     assert findings[1].status is Status.PASS
 

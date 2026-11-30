@@ -78,11 +78,11 @@ def check_capabilities(
                 message = (
                     "【高优先级】文件权能不在白名单内且包含高风险权能："
                     + ", ".join(high_risk)
-                    + "，需复核。"
+                    + "，需确认来源。"
                 )
             else:
                 message = (
-                    "文件权能不在白名单内，需复核发行版差异、镜像层或自研组件。"
+                    "文件权能不在白名单内，需确认来源：发行版差异、镜像层或自研组件。"
                 )
             findings.append(
                 Finding(

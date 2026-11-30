@@ -17,7 +17,7 @@ STATUS_LABELS = {
     "STRICTER": "更严格",
     "FAIL": "不合规",
     "NOT_APPLICABLE": "不适用",
-    "NEED_REVIEW": "需复核",
+    "NEED_REVIEW": "潜在风险",
     "COLLECT_ERROR": "采集失败",
 }
 
@@ -251,42 +251,120 @@ def _baseline_text(baseline: dict[str, Any]) -> str:
 def _actual_text(actual: dict[str, Any]) -> str:
     if not actual:
         return "不存在"
+    if "flagged_count" in actual and "actions" in actual:
+        lines = [
+            f"Action 总数：{actual['actions']}",
+            f"已列入：{actual.get('known', 0)} 个",
+            f"未列入：{actual.get('unlisted', 0)} 个",
+            f"其中宽松：{actual['flagged_count']} 个",
+        ]
+        flagged = actual.get("flagged") or []
+        if flagged:
+            lines.append("示例：")
+            show = flagged[:5]
+            for f in show:
+                aid = f.get("action", "?")
+                av = f.get("any", "?")
+                lines.append(f"  {aid}  any={av}")
+            if len(flagged) > len(show):
+                lines.append(f"  ...等 {len(flagged)} 个")
+        return chr(10).join(lines)
+    if "violation_count" in actual and "actions" in actual:
+        lines = [f"组件：{actual.get('component', '-')}"]
+        lines.append(f"Action：{actual['actions']} 个")
+
+        violations = actual.get("violations") or []
+        vc = actual.get("violation_count", len(violations))
+        if violations:
+            lines.append(f"违规：{vc} 个")
+            show = violations[:5]
+            for v in show:
+                aid = v.get("action", "?")
+                ctx = v.get("context", "?")
+                exp = v.get("expected", "?")
+                act = v.get("actual", "?")
+                lines.append(f"  {aid}/{ctx}  期望 {exp}  实际 {act}")
+            if vc > len(show):
+                lines.append(f"  ...等 {vc} 个")
+
+        missing = actual.get("missing") or []
+        mc = actual.get("missing_count", len(missing))
+        if missing:
+            lines.append(f"缺失：{mc} 个")
+            show = missing[:5]
+            for m in show:
+                lines.append(f"  {m}")
+            if mc > len(show):
+                lines.append(f"  ...等 {mc} 个")
+
+        sc = actual.get("stricter_count", 0)
+        if sc:
+            lines.append(f"更严格：{sc} 个（权限比基线紧，不构成风险）")
+        return chr(10).join(lines)
+    if "exists" in actual and "path" in actual:
+        status = "存在" if actual.get("exists") else "不存在"
+        chain = actual.get("chain") or []
+        chain_text = f"（{len(chain)} 层链接）" if chain else ""
+        lines = [f"路径：{actual['path']}", f"状态：{status}{chain_text}"]
+        if actual.get("owner") or actual.get("group"):
+            lines.append(f"属主：{actual.get('owner') or '-'}:{actual.get('group') or '-'}")
+        if actual.get("mode"):
+            lines.append(f"权限：{actual['mode']}（{_kind_label(actual.get('kind'))}）")
+        problems = actual.get("problems") or []
+        if problems:
+            lines.append(f"问题：{'、'.join(problems)}")
+        return chr(10).join(lines)
+    if "root_service_count" in actual:
+        lines = [
+            f"Root 服务：{actual['root_service_count']} 个",
+            f"已审批：{actual['approved_count']} 个",
+            f"未审批：{actual['unapproved_count']} 个",
+        ]
+        exposure = actual.get("exposure_counts")
+        if isinstance(exposure, dict):
+            parts = [f"{k}：{v}" for k, v in exposure.items()]
+            lines.append(f"暴露面：{' / '.join(parts)}")
+        return chr(10).join(lines)
+    if "unlisted_count" in actual:
+        return chr(10).join([
+            f"入口：{actual.get('entries', 0)} 个",
+            f"未列入：{actual['unlisted_count']} 个",
+        ])
     if "entries" in actual and "mode" not in actual:
-        return f"命中 {actual.get('count', 0)} 条指令"
+        entries = actual.get("entries")
+        count = len(entries) if isinstance(entries, list) else (actual.get("count") or 0)
+        return f"命中：{count} 条"
     if "unit" in actual or "services" in actual:
-        parts: list[str] = []
+        lines = []
         if actual.get("unit"):
-            parts.append(f"服务 {actual['unit']}")
+            lines.append(f"服务：{actual['unit']}")
         if actual.get("field"):
-            parts.append(f"字段 {actual['field']}")
+            lines.append(f"字段：{actual['field']}")
         if actual.get("path"):
-            parts.append(f"路径 {actual['path']}")
+            lines.append(f"路径：{actual['path']}")
         if actual.get("issue"):
-            parts.append(f"问题 {actual['issue']}")
+            lines.append(f"问题：{actual['issue']}")
         if actual.get("user") or actual.get("group"):
-            parts.append(
-                f"运行身份 {actual.get('user') or '-'}:{actual.get('group') or '-'}"
-            )
+            lines.append(f"运行身份：{actual.get('user') or '-'}:{actual.get('group') or '-'}")
         capabilities = ", ".join(actual.get("capabilities") or [])
         if capabilities:
-            parts.append(f"能力 {capabilities}")
+            lines.append(f"能力：{capabilities}")
         if actual.get("umask"):
-            parts.append(f"UMask {actual['umask']}")
+            lines.append(f"UMask：{actual['umask']}")
         issues = actual.get("issues")
         if isinstance(issues, list) and len(issues) > 1:
-            parts.append(f"共 {len(issues)} 项问题")
-        return "；".join(parts) or "未提供细节"
-    parts = [
-        f"属主 {actual.get('owner') or '-'}:{actual.get('group') or '-'}",
-        f"权限 {actual.get('mode')}（{_kind_label(actual.get('kind'))}）",
+            lines.append(f"共 {len(issues)} 项问题")
+        return chr(10).join(lines) or "未提供细节"
+    lines = [
+        f"属主：{actual.get('owner') or '-'}:{actual.get('group') or '-'}",
+        f"权限：{actual.get('mode', '-')}（{_kind_label(actual.get('kind'))}）",
     ]
     capabilities = ", ".join(actual.get("capabilities") or [])
     if capabilities:
-        parts.append(f"权能 {capabilities}")
+        lines.append(f"权能：{capabilities}")
     if actual.get("target"):
-        parts.append(f"链接目标 {actual['target']}")
-    return "，".join(parts)
-
+        lines.append(f"链接目标：{actual['target']}")
+    return chr(10).join(lines)
 
 def _mode_has_group_or_other_write(actual: dict[str, Any]) -> bool:
     try:

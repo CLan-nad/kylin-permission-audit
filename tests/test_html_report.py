@@ -343,6 +343,7 @@ def test_actual_text_shows_symlink_target() -> None:
 
     assert "符号链接" in text
     assert "/opt/example.service" in text
+    assert "\n" in text
 
 
 def test_actual_text_shows_target_for_followed_symlink() -> None:
@@ -358,6 +359,7 @@ def test_actual_text_shows_target_for_followed_symlink() -> None:
 
     assert "文件" in text
     assert "/run/systemd/resolve/resolv.conf" in text
+    assert "\n" in text
 
 
 def test_baseline_text_shows_content_requirement_not_impact() -> None:
@@ -511,13 +513,13 @@ def test_actual_text_shows_systemd_issue_details() -> None:
         }
     )
 
-    assert "服务 demo.service" in text
-    assert "字段 ExecStart" in text
-    assert "路径 /usr/bin/demo" in text
-    assert "问题 script_writable" in text
-    assert "运行身份 root:root" in text
-    assert "能力 cap_sys_admin" in text
-    assert "UMask 0000" in text
+    assert "服务：demo.service" in text
+    assert "字段：ExecStart" in text
+    assert "路径：/usr/bin/demo" in text
+    assert "问题：script_writable" in text
+    assert "运行身份：root:root" in text
+    assert "能力：cap_sys_admin" in text
+    assert "UMask：0000" in text
     assert "共 2 项问题" in text
 
 

@@ -86,7 +86,7 @@ def check_suid(
                     actual=actual_dict(resource),
                     status=Status.NEED_REVIEW,
                     message=(
-                        "SUID/SGID 资源不在白名单内，需复核发行版差异、"
+                        "SUID/SGID 资源不在白名单内，需确认来源：发行版差异、"
                         "镜像层或自研组件。"
                     ),
                 )

@@ -50,12 +50,15 @@
 - polkit：`0043` 盘点规则文件，`0044` 盘点未列入 action；`pkaction` 返回码 1 但 stdout 可解析不算采集失败。
 - 已完成兼容：cron `shlex`、systemd 相对 `WorkingDirectory`、DAC/systemd 去重、设备组权限语义、`ssh-agent` 组别名、Python 3.6 采集。
 - 报告：HTML“基线”列按行显示属主/权限、规则要求、范围、组件、审批值和期望值，不再用分号拼接；不混入风险说明或内部 `check` 标识，风险说明只保留在“判定与影响”。
+- 报告状态标签：`NEED_REVIEW` 显示为“潜在风险”（原名“需复核”，2026-11-30 改名）；采集/判定文案统一用“需确认来源”，报告里不再出现“需复核”字样。
 - 验证：`pytest` 354 passed，`validate-baseline` 通过；systemd 降噪功能提交 `f7ad6f8`。
-- bundle：`dist\kylin-audit.tar.gz`，300129 bytes，SHA256 `8A05DD0247B3D3277AE4DE77C765BE12C9CA7FE7E8EED1DDF5830A1E4EC294D4`。
+- bundle：`dist\kylin-audit.tar.gz`，301435 bytes，SHA256 `46883F99BAA97FB85CE5EFFFD09B556A16B492F4BB1C13B42401766B4853103F`。
 - 最新回归（四台现场 e2e，PASS/STRICTER/FAIL/N/A/NEED_REVIEW/COLLECT_ERROR）：Ubuntu `3649/8/8/11/26/0`；CentOS `2456/28/4/19/20/0`；Kylin V11 `5895/84/11/17/52/0`；Kylin 桌面 `7928/92/39/31/49/0`。
 - 降噪前历史回归：Ubuntu `3649/8/8/562/86/0`；CentOS `2456/28/4/380/65/0`；Kylin V11 `5895/84/11/684/132/0`；Kylin 桌面 `7928/92/39/629/148/0`；四台 systemd NEED_REVIEW 合计 `344 -> 60`、N/A `2177 -> 0`。降噪后报告目录：`outputs/upstream-ubuntu-noise-r1`、`outputs/upstream-centos-noise-r1`、`outputs/kylin-server-noise-r1`、`outputs/kylin-desktop-noise-r1`。
 
 ## 已知真实问题
+
+- 组可写（`0664` 等）项仍判 `FAIL`：权限位确实比基线宽松，属事实成立；是否可被非特权用户利用取决于属组成员，报告按“潜在风险”交人工复核，不按组成员自动降级（2026-11-30 用户决定不改代码）。V11 `nftables.service`、CentOS `cloud-config.target`/`cloud-init.target` 属此类；`/dev/vfio/vfio 0666`、桌面 `/ 0775` 需真处理。
 
 - Kylin 桌面 `polkit-0018`：`udisks2.encrypted-unlock-system/active` 实际 `yes`，基线要求 `auth_admin_keep`。
 - Kylin 桌面 `polkit-0043`：4 个规则文件未入基线，待确认来源和内容。
