@@ -16,6 +16,26 @@
     .NOT_APPLICABLE { color: #6c757d; }
     .NEED_REVIEW { color: #d63384; }
     .COLLECT_ERROR { color: #fd7e14; }
+    .gate-block { border: 2px solid #ddd; border-radius: 8px; padding: 16px 20px; margin: 18px 0; display: flex; align-items: center; gap: 16px; }
+    .gate-block.pass { border-color: #198754; background: #f0faf5; }
+    .gate-block.fail { border-color: #dc3545; background: #fff5f5; }
+    .gate-badge { font-size: 28px; font-weight: 700; padding: 8px 18px; border-radius: 6px; color: #fff; }
+    .gate-badge.pass { background: #198754; }
+    .gate-badge.fail { background: #dc3545; }
+    .gate-detail { font-size: 14px; line-height: 1.6; }
+    .gate-detail .reason-list { margin: 4px 0 0; padding-left: 20px; font-size: 13px; }
+    .gate-detail .reason-list li { margin: 2px 0; }
+    .acct-block { border: 1px solid #ddd; border-radius: 6px; padding: 12px 16px; margin: 12px 0; background: #fafafa; }
+    .acct-block summary { cursor: pointer; font-weight: 600; user-select: none; }
+    .acct-block .acct-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; margin-top: 8px; }
+    .acct-block .acct-item { padding: 6px; background: #fff; border: 1px solid #eee; border-radius: 4px; font-size: 13px; }
+    .agg-block { border: 1px solid #ddd; border-radius: 6px; margin: 12px 0; overflow: hidden; }
+    .agg-block summary { display: flex; align-items: center; gap: 8px; padding: 10px 12px; cursor: pointer; background: #f7f7f7; user-select: none; }
+    .agg-block summary strong { font-size: 14px; }
+    .agg-block[open] > summary { border-bottom: 1px solid #ddd; }
+    .agg-count { color: #666; font-size: 13px; }
+    .agg-body { padding: 12px; overflow-x: auto; }
+
     .toolbar { display: flex; gap: 8px; margin: 12px 0 16px; }
     .toolbar button { border: 1px solid #bbb; border-radius: 5px; background: #fff; padding: 6px 12px; cursor: pointer; color: #202020; }
     .toolbar button:hover { background: #f2f2f2; }
@@ -88,11 +108,88 @@
     <div>基线版本：{{ result.baseline.version or "未记录" }}</div>
     <div>基线 SHA256：{{ result.baseline.sha256 }}</div>
   </div>
+
+  <!-- Gate Decision -->
+  <div class="gate-block {{ 'pass' if gate_decision == 'PASS' else 'fail' }}">
+    <div class="gate-badge {{ 'pass' if gate_decision == 'PASS' else 'fail' }}">{{ '✓ 通过' if gate_decision == 'PASS' else '✗ 不通过' }}</div>
+    <div class="gate-detail">
+      <strong>门禁判定：{{ '通过' if gate_decision == 'PASS' else '不通过' }}</strong>
+      （策略：{{ gate.policy_version or 'direct-privilege-v2' }}）
+      {% if gate_reason_count > 0 %}
+      <div>触发门禁的项：{{ gate_reason_count }} 条</div>
+      <ul class="reason-list">
+        {% for r in gate_reasons[:10] %}
+        <li><code>{{ r.resource }}</code> — {{ r.explanation }}</li>
+        {% endfor %}
+        {% if gate_reasons | length > 10 %}
+        <li>…另有 {{ gate_reasons | length - 10 }} 条</li>
+        {% endif %}
+      </ul>
+      {% else %}
+      <div>未发现可直接利用的权限风险</div>
+      {% endif %}
+    </div>
+  </div>
+
   <div class="summary">
     {% for item in summary_items %}
       <div><strong class="{{ item.status }}">{{ item.label }}</strong><br>{{ item.count }}</div>
     {% endfor %}
   </div>
+
+  {% if account_context.available %}
+  <details class="acct-block">
+    <summary>账号上下文（用于门禁去噪）</summary>
+    <div class="acct-grid">
+      <div class="acct-item">总用户：{{ account_context.total_users }}</div>
+      <div class="acct-item">总组：{{ account_context.total_groups }}</div>
+      <div class="acct-item">root/admin：{{ account_context.counts.root + account_context.counts.admin }}</div>
+      <div class="acct-item">普通用户：{{ account_context.counts.interactive_unprivileged }}</div>
+      <div class="acct-item">服务账号：{{ account_context.counts.service }}</div>
+    </div>
+    {% if account_context.admin_users %}
+    <div class="meta" style="margin-top:6px">管理员：{{ account_context.admin_users | join(', ') }}</div>
+    {% endif %}
+    {% if account_context.unprivileged_users %}
+    <div class="meta">普通用户：{{ account_context.unprivileged_users | join(', ') }}</div>
+    {% endif %}
+  </details>
+  {% endif %}
+
+
+  {% if aggregation %}
+  <h2>问题聚合视图</h2>
+  <p class="meta">按规则聚合同类问题，展开查看样例。</p>
+  {% for agg in aggregation %}
+  <details class="agg-block">
+    <summary>
+      <strong class="{{ agg.status }}">{{ agg.status_label }}</strong>
+      <span>{{ agg.checker_label }} · {{ agg.baseline_id }}</span>
+      <span class="agg-count">{{ agg.count }} 项</span>
+    </summary>
+    <div class="agg-body">
+      <table>
+        <thead>
+          <tr><th>资源</th><th>基线</th><th>实测</th></tr>
+        </thead>
+        <colgroup>
+          <col style="width: 25%"><col style="width: 35%"><col style="width: 40%">
+        </colgroup>
+        <tbody>
+          {% for ex in agg.examples %}
+            <tr>
+              <td><code>{{ ex.resource }}</code></td>
+              <td class="baseline-cell">{{ ex.baseline_text }}</td>
+              <td class="actual-cell">{{ ex.actual_text }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {% endfor %}
+  {% endif %}
+
   <h2>需要关注的发现</h2>
   <p class="meta">
     共检查 {{ total_count }} 项，其中 {{ passed_count }} 项通过；{{ issues | length }} 项需要关注或人工复核。

@@ -7,6 +7,7 @@ from typing import Iterable, Sequence
 
 from kylin_audit.collector.runner import Runner
 from kylin_audit.collector.scripts import (
+    ACCOUNT_SCRIPT,
     CAPABILITY_SCRIPT,
     CRON_SCRIPT,
     DEVICE_SCRIPT,
@@ -49,6 +50,8 @@ UDEV_COMMAND = "python3 - # kylin-udev-inventory"
 SYSTEMD_COMMAND = "python3 - # kylin-systemd-inventory"
 CRON_COMMAND = "python3 - # kylin-cron-inventory"
 POLKIT_COMMAND = "python3 - # kylin-polkit-inventory"
+
+ACCOUNT_COMMAND = "python3 - # kylin-account-inventory"
 
 
 def _json_resources(stdout: str) -> list[ActualResource]:
@@ -510,6 +513,24 @@ def _patterns(rules: Iterable[BaselineRule]) -> list[str]:
                 patterns.append(pattern)
     return patterns
 
+def parse_account_context(stdout: str) -> dict[str, object]:
+    """Parse the JSON output of the account inventory script."""
+    try:
+        data = json.loads(stdout)
+    except json.JSONDecodeError:
+        return {"users": {}, "groups": {}, "errors": ["account inventory: invalid JSON"]}
+    if not isinstance(data, dict):
+        return {"users": {}, "groups": {}, "errors": ["account inventory: not a dict"]}
+    result: dict[str, object] = {}
+    for key in ("users", "groups", "errors"):
+        value = data.get(key)
+        if isinstance(value, (dict, list)):
+            result[key] = value
+        else:
+            result[key] = {} if key != "errors" else [str(value)]
+    return result
+
+
 
 def collect(
     runner: Runner,
@@ -582,6 +603,11 @@ def collect(
     else:
         udev = []
 
+    # Collect account/group context for privilege-aware gate decisions
+    account_evidence = runner.run(ACCOUNT_COMMAND, input_text=ACCOUNT_SCRIPT)
+    evidence.append(account_evidence)
+    account_context = parse_account_context(account_evidence.stdout) if account_evidence.exit_code == 0 else {"users": {}, "groups": {}, "errors": [f"account inventory exit {account_evidence.exit_code}"]}
+
     return (
         system_info,
         {
@@ -593,6 +619,7 @@ def collect(
             "systemd_service": systemd,
             "cron": cron,
             "polkit": polkit,
+            "account_context": account_context,
         },
         evidence,
     )

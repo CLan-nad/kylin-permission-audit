@@ -45,15 +45,19 @@
 
 - 基线 `2026.11.27`：150 条事实规则 + 55 条 content 规则 = 205 条，`deferred_sheets: []`；SHA256 `30bfe7932f2dae339b6325453ff758d11a6b882168a307bddc4656cf0fe8dd30`。
 - 判定：已审批对象变化判 `FAIL`；未审批的 SUID/capability/systemd/cron 对象判 `NEED_REVIEW`；明确危险配置仍判 `FAIL`。
+- 门禁：`gate --result ...` 输出二值 PASS/FAIL，策略 `direct-privilege-v2`；只拦截可由非特权交互账号直接利用的提权问题。DAC/systemd 用账号上下文判断属主/属组，systemd 仅 root service，`systemd-0004` 仅 `EnvironmentFile`；polkit 不按规则 id，而按实际授权值 `yes`/`auth_self`/`auth_self_keep` 判 FAIL。
 - systemd：`0001-0006` 逐 service；同规则下无意义 N/A 聚合为一条规则级 N/A，`path_missing` 仅记为不可判定而不报 `NEED_REVIEW`；`0006` 仅对非 root 服务（含 `DynamicUser`）的能力判 `NEED_REVIEW`，高风险能力显示为“潜在风险”，root 服务能力仅记录、不单独产生异常；`0007` 只核对 `active`/`enabled_not_running`/`generated` 的 root service，未审批项聚合为一条 `NEED_REVIEW`（前 30 个明细）；DAC 已审批路径不重复报错。
 - cron：未列出的 root 入口判 `NEED_REVIEW`；权限、属主、执行链和环境变量仍按原逻辑。
 - polkit：`0043` 盘点规则文件，`0044` 盘点未列入 action；`pkaction` 返回码 1 但 stdout 可解析不算采集失败。
 - 已完成兼容：cron `shlex`、systemd 相对 `WorkingDirectory`、DAC/systemd 去重、设备组权限语义、`ssh-agent` 组别名、Python 3.6 采集。
 - 报告：HTML“基线”列按行显示属主/权限、规则要求、组件、审批值和期望值，不再显示“范围：全部 service”或用分号拼接；systemd 目录规则显式列出 `RuntimeDirectory`、`StateDirectory`、`CacheDirectory`、`LogsDirectory`、`ReadWritePaths`，仅显示命中字段对应要求，`UMask` 独立显示；实测列只列事实，风险说明仅保留在“影响”列。
+- 报告顶部显示二值门禁（PASS 绿 / FAIL 红）和门禁原因；附账号上下文与按规则聚合的“问题聚合视图”，同类问题聚合展示、保留样例。
+- 账号上下文：仅将 UID≥1000 且可登录的账号判为普通交互用户；nologin 系统账号归入服务账号，供 DAC/systemd 门禁判断属主、属组。
 - 报告状态标签：`NEED_REVIEW` 显示为“潜在风险”（原名“需复核”），`NOT_APPLICABLE` 显示为“未涉及”（原名“不适用”）；采集/判定文案统一用“需确认来源”，报告里不再出现“需复核”字样。
-- 验证：`pytest` 362 passed，`validate-baseline` 通过；systemd 降噪提交 `f7ad6f8`，能力口径与报告文案提交 `af08797`。
-- bundle：`dist\kylin-audit.tar.gz`，302012 bytes，SHA256 `19E979AC7A55D2468919F2777861846D830CBF7E1EE70F206AA3D1345CB59979`。
+- 验证：`pytest` 380 passed，`validate-baseline` 通过；systemd 降噪提交 `f7ad6f8`，能力口径与报告文案提交 `af08797`。
+- bundle：`dist\kylin-audit.tar.gz`，307614 bytes，SHA256 `F3B62E8F382B717EF08941C01E4B1F317A764828B64B34B98C40A4B82EEC8387`。
 - 最新回归（四台现场 e2e，PASS/STRICTER/FAIL/N/A/NEED_REVIEW/COLLECT_ERROR）：Ubuntu `3652/8/5/11/27/0`；CentOS `2457/28/2/19/21/0`；Kylin V11 `5897/84/8/17/53/0`；Kylin 桌面 `7932/92/36/31/48/0`。
+- 本轮 Kylin 双机门禁：Kylin 服务器 `PASS`（0 条原因）；Kylin 桌面 `FAIL`（`polkit-0018`，udisks2 加密解锁实际 `yes`）。最终报告：`outputs/kylin-server-gate-r3/report.html`、`outputs/kylin-desktop-gate-r3/report.html`。
 - 降噪前历史回归：Ubuntu `3649/8/8/562/86/0`；CentOS `2456/28/4/380/65/0`；Kylin V11 `5895/84/11/684/132/0`；Kylin 桌面 `7928/92/39/629/148/0`；四台 systemd NEED_REVIEW 合计 `344 -> 60`、N/A `2177 -> 0`。历史报告目录：`outputs/upstream-ubuntu-noise-r1`、`outputs/upstream-centos-noise-r1`、`outputs/kylin-server-noise-r1`、`outputs/kylin-desktop-noise-r1`。
 - 口径调整后报告目录：`outputs/upstream-ubuntu-wording-r1`、`outputs/upstream-centos-wording-r1`、`outputs/kylin-server-wording-r1`、`outputs/kylin-desktop-wording-r1`。
 
@@ -61,7 +65,7 @@
 
 - 组可写（`0664` 等）项仍判 `FAIL`：权限位确实比基线宽松，属事实成立；是否可被非特权用户利用取决于属组成员，报告按“潜在风险”交人工复核，不按组成员自动降级（2026-11-30 用户决定不改代码）。V11 `nftables.service`、CentOS `cloud-config.target`/`cloud-init.target` 属此类；`/dev/vfio/vfio 0666`、桌面 `/ 0775` 需真处理。
 
-- Kylin 桌面 `polkit-0018`：`udisks2.encrypted-unlock-system/active` 实际 `yes`，基线要求 `auth_admin_keep`。
+- Kylin 桌面 `polkit-0018`：`udisks2.encrypted-unlock-system/active` 实际 `yes`，基线要求 `auth_admin_keep`；已纳入 `direct-privilege-v2` 门禁，桌面报告因此判 `FAIL`，不应放行出厂。
 - Kylin 桌面 `polkit-0043`：4 个规则文件未入基线，待确认来源和内容。
 - systemd 保留 FAIL：Ubuntu 0；CentOS 0；Kylin V11 `accounts-daemon.service`（`systemd-0005`）、`qemu-pr-helper.service`（`systemd-0004`）；Kylin 桌面 `e2scrub@.service`、`e2scrub_reap.service`（均 `systemd-0004`）。
 - Ubuntu 保留 FAIL：`/dev/btrfs-control`、`/dev/console`、`/dev/vfio/vfio`、PackageKit/fwupd polkit。

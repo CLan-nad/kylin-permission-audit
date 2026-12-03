@@ -1,0 +1,247 @@
+from __future__ import annotations
+
+"""Binary PASS/FAIL gate for factory release decisions.
+
+The gate is deliberately narrower than the audit report.  A FAIL finding is
+blocking only when it directly allows an unprivileged account to modify a
+privileged execution or configuration path.
+
+Policy ``direct-privilege-v2``:
+
+* DAC and systemd findings must involve a path/field writable by a confirmed
+  interactive unprivileged account (or by every local account through the
+  other-write bit).
+* systemd findings only apply to services running as root.
+* polkit action defaults block only when the actual authorization is ``yes``,
+  ``auth_self`` or ``auth_self_keep``.  A violation of an auth_admin baseline
+  is still reported, but is not automatically a factory blocker.
+* Other FAIL findings remain valuable review signals and are intentionally not
+  promoted to the binary gate.
+"""
+
+from typing import Any
+
+DIRECT_PRIVILEGE_ALLOWLIST = {
+    # DAC: writable privileged paths
+    ("dac", "dac-0006"),
+    ("dac", "dac-0007"),
+    ("dac", "dac-0011"),
+    ("dac", "dac-0014"),
+    ("dac", "dac-0015"),
+    ("dac", "dac-0016"),
+    ("dac", "dac-0018"),
+    ("dac", "dac-0024"),
+    ("dac", "dac-0025"),
+    ("dac", "dac-0026"),
+    ("dac", "dac-0027"),
+    ("dac", "dac-0028"),
+    ("dac", "dac-0033"),
+    ("dac", "dac-0060"),
+    # systemd: root service Exec*/EnvironmentFile writable
+    ("systemd_service", "systemd-0001"),
+    ("systemd_service", "systemd-0002"),
+    ("systemd_service", "systemd-0004"),
+    # cron: exec chain / environment problems
+    ("cron", "cron-0001"),
+    ("cron", "cron-0002"),
+    ("cron", "cron-0003"),
+    # udev: external program replaceable
+    ("udev", "udev-0001"),
+}
+
+# systemd-0004 covers EnvironmentFile and WorkingDirectory.  WorkingDirectory
+# is often a shared system directory such as / or /tmp; only EnvironmentFile
+# has a direct root-code-execution path for this gate.
+_SYSTEMD_GATE_FIELDS = {"EnvironmentFile"}
+
+# Authorization values that let an unprivileged session act without an
+# administrative password.  These are direct gate candidates regardless of
+# which polkit action-default baseline rule produced the finding.
+_POLKIT_DIRECT_PERMISSIVE_VALUES = {"yes", "auth_self", "auth_self_keep"}
+
+
+def _is_interactive_unprivileged(user_info: object) -> bool:
+    """Return True only for a login-capable unprivileged account."""
+    if not isinstance(user_info, dict):
+        return False
+    if str(user_info.get("class") or "") != "interactive_unprivileged":
+        return False
+    # Older account inventories may omit is_login; keep compatibility.
+    if "is_login" in user_info and not bool(user_info.get("is_login")):
+        return False
+    return True
+
+
+def _owner_is_unprivileged(
+    owner: object,
+    account_context: dict[str, Any] | None,
+) -> bool:
+    """Return True only for a confirmed interactive unprivileged owner."""
+    owner_str = str(owner or "")
+    if not owner_str or owner_str in ("root", "0"):
+        return False
+    if account_context is None:
+        return False
+    users = account_context.get("users") or {}
+    user_info = users.get(owner_str)
+    if not isinstance(user_info, dict):
+        return False
+    return _is_interactive_unprivileged(user_info)
+
+
+def _group_contains_unprivileged(
+    group_name: object,
+    account_context: dict[str, Any] | None,
+) -> bool:
+    """Return True if a group has a confirmed interactive unprivileged member."""
+    name = str(group_name or "")
+    if not name or name in ("root", "0"):
+        return False
+    if account_context is None:
+        return False
+
+    groups = account_context.get("groups") or {}
+    users = account_context.get("users") or {}
+    group_info = groups.get(name)
+    member_names: set[str] = set()
+    if isinstance(group_info, dict):
+        raw_members = group_info.get("members") or []
+        if isinstance(raw_members, list):
+            member_names.update(str(member) for member in raw_members)
+    # Some accounts use the group as their primary group.  Such users do not
+    # appear in /etc/group gr_mem, so merge the per-user group lists as well.
+    for member, user_info in users.items():
+        if not isinstance(user_info, dict):
+            continue
+        user_groups = user_info.get("groups") or []
+        if isinstance(user_groups, list) and name in user_groups:
+            member_names.add(str(member))
+
+    for member in member_names:
+        user_info = users.get(member)
+        if _is_interactive_unprivileged(user_info):
+            return True
+    return False
+
+
+def _is_sensitive_write(
+    actual: dict[str, Any],
+    account_context: dict[str, Any] | None,
+) -> bool:
+    """Return True when an unprivileged account can write the audited object."""
+    mode_str = str(actual.get("mode") or "")
+    if not mode_str:
+        return False
+    try:
+        mode = int(mode_str, 8)
+    except (TypeError, ValueError):
+        return False
+
+    # Other-write is directly exploitable by every local account.
+    if mode & 0o002:
+        return True
+
+    # Group-write is exploitable only if the group has a confirmed interactive
+    # unprivileged member.  Privileged groups do not block the factory gate.
+    if mode & 0o020 and _group_contains_unprivileged(
+        actual.get("group"), account_context
+    ):
+        return True
+
+    # Owner-write matters only when the owner is itself unprivileged.
+    if mode & 0o200 and _owner_is_unprivileged(
+        actual.get("owner"), account_context
+    ):
+        return True
+
+    return False
+
+
+def _polkit_has_direct_permissive_violation(actual: dict[str, Any]) -> bool:
+    violations = actual.get("violations")
+    if not isinstance(violations, list):
+        return False
+    for item in violations:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("actual") or "") in _POLKIT_DIRECT_PERMISSIVE_VALUES:
+            return True
+    return False
+
+
+def _systemd_issue_actuals(actual: dict[str, Any]) -> list[dict[str, Any]]:
+    raw_issues = actual.get("issues")
+    if isinstance(raw_issues, list):
+        issues = [item for item in raw_issues if isinstance(item, dict)]
+        if issues:
+            return issues
+    return [actual]
+
+
+def evaluate_gate(
+    findings: list[dict[str, Any]],
+    account_context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Return a binary release gate decision and bounded reasons."""
+    reasons: list[dict[str, Any]] = []
+    gate_findings = [
+        f for f in findings
+        if isinstance(f, dict) and f.get("status") == "FAIL"
+    ]
+
+    for finding in gate_findings:
+        checker = str(finding.get("checker") or "")
+        baseline = finding.get("baseline") or {}
+        baseline_id = str(baseline.get("id") or "")
+        actual = finding.get("actual") or {}
+        if not isinstance(actual, dict):
+            continue
+
+        # polkit action defaults are judged by the actual authorization value,
+        # not by a fixed baseline id.  This covers all action-default rules,
+        # including components added after the original allowlist.
+        if checker == "polkit":
+            if _polkit_has_direct_permissive_violation(actual):
+                reasons.append({
+                    "checker": checker,
+                    "rule": baseline_id,
+                    "resource": str(finding.get("resource") or ""),
+                    "explanation": str(finding.get("message") or ""),
+                })
+            continue
+
+        if (checker, baseline_id) not in DIRECT_PRIVILEGE_ALLOWLIST:
+            continue
+
+        if checker == "dac":
+            if not _is_sensitive_write(actual, account_context):
+                continue
+
+        if checker == "systemd_service":
+            if actual.get("root") is not True:
+                continue
+            direct_issue = False
+            for issue in _systemd_issue_actuals(actual):
+                field = str(issue.get("field") or "")
+                if baseline_id == "systemd-0004" and field not in _SYSTEMD_GATE_FIELDS:
+                    continue
+                if _is_sensitive_write(issue, account_context):
+                    direct_issue = True
+                    break
+            if not direct_issue:
+                continue
+
+        reasons.append({
+            "checker": checker,
+            "rule": baseline_id,
+            "resource": str(finding.get("resource") or ""),
+            "explanation": str(finding.get("message") or ""),
+        })
+
+    return {
+        "decision": "FAIL" if reasons else "PASS",
+        "policy_version": "direct-privilege-v2",
+        "reason_count": len(reasons),
+        "reasons": reasons[:50],
+        "truncated": len(reasons) > 50,
+    }

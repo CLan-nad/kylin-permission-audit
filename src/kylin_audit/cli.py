@@ -38,6 +38,7 @@ from kylin_audit.collector.collect import (
 from kylin_audit.collector.runner import LocalRunner, SSHRunner
 from kylin_audit.models import BaselineRule, ContentRule, Finding, Status
 from kylin_audit.profiles import PROFILE_CHOICES, ProfileDetectionError, resolve_profile
+from kylin_audit.report.gate import evaluate_gate
 from kylin_audit.report.html_report import write_html
 from kylin_audit.report.json_report import (
     compact_result,
@@ -317,6 +318,8 @@ def scan(
     except Exception as exc:
         raise click.ClickException(f"Collection failed: {exc}") from exc
 
+    account_context = actual.pop("account_context", {"users": {}, "groups": {}, "errors": []})
+
     findings = []
     findings.extend(check_dac(grouped_rules["dac"], actual["dac"]))
     findings.extend(
@@ -346,6 +349,8 @@ def scan(
         if collection_finding is not None:
             findings.append(collection_finding)
 
+    findings_dicts = [_finding_to_dict(finding) for finding in findings]
+    gate_result = evaluate_gate(findings_dicts, account_context)
     scan_time = datetime.now(timezone.utc).isoformat()
     output = Path(output_dir or f"outputs/scan-{datetime.now().strftime('%Y%m%d-%H%M%S')}")
     host_info = dict(system_info)
@@ -363,8 +368,10 @@ def scan(
         },
         "reference": resolved.reference,
         "profile": resolved.as_report(),
+        "account_context": account_context,
         "summary": _summary(findings),
-        "findings": [_finding_to_dict(finding) for finding in findings],
+        "findings": findings_dicts,
+        "gate": gate_result,
         "evidence": [_evidence_to_dict(item) for item in evidence],
     }
     compacted = compact_result(result, keep_pass=keep_pass)
@@ -398,6 +405,20 @@ def scan(
         + ", ".join(f"{key}={value}" for key, value in result["summary"].items())
     )
 
+
+@cli.command("gate")
+@click.option("--result", required=True, type=click.Path(exists=True, dir_okay=False))
+def gate(result: str) -> None:
+    """Print binary PASS/FAIL gate decision for CI integration."""
+    payload = read_json(result)
+    findings = payload.get("findings") or []
+    account_context = payload.get("account_context") or {}
+    gate_result = evaluate_gate(findings, account_context)
+    decision = gate_result["decision"]
+    click.echo(json.dumps(gate_result, ensure_ascii=False, indent=1))
+    if decision == "FAIL":
+        raise click.ClickException("Gate: FAIL")
+    click.echo("Gate: PASS")
 
 @cli.command()
 @click.option("--result", required=True, type=click.Path(exists=True, dir_okay=False))

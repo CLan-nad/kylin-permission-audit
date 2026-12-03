@@ -441,6 +441,12 @@ class _UnitResult:
         if len(self.details) > 1:
             actual["issues"] = list(self.details[:30])
         actual.update(self.extra)
+        # Add privilege context for gate decision
+        actual["root"] = _unit_is_root(self.unit)
+        actual["run_user"] = _unit_run_user(self.unit)
+        run_group, _ = _unit_run_group(self.unit)
+        actual["run_group"] = run_group
+
         return Finding(
             checker="systemd_service",
             reference=self.rule.reference,

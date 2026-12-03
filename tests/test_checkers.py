@@ -246,8 +246,9 @@ def test_collect_keeps_partial_capability_results() -> None:
             capabilities=("cap_net_raw+ep",),
         )
     ]
-    assert evidence[-1].exit_code == 1
-    assert "Operation not permitted" in evidence[-1].stderr
+    assert any(e.command == CAPABILITY_COMMAND and e.exit_code == 1 for e in evidence)
+    cap_ev = next(e for e in evidence if e.command == CAPABILITY_COMMAND)
+    assert "Operation not permitted" in cap_ev.stderr
 
 
 def test_baseline_capability_syntax_is_normalized() -> None:

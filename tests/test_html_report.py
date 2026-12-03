@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from kylin_audit.models import ContentRule
-from kylin_audit.report.html_report import _actual_text, _baseline_text, write_html
+from kylin_audit.report.html_report import _account_summary, _actual_text, _baseline_text, write_html
 
 
 def make_result() -> dict:
@@ -74,7 +74,7 @@ def test_html_skips_passed_findings(tmp_path: Path) -> None:
     assert "权限：0644" in html
     assert "。；" not in html
     assert "<th>影响</th>" in html
-    assert "判定：" not in html
+    assert "影响（基线表）：判定：" not in html
     assert "影响（基线 dac-0010）" in html
     assert "口令散列可被读取时" in html
     assert "/usr/bin/passwd" not in html
@@ -670,3 +670,24 @@ def test_html_uses_systemd_impact_fallback(tmp_path: Path) -> None:
         "systemd 服务配置可能引入 root 代码执行、配置篡改或权限提升风险"
         in html
     )
+
+
+def test_account_summary_excludes_nologin_from_interactive_users() -> None:
+    summary = _account_summary({
+        "users": {
+            "nobody": {
+                "class": "interactive_unprivileged",
+                "is_login": False,
+                "groups": [],
+            },
+            "alice": {
+                "class": "interactive_unprivileged",
+                "is_login": True,
+                "groups": [],
+            },
+        },
+        "groups": {},
+    })
+    assert summary["counts"]["interactive_unprivileged"] == 1
+    assert summary["counts"]["service"] == 1
+    assert summary["unprivileged_users"] == ["alice"]

@@ -1185,3 +1185,71 @@ def inventory():
 
 inventory()
 """
+
+
+ACCOUNT_SCRIPT = r"""
+import json as _json
+import pwd as _pwd
+import grp as _grp
+
+def _classify():
+    data = {}
+    errors = []
+    users = {}
+    try:
+        pw_list = list(_pwd.getpwall())
+    except Exception as _exc:
+        errors.append("pwd.getpwall failed: " + str(_exc))
+        pw_list = []
+    for _pw in pw_list:
+        try:
+            _uid = int(_pw.pw_uid)
+            _gid = int(_pw.pw_gid)
+            _shell = str(_pw.pw_shell or "")
+            _is_login = bool(_shell) and not (_shell.endswith("/nologin") or _shell.endswith("/false") or _shell in ("/sbin/nologin", "/usr/sbin/nologin"))
+            _is_root = (_uid == 0)
+            if _is_root:
+                _klass = "root"
+            elif _uid < 1000 or not _is_login:
+                _klass = "service"
+            else:
+                _klass = "interactive_unprivileged"
+            users[_pw.pw_name] = {"uid": _uid, "gid": _gid, "shell": _shell, "is_root": _is_root, "is_login": _is_login, "class": _klass, "groups": []}
+        except Exception as _exc:
+            errors.append("user " + str(getattr(_pw, "pw_name", "?")) + ": " + str(_exc))
+    groups = {}
+    try:
+        gr_list = list(_grp.getgrall())
+    except Exception as _exc:
+        errors.append("grp.getgrall failed: " + str(_exc))
+        gr_list = []
+    for _gr in gr_list:
+        try:
+            _members = sorted(list(set(_gr.gr_mem or [])))
+            groups[_gr.gr_name] = {"gid": int(_gr.gr_gid), "members": _members}
+        except Exception as _exc:
+            errors.append("group " + str(getattr(_gr, "gr_name", "?")) + ": " + str(_exc))
+    for _name, _info in users.items():
+        try:
+            _primary = _grp.getgrgid(_info["gid"])
+            if _primary and _primary.gr_name not in _info["groups"]:
+                _info["groups"].append(_primary.gr_name)
+        except Exception:
+            pass
+        for _gr_name, _gr_info in groups.items():
+            if _name in _gr_info["members"] and _gr_name not in _info["groups"]:
+                _info["groups"].append(_gr_name)
+    _ADMIN_GROUPS = frozenset({"root", "sudo", "wheel", "admin"})
+    for _name, _info in users.items():
+        if _info["class"] in ("root", "service"):
+            continue
+        if _ADMIN_GROUPS.intersection(_info["groups"]):
+            _info["class"] = "admin"
+    data["users"] = users
+    data["groups"] = groups
+    data["errors"] = errors
+    return data
+
+_result = _classify()
+print(_json.dumps(_result, ensure_ascii=False))
+"""

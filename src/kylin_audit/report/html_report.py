@@ -28,6 +28,8 @@ CHECKER_LABELS = {
     "device_nodes": "设备节点权限",
     "udev": "udev 规则",
     "systemd_service": "systemd 服务配置",
+    "cron": "cron 定时任务",
+    "polkit": "polkit 策略",
     "system": "系统信息",
 }
 
@@ -68,6 +70,8 @@ _IMPACT_FALLBACKS = {
     "device_nodes": "该设备节点的属主、属组或权限位偏离基线，可能让普通用户读写设备，造成数据泄露、系统篡改或提权。",
     "udev": "udev 特殊指令可能执行可被普通用户替换的程序，或以过宽条件授予设备访问权限，严重时可导致 root 代码执行。",
     "systemd_service": "systemd 服务配置可能引入 root 代码执行、配置篡改或权限提升风险；需结合服务用途和实际暴露面评估。",
+    "cron": "cron 定时任务配置可能引入 root 代码执行或配置篡改风险；需结合任务用途和实际暴露面评估。",
+    "polkit": "polkit 策略配置可能允许非特权用户获取系统管理权限；需结合 action 用途评估。",
 }
 
 
@@ -565,6 +569,64 @@ def _issue_groups(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def _build_aggregation(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    groups = {}
+    for finding in issues:
+        checker = str(finding.get("checker") or "")
+        baseline = finding.get("baseline") or {}
+        baseline_id = str(baseline.get("id") or "")
+        agg_key = checker + "|" + baseline_id
+        if agg_key not in groups:
+            groups[agg_key] = {
+                "checker": checker,
+                "checker_label": CHECKER_LABELS.get(checker, checker),
+                "baseline_id": baseline_id,
+                "status": finding.get("status", ""),
+                "status_label": STATUS_LABELS.get(finding.get("status", ""), ""),
+                "count": 0,
+                "examples": [],
+            }
+        g = groups[agg_key]
+        g["count"] += 1
+        if len(g["examples"]) < 3:
+            g["examples"].append(_display_finding(finding))
+    return sorted(
+        groups.values(),
+        key=lambda g: (_STATUS_ORDER.get(g["status"], 9), g["checker"], g["baseline_id"]),
+    )
+
+
+def _is_interactive_user(user: object) -> bool:
+    """Return True only for a login-capable unprivileged account."""
+    if not isinstance(user, dict):
+        return False
+    if str(user.get("class") or "") != "interactive_unprivileged":
+        return False
+    if "is_login" in user and not bool(user.get("is_login")):
+        return False
+    return True
+
+
+def _account_summary(account_context: dict[str, Any] | None) -> dict[str, Any]:
+    if not account_context:
+        return {"available": False}
+    users = account_context.get("users") or {}
+    counts = {"root": 0, "admin": 0, "interactive_unprivileged": 0, "service": 0, "unknown": 0}
+    for u in users.values():
+        klass = str(u.get("class") or "unknown")
+        if klass == "interactive_unprivileged" and not _is_interactive_user(u):
+            klass = "service"
+        counts[klass] = counts.get(klass, 0) + 1
+    return {
+        "available": True,
+        "total_users": len(users),
+        "total_groups": len(account_context.get("groups") or {}),
+        "counts": counts,
+        "admin_users": [k for k, v in users.items() if str(v.get("class") or "") == "admin"][:10],
+        "unprivileged_users": [k for k, v in users.items() if _is_interactive_user(v)][:10],
+    }
+
+
 def _template_source(name: str) -> str:
     # pkgutil works both from the source tree and from inside a zipapp bundle.
     data = pkgutil.get_data("kylin_audit.report", f"templates/{name}")
@@ -619,6 +681,12 @@ def write_html(
     ]
     summary = result.get("summary", {})
     profile = result.get("profile") or {}
+
+    gate = result.get("gate") or {}
+    account_context = result.get("account_context") or {}
+    aggregation = _build_aggregation(display_issues)
+    acct = _account_summary(account_context)
+
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
@@ -633,6 +701,12 @@ def write_html(
             summary_items=summary_items,
             passed_count=summary.get("PASS", 0),
             total_count=sum(item["count"] for item in summary_items),
+            gate=gate,
+            gate_decision=gate.get("decision", "UNKNOWN"),
+            gate_reasons=gate.get("reasons", []),
+            gate_reason_count=gate.get("reason_count", 0),
+            account_context=acct,
+            aggregation=aggregation,
         ),
         encoding="utf-8",
     )
