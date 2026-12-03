@@ -51,13 +51,13 @@
 - polkit：`0043` 盘点规则文件，`0044` 盘点未列入 action；`pkaction` 返回码 1 但 stdout 可解析不算采集失败。
 - 已完成兼容：cron `shlex`、systemd 相对 `WorkingDirectory`、DAC/systemd 去重、设备组权限语义、`ssh-agent` 组别名、Python 3.6 采集。
 - 报告：HTML“基线”列按行显示属主/权限、规则要求、组件、审批值和期望值，不再显示“范围：全部 service”或用分号拼接；systemd 目录规则显式列出 `RuntimeDirectory`、`StateDirectory`、`CacheDirectory`、`LogsDirectory`、`ReadWritePaths`，仅显示命中字段对应要求，`UMask` 独立显示；实测列只列事实，风险说明仅保留在“影响”列。
-- 报告顶部显示二值门禁（PASS 绿 / FAIL 红）和门禁原因；附账号上下文与按规则聚合的“问题聚合视图”，同类问题聚合展示、保留样例。
+- 报告标题使用 `/etc/os-release` 的 `VERSION` 字段生成版本段；报告顶部显示二值门禁（PASS 绿 / FAIL 红）和阻断项编号；头部仅保留扫描时间；统计图展示通过、门禁阻断、风险提示、其他核查记录和采集异常；风险项按规则聚合为 Rxx 组，采集异常栏目即使为 0 也固定显示。
 - 账号上下文：仅将 UID≥1000 且可登录的账号判为普通交互用户；nologin 系统账号归入服务账号，供 DAC/systemd 门禁判断属主、属组。
 - 报告状态标签：`NEED_REVIEW` 显示为“潜在风险”（原名“需复核”），`NOT_APPLICABLE` 显示为“未涉及”（原名“不适用”）；采集/判定文案统一用“需确认来源”，报告里不再出现“需复核”字样。
-- 验证：`pytest` 380 passed，`validate-baseline` 通过；systemd 降噪提交 `f7ad6f8`，能力口径与报告文案提交 `af08797`。
+- 验证：`pytest` 382 passed，`validate-baseline` 通过；systemd 降噪提交 `f7ad6f8`，能力口径与报告文案提交 `af08797`。
 - bundle：`dist\kylin-audit.tar.gz`，307614 bytes，SHA256 `F3B62E8F382B717EF08941C01E4B1F317A764828B64B34B98C40A4B82EEC8387`。
 - 最新回归（四台现场 e2e，PASS/STRICTER/FAIL/N/A/NEED_REVIEW/COLLECT_ERROR）：Ubuntu `3652/8/5/11/27/0`；CentOS `2457/28/2/19/21/0`；Kylin V11 `5897/84/8/17/53/0`；Kylin 桌面 `7932/92/36/31/48/0`。
-- 本轮 Kylin 双机门禁：Kylin 服务器 `PASS`（0 条原因）；Kylin 桌面 `FAIL`（`polkit-0018`，udisks2 加密解锁实际 `yes`）。最终报告：`outputs/kylin-server-gate-r3/report.html`、`outputs/kylin-desktop-gate-r3/report.html`。
+- 本轮 Kylin 双机门禁：Kylin 服务器 `PASS`（0 条原因）；Kylin 桌面 `FAIL`（`polkit-0018`，udisks2 加密解锁实际 `yes`）。最终报告：`outputs/kylin-server-gate-r4/report.html`、`outputs/kylin-desktop-gate-r4/report.html`。
 - 降噪前历史回归：Ubuntu `3649/8/8/562/86/0`；CentOS `2456/28/4/380/65/0`；Kylin V11 `5895/84/11/684/132/0`；Kylin 桌面 `7928/92/39/629/148/0`；四台 systemd NEED_REVIEW 合计 `344 -> 60`、N/A `2177 -> 0`。历史报告目录：`outputs/upstream-ubuntu-noise-r1`、`outputs/upstream-centos-noise-r1`、`outputs/kylin-server-noise-r1`、`outputs/kylin-desktop-noise-r1`。
 - 口径调整后报告目录：`outputs/upstream-ubuntu-wording-r1`、`outputs/upstream-centos-wording-r1`、`outputs/kylin-server-wording-r1`、`outputs/kylin-desktop-wording-r1`。
 

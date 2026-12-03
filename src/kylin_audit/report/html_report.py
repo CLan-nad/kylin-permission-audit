@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import pkgutil
 import posixpath
+import re
+from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -569,31 +571,126 @@ def _issue_groups(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def _build_aggregation(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    groups = {}
-    for finding in issues:
+def _annotate_gate_findings(
+    findings: list[dict[str, Any]],
+    gate: dict[str, Any],
+) -> int:
+    """Mark displayed findings that correspond to a gate blocker."""
+    remaining: Counter[tuple[str, str, str]] = Counter()
+    reasons = gate.get("reasons") or []
+    if isinstance(reasons, list):
+        for reason in reasons:
+            if not isinstance(reason, dict):
+                continue
+            key = (
+                str(reason.get("checker") or ""),
+                str(reason.get("rule") or ""),
+                str(reason.get("resource") or ""),
+            )
+            remaining[key] += 1
+
+    blocked_count = 0
+    for finding in findings:
+        baseline = finding.get("baseline") or {}
+        key = (
+            str(finding.get("checker") or ""),
+            str(baseline.get("id") or ""),
+            str(finding.get("resource") or ""),
+        )
+        blocked = remaining[key] > 0
+        if blocked:
+            remaining[key] -= 1
+        finding["gate_blocked"] = blocked
+        finding["risk_label"] = "门禁阻断" if blocked else "风险提示"
+        if blocked:
+            blocked_count += 1
+
+    # Keep the report internally consistent if an older result has a stored
+    # gate count but no longer carries enough reason metadata to match it.
+    missing = int(gate.get("reason_count") or 0) - blocked_count
+    if missing > 0:
+        for finding in findings:
+            if missing <= 0:
+                break
+            if finding.get("gate_blocked") or finding.get("status") != "FAIL":
+                continue
+            finding["gate_blocked"] = True
+            finding["risk_label"] = "门禁阻断"
+            blocked_count += 1
+            missing -= 1
+    return blocked_count
+
+
+def _build_risk_groups(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    groups: dict[str, dict[str, Any]] = {}
+    for finding in findings:
         checker = str(finding.get("checker") or "")
         baseline = finding.get("baseline") or {}
         baseline_id = str(baseline.get("id") or "")
-        agg_key = checker + "|" + baseline_id
-        if agg_key not in groups:
-            groups[agg_key] = {
+        group_key = checker + "|" + baseline_id
+        group = groups.setdefault(
+            group_key,
+            {
                 "checker": checker,
                 "checker_label": CHECKER_LABELS.get(checker, checker),
                 "baseline_id": baseline_id,
-                "status": finding.get("status", ""),
-                "status_label": STATUS_LABELS.get(finding.get("status", ""), ""),
-                "count": 0,
-                "examples": [],
-            }
-        g = groups[agg_key]
-        g["count"] += 1
-        if len(g["examples"]) < 3:
-            g["examples"].append(_display_finding(finding))
-    return sorted(
+                "findings": [],
+                "gate_count": 0,
+                "notice_count": 0,
+            },
+        )
+        group["findings"].append(finding)
+        if finding.get("gate_blocked"):
+            group["gate_count"] += 1
+        else:
+            group["notice_count"] += 1
+
+    ordered = sorted(
         groups.values(),
-        key=lambda g: (_STATUS_ORDER.get(g["status"], 9), g["checker"], g["baseline_id"]),
+        key=lambda group: (
+            0 if group["gate_count"] else 1,
+            group["checker"],
+            group["baseline_id"],
+        ),
     )
+    for index, group in enumerate(ordered, start=1):
+        group["group_id"] = f"R{index:02d}"
+        group["is_gate"] = group["gate_count"] > 0
+        group["label"] = "门禁阻断" if group["is_gate"] else "风险提示"
+        group["badge_class"] = "gate" if group["is_gate"] else "notice"
+        group["count"] = len(group["findings"])
+    return ordered
+
+
+def _chart_data(
+    pass_count: int,
+    gate_count: int,
+    risk_count: int,
+    other_count: int,
+    error_count: int,
+) -> tuple[list[dict[str, Any]], int, str]:
+    entries = [
+        ("pass", "通过", "pass", pass_count),
+        ("gate", "门禁阻断", "gate", gate_count),
+        ("risk", "风险提示", "risk", risk_count),
+        ("other", "其他核查记录", "other", other_count),
+        ("error", "采集异常", "error", error_count),
+    ]
+    total = sum(count for _, _, _, count in entries)
+    items = []
+    for key, label, class_name, count in entries:
+        percent = (count * 100.0 / total) if total else 0.0
+        items.append(
+            {
+                "key": key,
+                "label": label,
+                "class_name": class_name,
+                "count": count,
+                "percent": f"{percent:.4f}".rstrip("0").rstrip("."),
+            }
+        )
+    pass_rate = (pass_count * 100.0 / total) if total else 0.0
+    return items, total, f"{pass_rate:.2f}".rstrip("0").rstrip(".")
 
 
 def _is_interactive_user(user: object) -> bool:
@@ -635,6 +732,26 @@ def _template_source(name: str) -> str:
     return data.decode("utf-8")
 
 
+def _report_title(result: dict[str, Any]) -> str:
+    host = result.get("host") or {}
+    profile = result.get("profile") or {}
+    flavor = {"desktop": "Desktop", "server": "Server"}.get(
+        str(profile.get("system_type") or ""), "Kylin"
+    )
+
+    # Prefer the exact /etc/os-release VERSION field. The slug keeps the
+    # report filename stable while preserving version tokens such as V10 SP1.
+    version_text = str(host.get("VERSION") or "").strip()
+    if not version_text:
+        version_text = str(host.get("PRETTY_NAME") or "").strip()
+    version_slug = "-".join(re.findall(r"[A-Za-z0-9]+", version_text))
+    if not version_slug:
+        version_slug = str(host.get("VERSION_ID") or "Unknown").strip() or "Unknown"
+
+    hostname = re.sub(r"\s+", "-", str(host.get("hostname") or "unknown").strip())
+    return f"Kylin-{flavor}-{version_slug}-{hostname}权限基线检查报告"
+
+
 def write_html(
     result: dict[str, Any],
     path: str | Path,
@@ -650,63 +767,91 @@ def write_html(
     findings = _findings_with_content_metadata(
         result.get("findings", []), content_rules
     )
-    issues = [
+    risk_records = [
         finding
         for finding in findings
-        if finding.get("status") in _ACTIONABLE_STATUSES
+        if finding.get("status") in {"FAIL", "NEED_REVIEW"}
+    ]
+    collection_errors = [
+        finding
+        for finding in findings
+        if finding.get("status") == "COLLECT_ERROR"
     ]
     other_records = [
         finding
         for finding in findings
         if finding.get("status") in _OTHER_STATUSES
     ]
-    display_issues = [_display_finding(finding) for finding in issues]
+    display_risk = [_display_finding(finding) for finding in risk_records]
+    display_errors = [_display_finding(finding) for finding in collection_errors]
     display_other_records = [
         _display_finding(finding) for finding in other_records
     ]
-    sort_key = lambda finding: (
-        _STATUS_ORDER.get(finding.get("status", ""), 9),
-        finding.get("checker", ""),
-        finding.get("resource", ""),
-    )
-    display_issues.sort(key=sort_key)
-    display_other_records.sort(key=sort_key)
-    summary_items = [
-        {
-            "status": status,
-            "label": STATUS_LABELS[status],
-            "count": result.get("summary", {}).get(status, 0),
-        }
-        for status in _SUMMARY_ORDER
-    ]
     summary = result.get("summary", {})
-    profile = result.get("profile") or {}
-
     gate = result.get("gate") or {}
-    account_context = result.get("account_context") or {}
-    aggregation = _build_aggregation(display_issues)
-    acct = _account_summary(account_context)
 
+    gate_blocked_count = _annotate_gate_findings(display_risk, gate)
+    display_risk.sort(
+        key=lambda finding: (
+            0 if finding.get("gate_blocked") else 1,
+            _STATUS_ORDER.get(finding.get("status", ""), 9),
+            finding.get("checker", ""),
+            finding.get("resource", ""),
+        )
+    )
+    display_errors.sort(
+        key=lambda finding: (
+            finding.get("checker", ""),
+            finding.get("resource", ""),
+        )
+    )
+    display_other_records.sort(
+        key=lambda finding: (
+            _STATUS_ORDER.get(finding.get("status", ""), 9),
+            finding.get("checker", ""),
+            finding.get("resource", ""),
+        )
+    )
+
+    risk_groups = _build_risk_groups(display_risk)
+    risk_count = len(display_risk)
+    risk_notice_count = max(0, risk_count - gate_blocked_count)
+    error_count = len(display_errors)
+    other_count = len(display_other_records)
+    pass_count = int(summary.get("PASS", 0) or 0)
+    chart_items, chart_total, pass_rate = _chart_data(
+        pass_count,
+        gate_blocked_count,
+        risk_notice_count,
+        other_count,
+        error_count,
+    )
+    gate_reasons = gate.get("reasons") or []
+    gate_reason_count = int(gate.get("reason_count") or len(gate_reasons))
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
         template.render(
             result=result,
-            profile=profile,
-            issues=display_issues,
-            issue_groups=_issue_groups(display_issues),
+            report_title=_report_title(result),
+            risk_groups=risk_groups,
+            risk_count=risk_count,
+            risk_notice_count=risk_notice_count,
+            gate_blocked_count=gate_blocked_count,
+            collection_errors=display_errors,
+            collection_error_groups=_issue_groups(display_errors),
+            collection_error_count=error_count,
             other_records=display_other_records,
             other_groups=_issue_groups(display_other_records),
-            status_labels=STATUS_LABELS,
-            summary_items=summary_items,
-            passed_count=summary.get("PASS", 0),
-            total_count=sum(item["count"] for item in summary_items),
+            other_count=other_count,
+            chart_items=chart_items,
+            chart_total=chart_total,
+            pass_rate=pass_rate,
             gate=gate,
-            gate_decision=gate.get("decision", "UNKNOWN"),
-            gate_reasons=gate.get("reasons", []),
-            gate_reason_count=gate.get("reason_count", 0),
-            account_context=acct,
-            aggregation=aggregation,
+            gate_decision=gate.get("decision", "PASS"),
+            gate_reasons=gate_reasons,
+            gate_reason_count=gate_reason_count,
+            gate_truncated=bool(gate.get("truncated")),
         ),
         encoding="utf-8",
     )

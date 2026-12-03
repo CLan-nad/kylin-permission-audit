@@ -7,7 +7,7 @@ from kylin_audit.report.html_report import _account_summary, _actual_text, _base
 def make_result() -> dict:
     return {
         "scan_time": "2026-11-18T00:00:00+00:00",
-        "host": {"hostname": "kylin-test", "ip": "127.0.0.1", "NAME": "Kylin", "VERSION_ID": "V11"},
+        "host": {"hostname": "kylin-test", "ip": "127.0.0.1", "NAME": "Kylin", "VERSION": "V11", "VERSION_ID": "V11"},
         "baseline": {
             "path": "baseline.json",
             "sha256": "abc",
@@ -78,15 +78,28 @@ def test_html_skips_passed_findings(tmp_path: Path) -> None:
     assert "影响（基线 dac-0010）" in html
     assert "口令散列可被读取时" in html
     assert "/usr/bin/passwd" not in html
-    assert "共检查 2 项" in html
-    assert "1 项通过" in html
-    assert "1 项需要关注或人工复核" in html
-    assert "不合规" in html
-    assert "其他检查记录" not in html
-    assert "系统类型：桌面" in html
-    assert "参考基线：Ubuntu 26.04" in html
-    assert "基线版本：2026.11.20" in html
-    assert '<details class="status-group" data-status="FAIL" open>' in html
+    assert "Kylin-Desktop-V11-kylin-test权限基线检查报告" in html
+    assert "扫描时间" in html
+    assert "未发现明确可直接利用的权限配置项" in html
+    assert "基线文件" not in html
+    assert "baseline.json" not in html
+    assert "127.0.0.1" not in html
+    assert "系统类型" not in html
+    assert "参考基线" not in html
+    assert "基线版本" not in html
+    assert "基线 SHA256" not in html
+    assert "direct-privilege-v2" not in html
+    assert "共 2 项" in html
+    assert "通过率 50%" in html
+    assert "风险提示" in html
+    assert "不合规" not in html
+    assert '<details class="risk-group notice" data-risk-type="notice">' in html
+    assert "R01-01" in html
+    assert "采集异常" in html
+    assert "无采集异常" in html
+    assert "其他核查记录" in html
+    assert "无其他核查记录" in html
+    assert "账号上下文" not in html
     assert "全部展开" in html
     assert "全部收起" in html
 
@@ -114,8 +127,8 @@ def test_html_groups_non_actionable_statuses_collapsed(tmp_path: Path) -> None:
     assert "未涉及 1 项" not in html
     assert ">1 项</span>" in html
     assert "该危害不应出现在未涉及结果中" not in html
-    assert "其他检查记录" in html
-    assert "不计入需关注项" in html
+    assert "其他核查记录" in html
+    assert "不计入风险项" in html
 
 
 def test_html_separates_actionable_findings_from_other_records(tmp_path: Path) -> None:
@@ -150,16 +163,68 @@ def test_html_separates_actionable_findings_from_other_records(tmp_path: Path) -
     path = write_html(result, tmp_path / "report.html")
     html = path.read_text(encoding="utf-8")
 
-    actionable = html.split("其他检查记录", 1)[0]
-    other = html.split("其他检查记录", 1)[1]
+    actionable = html.split("<h2>其他核查记录</h2>", 1)[0]
+    other = html.split("<h2>其他核查记录</h2>", 1)[1]
     assert "/etc/shadow" in actionable
     assert "/usr/bin/stricter" not in actionable
     assert "/etc/dnf" not in actionable
     assert "<details class=\"status-group\" data-status=\"STRICTER\">" in other
     assert "<details class=\"status-group\" data-status=\"NOT_APPLICABLE\">" in other
-    assert "共检查 4 项" in html
-    assert "1 项通过" in html
-    assert "1 项需要关注或人工复核" in html
+    assert "共 4 项" in html
+    assert "通过率 25%" in html
+    assert "风险提示" in html
+
+
+def test_html_numbers_gate_reasons_without_exposing_policy_id(tmp_path: Path) -> None:
+    result = make_result()
+    result["account_context"] = {
+        "users": {
+            "alice": {
+                "class": "interactive_unprivileged",
+                "is_login": True,
+                "groups": ["alice"],
+            }
+        },
+        "groups": {"alice": {"members": ["alice"]}},
+    }
+    result["gate"] = {
+        "decision": "FAIL",
+        "policy_version": "direct-privilege-v2",
+        "reason_count": 1,
+        "reasons": [
+            {
+                "checker": "dac",
+                "rule": "dac-0010",
+                "resource": "/etc/shadow",
+                "explanation": "mode too wide。；owner mismatch",
+            }
+        ],
+        "truncated": False,
+    }
+
+    path = write_html(result, tmp_path / "report.html")
+    html = path.read_text(encoding="utf-8")
+
+    assert "B01" in html
+    assert "阻断项：1 条" in html
+    assert "门禁阻断" in html
+    assert '<details class="risk-group gate" data-risk-type="gate" open>' in html
+    assert '<span class="row-badge gate">门禁阻断</span>' in html
+    assert "direct-privilege-v2" not in html
+    assert "账号上下文" not in html
+
+
+def test_html_title_uses_os_release_version_field(tmp_path: Path) -> None:
+    result = make_result()
+    result["host"]["VERSION"] = "V12 (Test)"
+    result["host"]["PRETTY_NAME"] = "Kylin Linux Advanced Server V99 (Wrong)"
+    result["profile"]["system_type"] = "server"
+
+    path = write_html(result, tmp_path / "report.html")
+    html = path.read_text(encoding="utf-8")
+
+    assert "Kylin-Server-V12-Test-kylin-test权限基线检查报告" in html
+    assert "V99" not in html
 
 
 def test_html_uses_low_exposure_impact_for_ownership_only_dac_failure(
