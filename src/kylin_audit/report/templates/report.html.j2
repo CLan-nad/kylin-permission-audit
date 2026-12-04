@@ -172,7 +172,7 @@
       <ol class="reason-list">
         {% for reason in gate_reasons %}
         <li class="reason-item">
-          <span class="reason-index">B{{ "%02d" | format(loop.index) }}</span>
+          <span class="reason-index">{{ reason.risk_index }}</span>
           <code>{{ reason.rule }}</code>
           <code>{{ reason.resource }}</code>
           <span>{{ reason.explanation }}</span>

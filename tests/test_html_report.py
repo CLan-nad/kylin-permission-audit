@@ -205,7 +205,9 @@ def test_html_numbers_gate_reasons_without_exposing_policy_id(tmp_path: Path) ->
     path = write_html(result, tmp_path / "report.html")
     html = path.read_text(encoding="utf-8")
 
-    assert "B01" in html
+    assert "B01" not in html
+    assert '<span class="reason-index">R01-01</span>' in html
+    assert '<td><code>R01-01</code></td>' in html
     assert "阻断项：1 条" in html
     assert "门禁阻断" in html
     assert '<details class="risk-group gate" data-risk-type="gate" open>' in html
@@ -227,11 +229,21 @@ def test_html_title_uses_os_release_version_field(tmp_path: Path) -> None:
     assert "V99" not in html
 
 
-def test_html_uses_low_exposure_impact_for_ownership_only_dac_failure(
+def test_html_uses_account_context_for_admin_ownership_impact(
     tmp_path: Path,
 ) -> None:
     result = make_result()
     result["summary"]["FAIL"] = 2
+    result["account_context"] = {
+        "users": {
+            "kylin": {
+                "class": "admin",
+                "is_login": True,
+                "groups": ["kylin"],
+            }
+        },
+        "groups": {"kylin": {"members": []}},
+    }
     result["findings"].append(
         {
             "checker": "dac",
@@ -259,8 +271,153 @@ def test_html_uses_low_exposure_impact_for_ownership_only_dac_failure(
     path = write_html(result, tmp_path / "report.html")
     html = path.read_text(encoding="utf-8")
 
-    assert "归属错误，但当前不能据此认定可篡改或提权" in html
+    assert "属主 kylin 为管理员账号" in html
+    assert "属组 kylin 仅含管理员账号 kylin" in html
+    assert "未发现普通交互用户" in html
+    assert "未形成普通用户写入路径" in html
+    assert "归属错误，但当前不能据此认定可篡改或提权" not in html
     assert "不应直接引用这条基线说明" not in html
+
+
+def test_html_uses_account_context_for_service_group_ownership_impact(
+    tmp_path: Path,
+) -> None:
+    result = make_result()
+    result["summary"]["FAIL"] = 2
+    result["account_context"] = {
+        "users": {
+            "daemon": {
+                "class": "service",
+                "is_login": False,
+                "groups": ["daemon"],
+            }
+        },
+        "groups": {"daemon": {"members": []}},
+    }
+    result["findings"].append(
+        {
+            "checker": "dac",
+            "reference": "common",
+            "resource": "/etc/at.deny",
+            "baseline": {
+                "id": "dac-0028",
+                "owner": "root",
+                "group": "root",
+                "mode": "0644",
+                "note": "不应直接引用这条基线说明。",
+            },
+            "actual": {
+                "owner": "root",
+                "group": "daemon",
+                "mode": "0640",
+                "kind": "file",
+            },
+            "status": "FAIL",
+            "message": "属组不符合基线。",
+            "evidence": None,
+        }
+    )
+
+    path = write_html(result, tmp_path / "report.html")
+    html = path.read_text(encoding="utf-8")
+
+    assert "属组 daemon 为系统服务组（仅含系统服务账号 daemon）" in html
+    assert "权限 0640：属组可读；不允许属组或其他用户写入" in html
+    assert "未形成普通用户写入路径" in html
+    assert "归属错误，但当前不能据此认定可篡改或提权" not in html
+
+
+def test_html_uses_account_context_for_interactive_group_read_exposure(
+    tmp_path: Path,
+) -> None:
+    result = make_result()
+    result["summary"]["FAIL"] = 2
+    result["account_context"] = {
+        "users": {
+            "alice": {
+                "class": "interactive_unprivileged",
+                "is_login": True,
+                "groups": ["staff"],
+            }
+        },
+        "groups": {"staff": {"members": ["alice"]}},
+    }
+    result["findings"].append(
+        {
+            "checker": "dac",
+            "reference": "common",
+            "resource": "/var/lib/example/status",
+            "baseline": {
+                "id": "dac-0100",
+                "owner": "root",
+                "group": "root",
+                "mode": "0644",
+                "note": "不应直接引用这条基线说明。",
+            },
+            "actual": {
+                "owner": "root",
+                "group": "staff",
+                "mode": "0640",
+                "kind": "file",
+            },
+            "status": "FAIL",
+            "message": "属组不符合基线。",
+            "evidence": None,
+        }
+    )
+
+    path = write_html(result, tmp_path / "report.html")
+    html = path.read_text(encoding="utf-8")
+
+    assert "属组 staff 含普通交互用户（alice）" in html
+    assert "普通交互用户可通过属组读取该资源" in html
+    assert "未形成直接篡改路径" in html
+    assert "归属错误，但当前不能据此认定可篡改或提权" not in html
+
+
+def test_html_marks_unknown_ownership_group_for_review(tmp_path: Path) -> None:
+    result = make_result()
+    result["summary"]["FAIL"] = 2
+    result["account_context"] = {
+        "users": {
+            "root": {
+                "class": "root",
+                "is_login": True,
+                "groups": ["root"],
+            }
+        },
+        "groups": {"root": {"members": []}},
+    }
+    result["findings"].append(
+        {
+            "checker": "dac",
+            "reference": "common",
+            "resource": "/etc/example.conf",
+            "baseline": {
+                "id": "dac-0101",
+                "owner": "root",
+                "group": "root",
+                "mode": "0644",
+                "note": "不应直接引用这条基线说明。",
+            },
+            "actual": {
+                "owner": "root",
+                "group": "mystery",
+                "mode": "0640",
+                "kind": "file",
+            },
+            "status": "FAIL",
+            "message": "属组不符合基线。",
+            "evidence": None,
+        }
+    )
+
+    path = write_html(result, tmp_path / "report.html")
+    html = path.read_text(encoding="utf-8")
+
+    assert "账号上下文中未识别属组 mystery，无法确认其是否为普通用户组" in html
+    assert "账号身份未完全确认，无法排除普通用户可利用性，需人工核实" in html
+    assert "归属错误，但当前不能据此认定可篡改或提权" not in html
 
 
 def test_html_keeps_baseline_impact_for_managed_target_mismatch(

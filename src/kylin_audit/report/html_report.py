@@ -453,6 +453,212 @@ def _mode_has_group_or_other_write(actual: dict[str, Any]) -> bool:
     return bool(mode & 0o022)
 
 
+_ACCOUNT_ROLE_LABELS = {
+    "root": "root 账号",
+    "admin": "管理员账号",
+    "interactive": "普通交互用户",
+    "service": "系统服务账号",
+    "unknown": "未识别账号",
+}
+
+
+def _account_context_available(account_context: dict[str, Any] | None) -> bool:
+    if not isinstance(account_context, dict):
+        return False
+    return bool(account_context.get("users") or account_context.get("groups"))
+
+
+def _format_account_names(names: set[str], limit: int = 4) -> str:
+    ordered = sorted(name for name in names if name)
+    if not ordered:
+        return ""
+    shown = "、".join(ordered[:limit])
+    if len(ordered) > limit:
+        shown += f" 等 {len(ordered)} 个"
+    return shown
+
+
+def _account_role(user_info: object) -> str:
+    if not isinstance(user_info, dict):
+        return "unknown"
+    role = str(user_info.get("class") or "unknown")
+    if role == "interactive_unprivileged":
+        return "interactive" if _is_interactive_user(user_info) else "service"
+    return role
+
+
+def _group_member_roles(
+    group_name: object,
+    account_context: dict[str, Any] | None,
+) -> tuple[bool, dict[str, set[str]]]:
+    roles = {role: set() for role in _ACCOUNT_ROLE_LABELS}
+    if not _account_context_available(account_context):
+        return False, roles
+
+    name = str(group_name or "")
+    users = (account_context or {}).get("users") or {}
+    groups = (account_context or {}).get("groups") or {}
+    group_info = groups.get(name)
+    known = isinstance(group_info, dict)
+    members: set[str] = set()
+    if known:
+        raw_members = group_info.get("members") or []
+        if isinstance(raw_members, list):
+            members.update(str(member) for member in raw_members)
+    # Primary-group users do not appear in /etc/group gr_mem, so merge the
+    # per-user group lists before classifying membership.
+    for member, user_info in users.items():
+        if not isinstance(user_info, dict):
+            continue
+        user_groups = user_info.get("groups") or []
+        if isinstance(user_groups, list) and name in user_groups:
+            members.add(str(member))
+
+    for member in members:
+        role = _account_role(users.get(member))
+        roles[role if role in roles else "unknown"].add(member)
+    return known, roles
+
+
+def _owner_identity_text(
+    owner: object,
+    account_context: dict[str, Any] | None,
+) -> str:
+    name = str(owner or "-")
+    if not _account_context_available(account_context):
+        return f"属主 {name} 的账号上下文不可用"
+    user_info = ((account_context or {}).get("users") or {}).get(name)
+    if not isinstance(user_info, dict):
+        return f"属主 {name} 未在账号上下文中识别"
+    role = _account_role(user_info)
+    if role == "unknown":
+        return f"属主 {name} 的账号类别未能识别"
+    return f"属主 {name} 为{_ACCOUNT_ROLE_LABELS[role]}"
+
+
+def _group_identity_text(
+    group: object,
+    account_context: dict[str, Any] | None,
+) -> str:
+    name = str(group or "-")
+    if not _account_context_available(account_context):
+        return f"账号上下文不可用，无法确认属组 {name} 的成员身份"
+    known, roles = _group_member_roles(name, account_context)
+    if not known:
+        return f"账号上下文中未识别属组 {name}，无法确认其是否为普通用户组"
+
+    if not set().union(*roles.values()):
+        return f"属组 {name} 在账号清单中无成员，未识别到普通交互用户"
+
+    if roles["interactive"]:
+        text = (
+            f"属组 {name} 含普通交互用户"
+            f"（{_format_account_names(roles['interactive'])}）"
+        )
+        extras = [
+            f"{_ACCOUNT_ROLE_LABELS[role]}（{_format_account_names(roles[role])}）"
+            for role in ("admin", "service", "unknown")
+            if roles[role]
+        ]
+        if extras:
+            text += "；同时含" + "、".join(extras)
+        return text
+
+    role_parts = [
+        f"{_ACCOUNT_ROLE_LABELS[role]}（{_format_account_names(roles[role])}）"
+        for role in ("root", "admin", "service", "unknown")
+        if roles[role]
+    ]
+    if len(role_parts) == 1 and roles["service"]:
+        members = _format_account_names(roles["service"])
+        return f"属组 {name} 为系统服务组（仅含系统服务账号 {members}），未发现普通交互用户"
+    if len(role_parts) == 1 and roles["admin"]:
+        members = _format_account_names(roles["admin"])
+        return f"属组 {name} 仅含管理员账号 {members}，未发现普通交互用户"
+    return f"属组 {name} 未发现普通交互用户（成员：{'、'.join(role_parts)}）"
+
+
+def _mode_access_text(actual: dict[str, Any]) -> str:
+    mode_text = str(actual.get("mode") or "")
+    try:
+        mode = int(mode_text, 8)
+    except (TypeError, ValueError):
+        return f"权限 {mode_text or '未知'} 无法解析"
+
+    writable = [
+        label
+        for bit, label in ((0o020, "属组可写"), (0o002, "其他用户可写"))
+        if mode & bit
+    ]
+    if writable:
+        return f"权限 {mode_text}：{'、'.join(writable)}"
+
+    readable = [
+        label
+        for bit, label in ((0o040, "属组可读"), (0o004, "其他用户可读"))
+        if mode & bit
+    ]
+    if readable:
+        return f"权限 {mode_text}：{'、'.join(readable)}；不允许属组或其他用户写入"
+    return f"权限 {mode_text}：不允许属组或其他用户写入"
+
+
+def _ownership_impact_text(
+    finding: dict[str, Any],
+    account_context: dict[str, Any] | None,
+) -> str:
+    actual = finding.get("actual") or {}
+    baseline = finding.get("baseline") or {}
+    clauses: list[str] = []
+    if str(actual.get("owner") or "") != str(baseline.get("owner") or ""):
+        clauses.append(_owner_identity_text(actual.get("owner"), account_context))
+    if str(actual.get("group") or "") != str(baseline.get("group") or ""):
+        clauses.append(_group_identity_text(actual.get("group"), account_context))
+    clauses.append(_mode_access_text(actual))
+
+    users = (account_context or {}).get("users") or {}
+    owner_role = _account_role(users.get(str(actual.get("owner") or "")))
+    group_known, group_roles = _group_member_roles(
+        actual.get("group"), account_context
+    )
+    group_interactive = bool(group_roles["interactive"])
+    try:
+        mode = int(str(actual.get("mode") or "0000"), 8)
+    except (TypeError, ValueError):
+        mode = 0
+
+    if mode & 0o002:
+        conclusion = "其他用户可写，任何本地用户均可直接篡改，需立即处置"
+    elif mode & 0o020 and group_interactive:
+        conclusion = "属组中的普通交互用户可写，存在直接篡改路径"
+    elif mode & 0o020:
+        conclusion = "属组可写，但账号清单未确认普通交互用户成员，需人工核实"
+    elif group_interactive and mode & 0o040:
+        conclusion = "普通交互用户可通过属组读取该资源，但当前无属组写权限，未形成直接篡改路径"
+    elif group_interactive:
+        conclusion = "属组含普通交互用户，但当前权限未向属组开放读取，未发现直接访问路径"
+    elif owner_role == "interactive" and mode & 0o200:
+        conclusion = "属主为普通交互用户且拥有写权限，可直接替换该资源"
+    elif owner_role == "service" and mode & 0o200:
+        conclusion = "属主为系统服务账号且拥有写权限，需结合该服务账号的可控性评估"
+    elif owner_role == "admin" and mode & 0o200:
+        conclusion = "属主为管理员账号且拥有写权限；管理员本已具备系统管理权限，未形成普通用户写入路径"
+    elif not _account_context_available(account_context):
+        conclusion = "账号上下文不可用，无法排除普通用户可利用性，需人工核实"
+    elif (
+        str(actual.get("owner") or "") != str(baseline.get("owner") or "")
+        and owner_role == "unknown"
+    ) or (
+        str(actual.get("group") or "") != str(baseline.get("group") or "")
+        and (not group_known or bool(group_roles["unknown"]))
+    ):
+        conclusion = "账号身份未完全确认，无法排除普通用户可利用性，需人工核实"
+    else:
+        conclusion = "未形成普通用户写入路径"
+
+    return "；".join(clauses) + f"；{conclusion}。"
+
+
 def _managed_target_mismatch(finding: dict[str, Any]) -> bool:
     baseline = finding.get("baseline") or {}
     targets = baseline.get("managed_targets") or []
@@ -472,7 +678,10 @@ def _managed_target_mismatch(finding: dict[str, Any]) -> bool:
     )
 
 
-def _impact_text(finding: dict[str, Any]) -> tuple[str, str]:
+def _impact_text(
+    finding: dict[str, Any],
+    account_context: dict[str, Any] | None = None,
+) -> tuple[str, str]:
     """Return impact text and the source label used by the report."""
     status = finding.get("status", "")
     if status == "STRICTER":
@@ -495,7 +704,10 @@ def _impact_text(finding: dict[str, Any]) -> tuple[str, str]:
         and not _mode_has_group_or_other_write(finding.get("actual") or {})
         and not _managed_target_mismatch(finding)
     ):
-        return "归属错误，但当前不能据此认定可篡改或提权。", "影响（本次判定）"
+        return (
+            _ownership_impact_text(finding, account_context),
+            "影响（本次判定）",
+        )
 
     baseline = finding.get("baseline") or {}
     note = str(baseline.get("note") or baseline.get("description") or "").strip()
@@ -510,8 +722,11 @@ def _impact_text(finding: dict[str, Any]) -> tuple[str, str]:
     return "基线未提供影响说明，需补充对应规则后评估。", "影响（基线表）"
 
 
-def _display_finding(finding: dict[str, Any]) -> dict[str, Any]:
-    impact_text, impact_label = _impact_text(finding)
+def _display_finding(
+    finding: dict[str, Any],
+    account_context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    impact_text, impact_label = _impact_text(finding, account_context)
     return {
         **finding,
         "checker_label": CHECKER_LABELS.get(
@@ -662,6 +877,40 @@ def _build_risk_groups(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return ordered
 
 
+def _gate_reason_refs(
+    reasons: list[dict[str, Any]],
+    risk_groups: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Attach the matching risk-group row id to each gate reason."""
+    available: dict[tuple[str, str, str], list[str]] = {}
+    for group in risk_groups:
+        checker = str(group.get("checker") or "")
+        group_id = str(group.get("group_id") or "")
+        for index, finding in enumerate(group.get("findings") or [], start=1):
+            baseline = finding.get("baseline") or {}
+            key = (
+                checker,
+                str(baseline.get("id") or ""),
+                str(finding.get("resource") or ""),
+            )
+            available.setdefault(key, []).append(f"{group_id}-{index:02d}")
+
+    rows: list[dict[str, Any]] = []
+    for reason in reasons:
+        if not isinstance(reason, dict):
+            continue
+        item = dict(reason)
+        key = (
+            str(reason.get("checker") or ""),
+            str(reason.get("rule") or ""),
+            str(reason.get("resource") or ""),
+        )
+        matches = available.get(key) or []
+        item["risk_index"] = matches.pop(0) if matches else "R--"
+        rows.append(item)
+    return rows
+
+
 def _chart_data(
     pass_count: int,
     gate_count: int,
@@ -782,10 +1031,15 @@ def write_html(
         for finding in findings
         if finding.get("status") in _OTHER_STATUSES
     ]
-    display_risk = [_display_finding(finding) for finding in risk_records]
-    display_errors = [_display_finding(finding) for finding in collection_errors]
+    account_context = result.get("account_context") or {}
+    display_risk = [
+        _display_finding(finding, account_context) for finding in risk_records
+    ]
+    display_errors = [
+        _display_finding(finding, account_context) for finding in collection_errors
+    ]
     display_other_records = [
-        _display_finding(finding) for finding in other_records
+        _display_finding(finding, account_context) for finding in other_records
     ]
     summary = result.get("summary", {})
     gate = result.get("gate") or {}
@@ -828,6 +1082,7 @@ def write_html(
     )
     gate_reasons = gate.get("reasons") or []
     gate_reason_count = int(gate.get("reason_count") or len(gate_reasons))
+    gate_reason_items = _gate_reason_refs(gate_reasons, risk_groups)
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
@@ -849,7 +1104,7 @@ def write_html(
             pass_rate=pass_rate,
             gate=gate,
             gate_decision=gate.get("decision", "PASS"),
-            gate_reasons=gate_reasons,
+            gate_reasons=gate_reason_items,
             gate_reason_count=gate_reason_count,
             gate_truncated=bool(gate.get("truncated")),
         ),
