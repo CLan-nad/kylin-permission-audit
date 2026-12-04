@@ -228,7 +228,7 @@ def test_polkit_rule_file_failure_without_action_defaults_is_not_gated() -> None
 def test_gate_reports_policy_version() -> None:
     result = evaluate_gate([], ACCOUNT_CONTEXT)
     assert result["decision"] == "PASS"
-    assert result["policy_version"] == "direct-privilege-v2"
+    assert result["policy_version"] == "direct-privilege-v3"
 
 
 def test_dac_owner_nologin_user_is_not_gated() -> None:
@@ -264,4 +264,53 @@ def test_dac_group_with_only_nologin_member_is_not_gated() -> None:
         "owner": "root", "group": "nobody", "mode": "0775",
     })
     result = evaluate_gate([finding], context)
+    assert result["decision"] == "PASS"
+
+
+def test_device_vhost_net_world_writable_is_gated() -> None:
+    finding = _finding("device_nodes", "device_nodes-0018", {
+        "path": "/dev/vhost-net", "owner": "root", "group": "root", "mode": "0666",
+    })
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+    assert result["decision"] == "FAIL"
+    assert result["reasons"][0]["rule"] == "device_nodes-0018"
+
+
+def test_device_vhost_net_allowed_baseline_group_is_not_gated() -> None:
+    finding = _finding("device_nodes", "device_nodes-0018", {
+        "path": "/dev/vhost-net", "owner": "root", "group": "kvm", "mode": "0660",
+    }, status="PASS")
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+    assert result["decision"] == "PASS"
+
+
+def test_device_vhost_net_unapproved_group_with_user_is_gated() -> None:
+    finding = _finding("device_nodes", "device_nodes-0018", {
+        "path": "/dev/vhost-net", "owner": "root", "group": "shared", "mode": "0660",
+    })
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+    assert result["decision"] == "FAIL"
+
+
+def test_device_vfio_control_node_is_not_gated() -> None:
+    finding = _finding("device_nodes", "device_nodes-0018", {
+        "path": "/dev/vfio/vfio", "owner": "root", "group": "root", "mode": "0666",
+    })
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+    assert result["decision"] == "PASS"
+
+
+def test_device_vfio_group_world_writable_is_gated() -> None:
+    finding = _finding("device_nodes", "device_nodes-0018", {
+        "path": "/dev/vfio/12", "owner": "root", "group": "root", "mode": "0666",
+    })
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+    assert result["decision"] == "FAIL"
+
+
+def test_missing_ksaf_node_is_not_gated() -> None:
+    finding = _finding("device_nodes", "device_nodes-0018", {
+        "path": "/dev/ksaf", "owner": None, "group": None, "mode": None,
+    }, status="NOT_APPLICABLE")
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
     assert result["decision"] == "PASS"

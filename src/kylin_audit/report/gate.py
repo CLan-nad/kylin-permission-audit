@@ -3,10 +3,10 @@ from __future__ import annotations
 """Binary PASS/FAIL gate for factory release decisions.
 
 The gate is deliberately narrower than the audit report.  A FAIL finding is
-blocking only when it directly allows an unprivileged account to modify a
-privileged execution or configuration path.
+blocking only when the audited object exists, its actual permission is known,
+and a confirmed interactive unprivileged subject can access it.
 
-Policy ``direct-privilege-v2``:
+Policy ``direct-privilege-v3``:
 
 * DAC and systemd findings must involve a path/field writable by a confirmed
   interactive unprivileged account (or by every local account through the
@@ -18,6 +18,10 @@ Policy ``direct-privilege-v2``:
 * polkit-0045 blocks only the verified pattern where a permissive action lets
   an unprivileged account run a general-purpose command with arbitrary args
   (for example ``/usr/bin/rm`` with no argv annotation).
+* device nodes block only for data-plane interfaces that grant direct kernel or
+  DMA access: ``/dev/vhost-net`` and numeric ``/dev/vfio/<group>`` nodes.  The
+  VFIO control node ``/dev/vfio/vfio`` is explicitly excluded.  The same
+  other/group/owner-write subject checks as DAC apply.
 * Other FAIL findings remain valuable review signals and are intentionally not
   promoted to the binary gate.
 """
@@ -61,6 +65,8 @@ _SYSTEMD_GATE_FIELDS = {"EnvironmentFile"}
 # administrative password.  These are direct gate candidates regardless of
 # which polkit action-default baseline rule produced the finding.
 _POLKIT_DIRECT_PERMISSIVE_VALUES = {"yes", "auth_self", "auth_self_keep"}
+
+_VFIO_PREFIX = "/dev/vfio/"
 
 
 def _is_interactive_unprivileged(user_info: object) -> bool:
@@ -160,6 +166,20 @@ def _is_sensitive_write(
     return False
 
 
+def _device_gate_path(path: str) -> bool:
+    """Return True only for device nodes that expose a data-plane interface.
+
+    ``/dev/vfio/vfio`` is the container control node and does not by itself
+    grant DMA access, so it is intentionally excluded.
+    """
+    if path == "/dev/vhost-net":
+        return True
+    if path.startswith(_VFIO_PREFIX):
+        suffix = path[len(_VFIO_PREFIX):]
+        return suffix.isdigit()
+    return False
+
+
 def _polkit_has_direct_permissive_violation(actual: dict[str, Any]) -> bool:
     violations = actual.get("violations")
     if not isinstance(violations, list):
@@ -216,6 +236,19 @@ def evaluate_gate(
                 })
             continue
 
+        if checker == "device_nodes":
+            path = str(actual.get("path") or finding.get("resource") or "")
+            if _device_gate_path(path) and _is_sensitive_write(
+                actual, account_context
+            ):
+                reasons.append({
+                    "checker": checker,
+                    "rule": baseline_id,
+                    "resource": str(finding.get("resource") or ""),
+                    "explanation": str(finding.get("message") or ""),
+                })
+            continue
+
         if (checker, baseline_id) not in DIRECT_PRIVILEGE_ALLOWLIST:
             continue
 
@@ -246,7 +279,7 @@ def evaluate_gate(
 
     return {
         "decision": "FAIL" if reasons else "PASS",
-        "policy_version": "direct-privilege-v2",
+        "policy_version": "direct-privilege-v3",
         "reason_count": len(reasons),
         "reasons": reasons[:50],
         "truncated": len(reasons) > 50,
