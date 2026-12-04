@@ -2,6 +2,7 @@ import ast
 import os
 import sys
 import types
+import xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -599,6 +600,44 @@ def _polkit_namespace() -> dict:
     namespace: dict = {}
     exec(compile(source, "<polkit-script>", "exec"), namespace)
     return namespace
+
+
+def test_polkit_parse_policy_node_reads_exec_path_and_argv() -> None:
+    namespace = _polkit_namespace()
+    root = ET.fromstring(
+        """
+        <policyconfig>
+          <action id="org.kylin.uninstaller.action">
+            <defaults><allow_any>yes</allow_any></defaults>
+            <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/rm</annotate>
+            <annotate key="org.freedesktop.policykit.exec.argv1">-f</annotate>
+          </action>
+          <action id="org.vendor.no-exec">
+            <defaults><allow_any>no</allow_any></defaults>
+          </action>
+        </policyconfig>
+        """
+    )
+
+    details = namespace["parse_policy_node"](root)
+
+    assert details == {
+        "org.kylin.uninstaller.action": {
+            "exec_path": "/usr/bin/rm",
+            "exec_argv": ["-f"],
+        }
+    }
+
+
+def test_polkit_parse_policy_file_reports_malformed_xml(tmp_path: Path) -> None:
+    namespace = _polkit_namespace()
+    path = tmp_path / "broken.policy"
+    path.write_text("<policyconfig><action id='x'></policyconfig>", encoding="utf-8")
+
+    details, error = namespace["parse_policy_file"](str(path))
+
+    assert details == {}
+    assert error
 
 
 def test_polkit_run_pkaction_accepts_valid_stdout_on_nonzero_exit() -> None:

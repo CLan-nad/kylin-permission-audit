@@ -161,6 +161,34 @@ def test_polkit_inventory_drops_rule_file_bodies() -> None:
     assert "SECRET" not in json.dumps(inventory)
 
 
+def test_polkit_inventory_keeps_exec_metadata() -> None:
+    payload = json.dumps(
+        {
+            "actions": {
+                "org.test.action": {
+                    "any": "yes",
+                    "inactive": "yes",
+                    "active": "yes",
+                    "exec_path": "/usr/bin/rm",
+                    "exec_argv": [],
+                    "policy_path": "/usr/share/polkit-1/actions/org.test.policy",
+                    "content": "SECRET action body",
+                }
+            },
+            "rules": [],
+            "errors": [],
+        }
+    )
+
+    inventory = _polkit_inventory(payload)
+
+    action = inventory["actions"]["org.test.action"]
+    assert action["exec_path"] == "/usr/bin/rm"
+    assert action["exec_argv"] == []
+    assert action["policy_path"].endswith("org.test.policy")
+    assert "content" not in action
+
+
 def test_polkit_inventory_keeps_rule_read_errors() -> None:
     payload = json.dumps(
         {

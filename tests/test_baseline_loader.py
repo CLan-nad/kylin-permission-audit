@@ -27,10 +27,10 @@ def test_load_real_json_baseline() -> None:
     baseline = load_baseline(BASELINE)
     assert baseline.sha256
     assert baseline.schema_version == 2
-    assert baseline.baseline_version == "2026.11.27"
+    assert baseline.baseline_version == "2026.12.04"
     assert baseline.source_workbook == "kylin-permission-baseline.xlsx"
     assert len(baseline.rules) == 150
-    assert len(baseline.content_rules) == 55
+    assert len(baseline.content_rules) == 56
     assert baseline.profiles["desktop"].reference == "ubuntu"
     assert baseline.profiles["server"].reference == "centos"
     assert "设备节点权限基线" in baseline.implemented_sheets
@@ -599,10 +599,11 @@ def test_polkit_content_rules_are_loaded() -> None:
         rule for rule in baseline.content_rules if rule.checker == "polkit"
     ]
 
-    assert len(rules) == 44
+    assert len(rules) == 45
     assert {rule.check for rule in rules} == {
         "polkit_action_defaults",
         "polkit_action_inventory",
+        "polkit_permissive_exec",
         "polkit_rule_files",
     }
     action_rules = [
@@ -678,6 +679,11 @@ def test_polkit_content_rules_are_loaded() -> None:
             "polkit-0043",
             lambda params: params.update(paths=[], inventory=False),
             "paths must not be empty",
+        ),
+        (
+            "polkit-0045",
+            lambda params: params.update(dangerous_execs=["/usr/bin/rm"]),
+            "must be a command basename",
         ),
     ],
 )

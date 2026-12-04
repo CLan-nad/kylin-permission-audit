@@ -1048,8 +1048,11 @@ import json
 import os
 import stat
 import subprocess
+import xml.etree.ElementTree as ET
 
 MAX_CHAIN = 8
+EXEC_PATH_KEY = "org.freedesktop.policykit.exec.path"
+EXEC_ARGV_PREFIX = "org.freedesktop.policykit.exec.argv"
 KEY_MAP = {
     "implicit any": "any",
     "implicit inactive": "inactive",
@@ -1062,6 +1065,11 @@ RULE_GLOBS = (
 PKLA_GLOBS = (
     "/etc/polkit-1/localauthority/**/*.pkla",
     "/var/lib/polkit-1/localauthority/**/*.pkla",
+)
+ACTION_GLOBS = (
+    "/usr/share/polkit-1/actions/*.policy",
+    "/usr/local/share/polkit-1/actions/*.policy",
+    "/etc/polkit-1/actions/*.policy",
 )
 
 
@@ -1129,6 +1137,50 @@ def parse_actions(text):
     return {key: value for key, value in actions.items() if value}
 
 
+def tag_name(element):
+    tag = element.tag
+    if not isinstance(tag, str):
+        return ""
+    return tag.rsplit("}", 1)[-1]
+
+
+def parse_policy_node(root):
+    details = {}
+    for action in root.iter():
+        if tag_name(action) != "action":
+            continue
+        action_id = action.get("id")
+        if not action_id:
+            continue
+        exec_path = None
+        argv = {}
+        for child in list(action):
+            if tag_name(child) != "annotate":
+                continue
+            key = child.get("key") or ""
+            value = (child.text or "").strip()
+            if key == EXEC_PATH_KEY:
+                exec_path = value
+            elif key.startswith(EXEC_ARGV_PREFIX):
+                suffix = key[len(EXEC_ARGV_PREFIX):]
+                if suffix.isdigit():
+                    argv[int(suffix)] = value
+        if exec_path or argv:
+            details[action_id] = {
+                "exec_path": exec_path,
+                "exec_argv": [argv[index] for index in sorted(argv)],
+            }
+    return details
+
+
+def parse_policy_file(path):
+    try:
+        root = ET.parse(path).getroot()
+    except (ET.ParseError, OSError, ValueError) as exc:
+        return {}, str(exc)
+    return parse_policy_node(root), None
+
+
 def run_pkaction():
     env = dict(os.environ)
     env["LC_ALL"] = "C"
@@ -1159,6 +1211,29 @@ def inventory():
     errors = []
     if error:
         errors.append({"kind": "pkaction", "message": error})
+    policy_details = {}
+    for pattern in ACTION_GLOBS:
+        for path in sorted(glob.glob(pattern)):
+            parsed, policy_error = parse_policy_file(path)
+            if policy_error:
+                errors.append(
+                    {
+                        "kind": "policy_parse",
+                        "path": path,
+                        "message": "action policy 解析失败：%s" % policy_error,
+                    }
+                )
+            for action_id, detail in parsed.items():
+                detail = dict(detail)
+                detail["policy_path"] = path
+                existing = policy_details.get(action_id)
+                if existing is None or (
+                    not existing.get("exec_path") and detail.get("exec_path")
+                ):
+                    policy_details[action_id] = detail
+    for action_id, detail in policy_details.items():
+        if action_id in actions and isinstance(actions[action_id], dict):
+            actions[action_id].update(detail)
     paths = []
     for pattern in RULE_GLOBS:
         paths.extend(sorted(glob.glob(pattern)))

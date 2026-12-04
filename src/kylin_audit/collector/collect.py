@@ -440,11 +440,23 @@ def _polkit_inventory(stdout: str) -> dict[str, object]:
                     }
                 )
                 continue
-            actions[action_id] = {
+            action: dict[str, object] = {
                 field: record.get(field)
                 for field in ("any", "inactive", "active")
                 if field in record
             }
+            exec_path = record.get("exec_path")
+            if isinstance(exec_path, str) and exec_path:
+                action["exec_path"] = exec_path
+            raw_argv = record.get("exec_argv")
+            if isinstance(raw_argv, list):
+                action["exec_argv"] = [
+                    str(item) for item in raw_argv if isinstance(item, str)
+                ]
+            policy_path = record.get("policy_path")
+            if isinstance(policy_path, str) and policy_path:
+                action["policy_path"] = policy_path
+            actions[action_id] = action
         inventory["actions"] = actions
 
     raw_rules = value.get("rules", [])

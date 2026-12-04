@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "baseline_version": "2026.11.27",
+  "baseline_version": "2026.12.04",
   "source_workbook": "kylin-permission-baseline.xlsx",
   "profiles": {
     "desktop": {
@@ -6357,6 +6357,63 @@
       "params": {
         "component": "全量 action 盘点",
         "known_actions": []
+      }
+    },
+    {
+      "id": "polkit-0045",
+      "checker": "polkit",
+      "reference": "common",
+      "category": "polkit 策略基线",
+      "check": "polkit_permissive_exec",
+      "description": "检查 any/inactive/active 任一授权为 yes/auth_self/auth_self_keep、exec.path 为可传任意参数的通用命令、且未配置 exec.argv 注解的 action。该组合允许普通用户无需认证把任意参数传给特权命令，判 FAIL 并纳入门禁；专用组件程序不在此规则拦截。",
+      "services": [
+        "*"
+      ],
+      "source": {
+        "sheet": "polkit 策略基线",
+        "row": 52
+      },
+      "params": {
+        "component": "宽松 action 通用命令执行",
+        "dangerous_execs": [
+          "awk",
+          "bash",
+          "chmod",
+          "chown",
+          "chgrp",
+          "cp",
+          "cpio",
+          "crontab",
+          "dash",
+          "dd",
+          "env",
+          "find",
+          "gawk",
+          "install",
+          "kill",
+          "ksh",
+          "ln",
+          "mawk",
+          "mount",
+          "mv",
+          "perl",
+          "php",
+          "pkill",
+          "python",
+          "python2",
+          "python3",
+          "rm",
+          "rsync",
+          "ruby",
+          "sed",
+          "sh",
+          "systemctl",
+          "tar",
+          "tee",
+          "umount",
+          "xargs",
+          "zsh"
+        ]
       }
     }
   ]

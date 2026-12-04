@@ -15,6 +15,9 @@ Policy ``direct-privilege-v2``:
 * polkit action defaults block only when the actual authorization is ``yes``,
   ``auth_self`` or ``auth_self_keep``.  A violation of an auth_admin baseline
   is still reported, but is not automatically a factory blocker.
+* polkit-0045 blocks only the verified pattern where a permissive action lets
+  an unprivileged account run a general-purpose command with arbitrary args
+  (for example ``/usr/bin/rm`` with no argv annotation).
 * Other FAIL findings remain valuable review signals and are intentionally not
   promoted to the binary gate.
 """
@@ -201,7 +204,10 @@ def evaluate_gate(
         # not by a fixed baseline id.  This covers all action-default rules,
         # including components added after the original allowlist.
         if checker == "polkit":
-            if _polkit_has_direct_permissive_violation(actual):
+            gate_match = _polkit_has_direct_permissive_violation(actual)
+            if baseline_id == "polkit-0045" and actual.get("gate_eligible") is True:
+                gate_match = True
+            if gate_match:
                 reasons.append({
                     "checker": checker,
                     "rule": baseline_id,

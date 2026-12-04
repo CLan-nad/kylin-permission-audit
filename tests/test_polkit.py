@@ -533,3 +533,97 @@ def test_action_inventory_reports_collection_failure() -> None:
 
     assert finding.status is Status.NOT_APPLICABLE
     assert "COLLECT_ERROR" in finding.message
+
+
+def _permissive_exec_rule(**params: object) -> ContentRule:
+    payload: dict[str, object] = {
+        "component": "test",
+        "dangerous_execs": ["rm", "sh"],
+    }
+    payload.update(params)
+    return _rule(
+        "polkit_permissive_exec",
+        payload,
+        rule_id="polkit-0045",
+    )
+
+
+def test_permissive_exec_rm_without_argv_is_fail() -> None:
+    actions = {
+        "org.kylin.uninstaller.action": {
+            "any": "yes",
+            "inactive": "yes",
+            "active": "yes",
+            "exec_path": "/usr/bin/rm",
+            "exec_argv": [],
+            "policy_path": "/usr/share/polkit-1/actions/org.kylin.uninstaller.policy",
+        }
+    }
+
+    finding = check_polkit([_permissive_exec_rule()], _inventory(actions=actions))[0]
+
+    assert finding.status is Status.FAIL
+    assert finding.actual["gate_eligible"] is True
+    assert finding.actual["match_count"] == 1
+    assert finding.actual["matches"][0]["action"] == "org.kylin.uninstaller.action"
+    assert finding.actual["matches"][0]["exec_path"] == "/usr/bin/rm"
+
+
+def test_permissive_exec_dedicated_helper_does_not_fail() -> None:
+    actions = {
+        "org.vendor.helper": {
+            "any": "yes",
+            "inactive": "yes",
+            "active": "yes",
+            "exec_path": "/usr/bin/vendor-helper",
+            "exec_argv": [],
+        }
+    }
+
+    finding = check_polkit([_permissive_exec_rule()], _inventory(actions=actions))[0]
+
+    assert finding.status is Status.PASS
+    assert finding.actual["permissive_exec_count"] == 1
+    assert finding.actual["match_count"] == 0
+    assert finding.actual["gate_eligible"] is False
+
+
+def test_exec_path_without_permissive_auth_does_not_fail() -> None:
+    actions = {
+        "org.vendor.helper": {
+            "any": "auth_admin",
+            "inactive": "auth_admin",
+            "active": "auth_admin",
+            "exec_path": "/usr/bin/rm",
+            "exec_argv": [],
+        }
+    }
+
+    finding = check_polkit([_permissive_exec_rule()], _inventory(actions=actions))[0]
+
+    assert finding.status is Status.PASS
+    assert finding.actual["permissive_exec_count"] == 0
+
+
+def test_dangerous_exec_with_argv_annotation_is_not_gate_eligible() -> None:
+    actions = {
+        "org.vendor.narrow": {
+            "any": "yes",
+            "inactive": "yes",
+            "active": "yes",
+            "exec_path": "/usr/bin/rm",
+            "exec_argv": ["--help"],
+        }
+    }
+
+    finding = check_polkit([_permissive_exec_rule()], _inventory(actions=actions))[0]
+
+    assert finding.status is Status.PASS
+    assert finding.actual["permissive_exec_count"] == 1
+    assert finding.actual["match_count"] == 0
+
+
+def test_permissive_exec_empty_inventory_is_not_applicable() -> None:
+    finding = check_polkit([_permissive_exec_rule()], _inventory())[0]
+
+    assert finding.status is Status.NOT_APPLICABLE

@@ -128,6 +128,10 @@ _CONTENT_REQUIREMENTS = {
     ("polkit", "polkit_action_inventory"): (
         "宽松的未审批 action 必须复核来源和默认授权",
     ),
+    ("polkit", "polkit_permissive_exec"): (
+        "宽松 action 不得直接执行可传任意参数的通用命令",
+        "exec.argv1 及后续注解必须限定可执行参数",
+    ),
 }
 
 
@@ -182,6 +186,10 @@ def _content_scope_parts(baseline: dict[str, Any]) -> list[str]:
             parts.append("同时盘点：基线外规则文件")
     elif check == "polkit_action_inventory":
         parts.append("范围：pkaction 全量 action")
+    elif check == "polkit_permissive_exec":
+        commands = params.get("dangerous_execs")
+        if isinstance(commands, list) and commands:
+            parts.append("通用命令：" + _preview_paths([str(item) for item in commands], 8))
     elif checker == "cron":
         files = params.get("files")
         run_parts_dirs = params.get("run_parts_dirs")
@@ -301,6 +309,22 @@ def _actual_text(actual: dict[str, Any]) -> str:
                 lines.append(f"  {aid}  any={av}")
             if len(flagged) > len(show):
                 lines.append(f"  ...等 {len(flagged)} 个")
+        return chr(10).join(lines)
+    if "gate_eligible" in actual and "matches" in actual:
+        lines = [
+            f"Action 总数：{actual.get('actions', 0)}",
+            f"宽松且配置 exec.path：{actual.get('permissive_exec_count', 0)} 个",
+            f"其中执行通用命令：{actual.get('match_count', 0)} 个",
+        ]
+        matches = actual.get("matches") or []
+        if matches:
+            for item in matches[:5]:
+                action = item.get("action", "?")
+                contexts = "、".join(str(v) for v in (item.get("contexts") or []))
+                lines.append(f"{action}：{contexts} 均为宽松授权")
+                lines.append(f"执行：{item.get('exec_path', '?')}")
+                argv = item.get("exec_argv") or []
+                lines.append("参数注解：" + ("、".join(str(v) for v in argv) if argv else "无"))
         return chr(10).join(lines)
     if "violation_count" in actual and "actions" in actual:
         lines = [f"组件：{actual.get('component', '-')}"]

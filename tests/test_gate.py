@@ -191,6 +191,30 @@ def test_polkit_auth_admin_violation_is_not_gated() -> None:
     assert result["decision"] == "PASS"
 
 
+def test_polkit_0045_gate_eligible_is_gated() -> None:
+    finding = _finding("polkit", "polkit-0045", {
+        "gate_eligible": True,
+        "match_count": 1,
+        "matches": [{
+            "action": "org.kylin.uninstaller.action",
+            "exec_path": "/usr/bin/rm",
+        }],
+    })
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+    assert result["decision"] == "FAIL"
+    assert result["reasons"][0]["rule"] == "polkit-0045"
+
+
+def test_polkit_0045_without_gate_eligible_is_not_gated() -> None:
+    finding = _finding("polkit", "polkit-0045", {
+        "gate_eligible": False,
+        "match_count": 0,
+        "matches": [],
+    })
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+    assert result["decision"] == "PASS"
+
+
 def test_polkit_rule_file_failure_without_action_defaults_is_not_gated() -> None:
     finding = _finding("polkit", "polkit-0033", {
         "exists": True,

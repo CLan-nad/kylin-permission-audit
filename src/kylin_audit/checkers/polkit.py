@@ -16,6 +16,13 @@ AUTH_RANK = {
 }
 DETAIL_LIMIT = 20
 PERMISSIVE_ANY = frozenset({"yes", "auth_self", "auth_self_keep"})
+DANGEROUS_EXEC_BASENAMES = frozenset({
+    "awk", "bash", "chmod", "chown", "chgrp", "cp", "cpio", "crontab",
+    "dash", "dd", "env", "find", "gawk", "install", "kill", "ksh",
+    "ln", "mawk", "mount", "mv", "perl", "php", "pkill", "python",
+    "python2", "python3", "rm", "rsync", "ruby", "sed", "sh", "systemctl",
+    "tar", "tee", "umount", "xargs", "zsh",
+})
 
 
 def _baseline_dict(rule: ContentRule) -> dict[str, object]:
@@ -192,15 +199,15 @@ def _error_findings(
     return findings
 
 
-def _actions(inventory: dict[str, object]) -> dict[str, dict[str, str | None]]:
+def _actions(inventory: dict[str, object]) -> dict[str, dict[str, Any]]:
     raw = inventory.get("actions")
     if not isinstance(raw, dict):
         return {}
-    actions: dict[str, dict[str, str | None]] = {}
+    actions: dict[str, dict[str, Any]] = {}
     for action_id, record in raw.items():
         if not isinstance(action_id, str) or not action_id or not isinstance(record, dict):
             continue
-        actions[action_id] = {
+        normalized: dict[str, Any] = {
             field: (
                 record.get(field)
                 if record.get(field) is None or isinstance(record.get(field), str)
@@ -208,6 +215,16 @@ def _actions(inventory: dict[str, object]) -> dict[str, dict[str, str | None]]:
             )
             for field in AUTH_FIELDS
         }
+        exec_path = record.get("exec_path")
+        if isinstance(exec_path, str) and exec_path:
+            normalized["exec_path"] = exec_path
+        raw_argv = record.get("exec_argv")
+        if isinstance(raw_argv, list):
+            normalized["exec_argv"] = [str(item) for item in raw_argv]
+        policy_path = record.get("policy_path")
+        if isinstance(policy_path, str) and policy_path:
+            normalized["policy_path"] = policy_path
+        actions[action_id] = normalized
     return actions
 
 
@@ -361,6 +378,91 @@ def _check_action_defaults(
         Status.PASS,
         "已检查 %d 个 action 的 %d 项默认授权，符合基线。" % (present, checked),
     )
+
+
+def _check_permissive_exec(
+    rule: ContentRule,
+    actions: dict[str, dict[str, Any]],
+) -> Finding:
+    params = rule.params or {}
+    component = str(params.get("component") or "unknown")
+    raw_dangerous = params.get("dangerous_execs")
+    if isinstance(raw_dangerous, list):
+        dangerous = {
+            str(item).strip().lower()
+            for item in raw_dangerous
+            if isinstance(item, str) and item.strip()
+        }
+    else:
+        dangerous = set(DANGEROUS_EXEC_BASENAMES)
+
+    permissive_exec: list[dict[str, object]] = []
+    matches: list[dict[str, object]] = []
+    for action_id in sorted(actions):
+        info = actions[action_id]
+        contexts = [
+            field
+            for field in AUTH_FIELDS
+            if str(info.get(field) or "").strip().lower() in PERMISSIVE_ANY
+        ]
+        exec_path = str(info.get("exec_path") or "").strip()
+        if not contexts or not exec_path:
+            continue
+        raw_argv = info.get("exec_argv")
+        exec_argv = [str(item) for item in raw_argv] if isinstance(raw_argv, list) else []
+        item = {
+            "action": action_id,
+            "contexts": contexts,
+            "any": info.get("any"),
+            "inactive": info.get("inactive"),
+            "active": info.get("active"),
+            "exec_path": exec_path,
+            "exec_argv": exec_argv,
+            "policy_path": info.get("policy_path"),
+        }
+        permissive_exec.append(item)
+        basename = exec_path.rstrip("/").rsplit("/", 1)[-1].lower()
+        if basename in dangerous and not exec_argv:
+            matches.append(item)
+
+    actual: dict[str, object] = {
+        "component": component,
+        "actions": len(actions),
+        "permissive_exec_count": len(permissive_exec),
+        "match_count": len(matches),
+        "matches": matches[:DETAIL_LIMIT],
+        "gate_eligible": bool(matches),
+    }
+    resource = "polkit 宽松 action：通用命令执行"
+    if not actions:
+        return _finding(
+            rule,
+            resource,
+            actual,
+            Status.NOT_APPLICABLE,
+            "未取得 polkit action 清单，无法判断宽松 action 的执行目标。",
+        )
+    if matches:
+        names = [
+            "%s -> %s" % (item.get("action"), item.get("exec_path"))
+            for item in matches
+        ]
+        return _finding(
+            rule,
+            resource,
+            actual,
+            Status.FAIL,
+            "发现 %d 个 action 允许普通用户无需认证执行可传任意参数的通用命令：%s"
+            % (len(matches), _summarize(names)),
+        )
+    if permissive_exec:
+        message = (
+            "发现 %d 个宽松 action 配置了 exec.path，但其目标均非可传任意参数的通用命令。"
+            % len(permissive_exec)
+        )
+    else:
+        message = "未发现同时具备宽松授权与通用命令 exec.path 的 polkit action。"
+    return _finding(rule, resource, actual, Status.PASS, message)
 
 
 def _check_action_inventory(
@@ -601,6 +703,9 @@ def check_polkit(
         params = rule.params or {}
         if rule.check == "polkit_action_defaults":
             findings.append(_check_action_defaults(rule, actions))
+            continue
+        if rule.check == "polkit_permissive_exec":
+            findings.append(_check_permissive_exec(rule, actions))
             continue
         if rule.check == "polkit_action_inventory":
             findings.append(

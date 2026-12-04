@@ -43,6 +43,7 @@ CONTENT_CHECKS_BY_CHECKER = {
         {
             "polkit_action_defaults",
             "polkit_action_inventory",
+            "polkit_permissive_exec",
             "polkit_rule_files",
         }
     ),
@@ -569,6 +570,25 @@ def _validate_polkit_params(
             raise _invalid(f"{context}.known_actions must be an array")
         for index, item in enumerate(known):
             _string(item, f"{context}.known_actions[{index}]")
+        return
+
+    if check == "polkit_permissive_exec":
+        _check_keys(
+            params,
+            {"component"},
+            context,
+            optional={"dangerous_execs"},
+        )
+        _string(params["component"], f"{context}.component")
+        commands = params.get("dangerous_execs", [])
+        if not isinstance(commands, list):
+            raise _invalid(f"{context}.dangerous_execs must be an array")
+        for index, item in enumerate(commands):
+            name = _string(item, f"{context}.dangerous_execs[{index}]")
+            if "/" in name:
+                raise _invalid(
+                    f"{context}.dangerous_execs[{index}] must be a command basename"
+                )
         return
 
     if check != "polkit_rule_files":
