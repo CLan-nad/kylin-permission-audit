@@ -271,10 +271,10 @@ def test_html_uses_account_context_for_admin_ownership_impact(
     path = write_html(result, tmp_path / "report.html")
     html = path.read_text(encoding="utf-8")
 
-    assert "属主 kylin 为管理员账号" in html
-    assert "属组 kylin 仅含管理员账号 kylin" in html
-    assert "未发现普通交互用户" in html
-    assert "未形成普通用户写入路径" in html
+    assert "属主 kylin 为具备 sudo/wheel 权限的普通登录账号" in html
+    assert "属组 kylin 仅含具备 sudo/wheel 权限的普通登录账号 kylin" in html
+    assert "未发现无特权的普通交互用户" in html
+    assert "不能因其具备 sudo/wheel 权限而排除普通用户到 root 的提权路径" in html
     assert "归属错误，但当前不能据此认定可篡改或提权" not in html
     assert "不应直接引用这条基线说明" not in html
 

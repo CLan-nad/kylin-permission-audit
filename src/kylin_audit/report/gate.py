@@ -4,13 +4,15 @@ from __future__ import annotations
 
 The gate is deliberately narrower than the audit report.  A FAIL finding is
 blocking only when the audited object exists, its actual permission is known,
-and a confirmed interactive unprivileged subject can access it.
+and a confirmed non-root login subject can access it (or every local account
+can through other-write).
 
-Policy ``direct-privilege-v4``:
+Policy ``direct-privilege-v5``:
 
-* DAC and systemd findings must involve a path/field writable by a confirmed
-  interactive unprivileged account (or by every local account through the
-  other-write bit).
+* DAC and systemd findings must involve a path/field writable by a non-root
+  login account (including sudo/wheel accounts) or by every local account
+  through the other-write bit.  Group-write checks keep the narrower
+  unprivileged-interactive rule; owner-write checks do not exempt sudo/wheel.
 * systemd findings only apply to services running as root.
 * polkit action defaults block only when the actual authorization is ``yes``,
   ``auth_self`` or ``auth_self_keep``.  A violation of an auth_admin baseline
@@ -87,11 +89,29 @@ def _is_interactive_unprivileged(user_info: object) -> bool:
     return True
 
 
-def _owner_is_unprivileged(
+def _is_nonroot_login_user(user_info: object) -> bool:
+    """Return True for a login-capable non-root human account.
+
+    sudo/wheel membership does not make the account root.  A compromised
+    session can still write root-managed configuration without knowing the
+    account password, so owner-write checks must not exempt it.
+    """
+    if not isinstance(user_info, dict):
+        return False
+    if str(user_info.get("class") or "") not in {
+        "interactive_unprivileged", "admin"
+    }:
+        return False
+    if "is_login" in user_info and not bool(user_info.get("is_login")):
+        return False
+    return True
+
+
+def _owner_is_nonroot_login(
     owner: object,
     account_context: dict[str, Any] | None,
 ) -> bool:
-    """Return True only for a confirmed interactive unprivileged owner."""
+    """Return True only for a confirmed non-root login account."""
     owner_str = str(owner or "")
     if not owner_str or owner_str in ("root", "0"):
         return False
@@ -99,9 +119,7 @@ def _owner_is_unprivileged(
         return False
     users = account_context.get("users") or {}
     user_info = users.get(owner_str)
-    if not isinstance(user_info, dict):
-        return False
-    return _is_interactive_unprivileged(user_info)
+    return _is_nonroot_login_user(user_info)
 
 
 def _group_contains_unprivileged(
@@ -143,7 +161,7 @@ def _is_sensitive_write(
     actual: dict[str, Any],
     account_context: dict[str, Any] | None,
 ) -> bool:
-    """Return True when an unprivileged account can write the audited object."""
+    """Return True when a non-root login account can write the audited object."""
     mode_str = str(actual.get("mode") or "")
     if not mode_str:
         return False
@@ -163,8 +181,9 @@ def _is_sensitive_write(
     ):
         return True
 
-    # Owner-write matters only when the owner is itself unprivileged.
-    if mode & 0o200 and _owner_is_unprivileged(
+    # Owner-write matters for any non-root human account.  sudo/wheel
+    # membership is not a reason to treat the path as root-owned.
+    if mode & 0o200 and _owner_is_nonroot_login(
         actual.get("owner"), account_context
     ):
         return True
@@ -332,7 +351,7 @@ def evaluate_gate(
 
     return {
         "decision": "FAIL" if reasons else "PASS",
-        "policy_version": "direct-privilege-v4",
+        "policy_version": "direct-privilege-v5",
         "reason_count": len(reasons),
         "reasons": reasons[:50],
         "truncated": len(reasons) > 50,

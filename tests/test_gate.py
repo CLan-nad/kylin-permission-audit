@@ -8,7 +8,7 @@ ACCOUNT_CONTEXT = {
         "root": {"class": "root", "groups": ["root"]},
         "alice": {"class": "interactive_unprivileged", "groups": ["alice", "shared"]},
         "bob": {"class": "interactive_unprivileged", "groups": ["bob"]},
-        "admin": {"class": "admin", "groups": ["admin", "wheel"]},
+        "admin": {"class": "admin", "is_login": True, "groups": ["admin", "wheel"]},
         "svc": {"class": "service", "groups": ["svc"]},
     },
     "groups": {
@@ -83,12 +83,12 @@ def test_dac_owner_write_by_unprivileged_user_is_gated() -> None:
     assert result["decision"] == "FAIL"
 
 
-def test_dac_owner_write_by_admin_is_not_gated() -> None:
+def test_dac_owner_write_by_sudo_user_is_gated() -> None:
     finding = _finding("dac", "dac-0006", {
         "owner": "admin", "group": "root", "mode": "0644",
     })
     result = evaluate_gate([finding], ACCOUNT_CONTEXT)
-    assert result["decision"] == "PASS"
+    assert result["decision"] == "FAIL"
 
 
 def test_systemd_non_root_service_is_not_gated() -> None:
@@ -228,7 +228,7 @@ def test_polkit_rule_file_failure_without_action_defaults_is_not_gated() -> None
 def test_gate_reports_policy_version() -> None:
     result = evaluate_gate([], ACCOUNT_CONTEXT)
     assert result["decision"] == "PASS"
-    assert result["policy_version"] == "direct-privilege-v4"
+    assert result["policy_version"] == "direct-privilege-v5"
 
 
 def test_dac_owner_nologin_user_is_not_gated() -> None:

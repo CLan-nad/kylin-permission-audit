@@ -479,7 +479,7 @@ def _mode_has_group_or_other_write(actual: dict[str, Any]) -> bool:
 
 _ACCOUNT_ROLE_LABELS = {
     "root": "root 账号",
-    "admin": "管理员账号",
+    "admin": "具备 sudo/wheel 权限的普通登录账号",
     "interactive": "普通交互用户",
     "service": "系统服务账号",
     "unknown": "未识别账号",
@@ -598,7 +598,7 @@ def _group_identity_text(
         return f"属组 {name} 为系统服务组（仅含系统服务账号 {members}），未发现普通交互用户"
     if len(role_parts) == 1 and roles["admin"]:
         members = _format_account_names(roles["admin"])
-        return f"属组 {name} 仅含管理员账号 {members}，未发现普通交互用户"
+        return f"属组 {name} 仅含具备 sudo/wheel 权限的普通登录账号 {members}，未发现无特权的普通交互用户"
     return f"属组 {name} 未发现普通交互用户（成员：{'、'.join(role_parts)}）"
 
 
@@ -666,7 +666,7 @@ def _ownership_impact_text(
     elif owner_role == "service" and mode & 0o200:
         conclusion = "属主为系统服务账号且拥有写权限，需结合该服务账号的可控性评估"
     elif owner_role == "admin" and mode & 0o200:
-        conclusion = "属主为管理员账号且拥有写权限；管理员本已具备系统管理权限，未形成普通用户写入路径"
+        conclusion = "属主为具备 sudo/wheel 权限的普通登录账号且拥有写权限；不能因其具备 sudo/wheel 权限而排除普通用户到 root 的提权路径，需按非 root 账号可写特权资源处置"
     elif not _account_context_available(account_context):
         conclusion = "账号上下文不可用，无法排除普通用户可利用性，需人工核实"
     elif (

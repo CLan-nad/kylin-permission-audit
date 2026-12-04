@@ -45,7 +45,7 @@
 
 - 基线 `2026.12.04`：150 条事实规则 + 56 条 content 规则 = 206 条，`deferred_sheets: []`；SHA256 `a3cf11f61e290f940794e2e04ac5507cf95ccc3a4974f9c5b159541f4ad085f1`。
 - 判定：已审批对象变化判 `FAIL`；未审批的 SUID/capability/systemd/cron 对象判 `NEED_REVIEW`；明确危险配置仍判 `FAIL`。
-- 门禁：`gate --result ...` 输出二值 PASS/FAIL，策略 `direct-privilege-v4`；拦截范围是“设备/路径存在、实际权限明确、可访问主体明确”的明确安全缺陷，不再要求先复现提权。DAC/systemd 用账号上下文判断属主/属组，systemd 仅 root service，`systemd-0004` 仅 `EnvironmentFile`；polkit 默认授权规则按实际值 `yes`/`auth_self`/`auth_self_keep` 判 FAIL，`polkit-0045` 另按已验证的“宽松授权 + 通用命令 exec.path + 无 argv 注解”模式拦截；设备节点按路径白名单仅拦 `/dev/vhost-net` 与数字 `/dev/vfio/<group>`（other 可写，或组/属主可写且主体含普通交互账号），显式排除控制节点 `/dev/vfio/vfio`；capabilities 仅当可执行文件属于通用命令集合且带任意文件权能时拦截（如 `/usr/bin/find` + `cap_dac_override`），专用助手、非可执行文件和备份仓库对象不拦。
+- 门禁：`gate --result ...` 输出二值 PASS/FAIL，策略 `direct-privilege-v5`；拦截范围是“设备/路径存在、实际权限明确、可访问主体明确”的明确安全缺陷，不再要求先复现提权。DAC/systemd 用账号上下文判断属主/属组，属主为 sudo/wheel 普通登录账号时不得豁免写路径，systemd 仅 root service，`systemd-0004` 仅 `EnvironmentFile`；polkit 默认授权规则按实际值 `yes`/`auth_self`/`auth_self_keep` 判 FAIL，`polkit-0045` 另按已验证的“宽松授权 + 通用命令 exec.path + 无 argv 注解”模式拦截；设备节点按路径白名单仅拦 `/dev/vhost-net` 与数字 `/dev/vfio/<group>`（other 可写，或组/属主可写且主体含普通交互账号），显式排除控制节点 `/dev/vfio/vfio`；capabilities 仅当可执行文件属于通用命令集合且带任意文件权能时拦截（如 `/usr/bin/find` + `cap_dac_override`），专用助手、非可执行文件和备份仓库对象不拦。
 - systemd：`0001-0006` 逐 service；同规则下无意义 N/A 聚合为一条规则级 N/A，`path_missing` 仅记为不可判定而不报 `NEED_REVIEW`；`0006` 仅对非 root 服务（含 `DynamicUser`）的能力判 `NEED_REVIEW`，高风险能力显示为“潜在风险”，root 服务能力仅记录、不单独产生异常；`0007` 只核对 `active`/`enabled_not_running`/`generated` 的 root service，未审批项聚合为一条 `NEED_REVIEW`（前 30 个明细）；DAC 已审批路径不重复报错。
 - cron：未列出的 root 入口判 `NEED_REVIEW`；权限、属主、执行链和环境变量仍按原逻辑。
 - polkit：`0043` 盘点规则文件，`0044` 盘点未列入 action，`0045` 采集 policy XML 中的 `exec.path`/`exec.argv`，只对“宽松授权 + 通用命令 + 无 argv 注解”判 FAIL 并纳入门禁；`pkaction` 返回码 1 但 stdout 可解析不算采集失败，policy XML 解析失败记 `COLLECT_ERROR`。
@@ -55,10 +55,10 @@
 - 账号上下文：仅将 UID≥1000 且可登录的账号判为普通交互用户；nologin 系统账号归入服务账号，供 DAC/systemd 门禁判断属主、属组。
 - 报告状态标签：`NEED_REVIEW` 显示为“潜在风险”（原名“需复核”），`NOT_APPLICABLE` 显示为“未涉及”（原名“不适用”）；采集/判定文案统一用“需确认来源”，报告里不再出现“需复核”字样。
 - 验证：`pytest` 407 passed，`validate-baseline` 通过；systemd 降噪提交 `f7ad6f8`，能力口径与报告文案提交 `af08797`。
-- bundle：`dist\kylin-audit.tar.gz`，315682 bytes，SHA256 `9F72139C4A3EB644D3C52045FBA9C88DA59037277C5673E5B20458A191FA4393`。
+- bundle：`dist\kylin-audit.tar.gz`，316178 bytes，SHA256 `F061C542229781202932636DB3DC3373E7851B6184628876E14BA7887CA1FC19`。
 - 上一轮四机回归（PASS/STRICTER/FAIL/N/A/NEED_REVIEW/COLLECT_ERROR）：Ubuntu `3652/8/5/11/27/0`；CentOS `2457/28/2/19/21/0`；Kylin V11 `5897/84/8/17/53/0`；Kylin 桌面 `7932/92/36/31/48/0`。
-- 本轮 Kylin 双机门禁（`direct-privilege-v4`）：Kylin 服务器 `FAIL`（`device_nodes-0018`，`/dev/vhost-net` 实际 `0666 root:kvm`，other 可写）；Kylin 桌面 `FAIL`（`polkit-0018` + `polkit-0045`；`/dev/vhost-net` 实际 `0600`，不触发设备门禁）。最终报告：`outputs/kylin-server-gate-r7/report.html`、`outputs/kylin-desktop-gate-r7/report.html`。
-- 2026-12-04 新增扫描 `192.168.204.174`（`cl-pc`，Kylin V11，`cl` + sudo 全盘 root 扫描）：`PASS=8011/STRICTER=5/FAIL=97/N/A=32/NEED_REVIEW=85/COLLECT_ERROR=3`；门禁 `FAIL`，4 条原因：`capabilities`（`/usr/bin/find` 带 `cap_dac_override`、`cap_sys_rawio`）、`systemd-0001` ×2（`/usr/libexec/bluetooth/bluetoothd 0777`，`bluetooth.service` 与 `dbus-org.bluez.service`）、`polkit-0045`（`org.kylin.uninstaller.action -> /usr/bin/rm`）。报告：`outputs/scan-192.168.204.174-root-r1/report.html`。
+- 本轮 Kylin 双机门禁（`direct-privilege-v5`）：Kylin 服务器 `FAIL`（`device_nodes-0018`，`/dev/vhost-net` 实际 `0666 root:kvm`，other 可写）；Kylin 桌面 `FAIL`（`polkit-0018` + `polkit-0045`；`/dev/vhost-net` 实际 `0600`，不触发设备门禁）。最终报告：`outputs/kylin-server-gate-r7/report.html`、`outputs/kylin-desktop-gate-r7/report.html`。
+- 2026-12-04 复扫 `192.168.204.174`（`cl-pc`，Kylin V11，`cl` + sudo 全盘 root 扫描，`direct-privilege-v5`）：`PASS=8011/STRICTER=5/FAIL=97/N/A=32/NEED_REVIEW=85/COLLECT_ERROR=3`；门禁 `FAIL`，73 条原因（`dac` 69、`systemd_service` 2、`capabilities` 1、`polkit` 1）。其中 `/etc/udev/rules.d/99-mwv207.rules` 为 `cl:cl 0644`，udev 以 root 解析，已纳入 v5 门禁；sudo/wheel 成员不再被视为可豁免的非 root 属主。报告：`outputs/scan-192.168.204.174-root-r2/report.html`。
 - 降噪前历史回归：Ubuntu `3649/8/8/562/86/0`；CentOS `2456/28/4/380/65/0`；Kylin V11 `5895/84/11/684/132/0`；Kylin 桌面 `7928/92/39/629/148/0`；四台 systemd NEED_REVIEW 合计 `344 -> 60`、N/A `2177 -> 0`。历史报告目录：`outputs/upstream-ubuntu-noise-r1`、`outputs/upstream-centos-noise-r1`、`outputs/kylin-server-noise-r1`、`outputs/kylin-desktop-noise-r1`。
 - 口径调整后报告目录：`outputs/upstream-ubuntu-wording-r1`、`outputs/upstream-centos-wording-r1`、`outputs/kylin-server-wording-r1`、`outputs/kylin-desktop-wording-r1`。
 
@@ -66,8 +66,8 @@
 
 - 组可写（`0664` 等）项仍判 `FAIL`：权限位确实比基线宽松，属事实成立；是否可被非特权用户利用取决于属组成员，报告按“潜在风险”交人工复核，不按组成员自动降级（2026-11-30 用户决定不改代码）。V11 `nftables.service`、CentOS `cloud-config.target`/`cloud-init.target` 属此类；`/dev/vfio/vfio 0666` 是 VFIO 容器控制节点，按 v4 口径不纳入硬门禁；桌面 `/ 0775` 仍按事实 FAIL 交复核。
 
-- `cl-pc`（192.168.204.174）`/usr/bin/find`：`0755 root:root`，带 `cap_dac_override+ep, cap_sys_rawio+ep`；通用命令带文件权能，普通用户执行即可绕过 DAC，已纳入 `direct-privilege-v4` 门禁。
-- Kylin 桌面 `polkit-0018`：`udisks2.encrypted-unlock-system/active` 实际 `yes`，基线要求 `auth_admin_keep`；已纳入 `direct-privilege-v4` 门禁，桌面报告因此判 `FAIL`，不应放行出厂。
+- `cl-pc`（192.168.204.174）`/usr/bin/find`：`0755 root:root`，带 `cap_dac_override+ep, cap_sys_rawio+ep`；通用命令带文件权能，普通用户执行即可绕过 DAC，已纳入 `direct-privilege-v5` 门禁。
+- Kylin 桌面 `polkit-0018`：`udisks2.encrypted-unlock-system/active` 实际 `yes`，基线要求 `auth_admin_keep`；已纳入 `direct-privilege-v5` 门禁，桌面报告因此判 `FAIL`，不应放行出厂。
 - Kylin 桌面 `polkit-0043`：4 个规则文件未入基线，待确认来源和内容。
 - Kylin 桌面 `polkit-0045`：`org.kylin.uninstaller.action` 默认授权 `any=yes` 且 `exec.path=/usr/bin/rm`、无 argv 注解；普通用户可无认证删除 root 文件，已纳入门禁。
 - Kylin 桌面 `com.boxmanager.qt.systemdbus.policy`：XML 结构损坏，policy 采集记 1 条 `COLLECT_ERROR`；不是门禁项。
