@@ -228,7 +228,7 @@ def test_polkit_rule_file_failure_without_action_defaults_is_not_gated() -> None
 def test_gate_reports_policy_version() -> None:
     result = evaluate_gate([], ACCOUNT_CONTEXT)
     assert result["decision"] == "PASS"
-    assert result["policy_version"] == "direct-privilege-v3"
+    assert result["policy_version"] == "direct-privilege-v4"
 
 
 def test_dac_owner_nologin_user_is_not_gated() -> None:
@@ -312,5 +312,56 @@ def test_missing_ksaf_node_is_not_gated() -> None:
     finding = _finding("device_nodes", "device_nodes-0018", {
         "path": "/dev/ksaf", "owner": None, "group": None, "mode": None,
     }, status="NOT_APPLICABLE")
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+    assert result["decision"] == "PASS"
+
+
+def test_capability_on_general_purpose_find_is_gated() -> None:
+    finding = _finding("capabilities", "", {
+        "path": "/usr/bin/find", "owner": "root", "group": "root",
+        "mode": "0755", "kind": "file",
+        "capabilities": ["cap_dac_override+ep", "cap_sys_rawio+ep"],
+    }, status="NEED_REVIEW")
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+    assert result["decision"] == "FAIL"
+    assert "/usr/bin/find" in result["reasons"][0]["explanation"]
+
+
+def test_capability_on_non_executable_find_is_not_gated() -> None:
+    finding = _finding("capabilities", "", {
+        "path": "/usr/bin/find", "owner": "root", "group": "root",
+        "mode": "0644", "kind": "file",
+        "capabilities": ["cap_dac_override+ep"],
+    }, status="NEED_REVIEW")
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+    assert result["decision"] == "PASS"
+
+
+def test_capability_on_dedicated_helper_is_not_gated() -> None:
+    finding = _finding("capabilities", "", {
+        "path": "/usr/bin/boxmount", "owner": "root", "group": "root",
+        "mode": "0755", "kind": "file",
+        "capabilities": ["cap_sys_admin+ep", "cap_dac_override+ep"],
+    }, status="NEED_REVIEW")
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+    assert result["decision"] == "PASS"
+
+
+def test_capability_on_backup_repository_object_is_not_gated() -> None:
+    finding = _finding("capabilities", "", {
+        "path": "/data/.backup/repo/objects/ab/cd.file",
+        "owner": "root", "group": "root", "mode": "0644", "kind": "file",
+        "capabilities": ["cap_chown+ep", "cap_sys_admin+ep"],
+    }, status="NEED_REVIEW")
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+    assert result["decision"] == "PASS"
+
+
+def test_baseline_approved_capability_is_not_gated() -> None:
+    finding = _finding("capabilities", "capabilities-0001", {
+        "path": "/usr/bin/find", "owner": "root", "group": "root",
+        "mode": "0755", "kind": "file",
+        "capabilities": ["cap_dac_override+ep"],
+    }, status="PASS")
     result = evaluate_gate([finding], ACCOUNT_CONTEXT)
     assert result["decision"] == "PASS"

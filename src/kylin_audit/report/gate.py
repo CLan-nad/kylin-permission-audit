@@ -6,7 +6,7 @@ The gate is deliberately narrower than the audit report.  A FAIL finding is
 blocking only when the audited object exists, its actual permission is known,
 and a confirmed interactive unprivileged subject can access it.
 
-Policy ``direct-privilege-v3``:
+Policy ``direct-privilege-v4``:
 
 * DAC and systemd findings must involve a path/field writable by a confirmed
   interactive unprivileged account (or by every local account through the
@@ -22,11 +22,17 @@ Policy ``direct-privilege-v3``:
   DMA access: ``/dev/vhost-net`` and numeric ``/dev/vfio/<group>`` nodes.  The
   VFIO control node ``/dev/vfio/vfio`` is explicitly excluded.  The same
   other/group/owner-write subject checks as DAC apply.
+* capability findings block when an executable general-purpose command carries
+  any file capability.  Every local user who runs it receives that capability,
+  so tools such as ``find`` or ``python3`` must not be capability-elevated.
+  Dedicated helpers and non-executable repository objects are not blocked.
 * Other FAIL findings remain valuable review signals and are intentionally not
   promoted to the binary gate.
 """
 
 from typing import Any
+
+from kylin_audit.checkers.polkit import DANGEROUS_EXEC_BASENAMES as GENERAL_PURPOSE_COMMANDS
 
 DIRECT_PRIVILEGE_ALLOWLIST = {
     # DAC: writable privileged paths
@@ -166,6 +172,28 @@ def _is_sensitive_write(
     return False
 
 
+def _capability_names(raw: object) -> set[str]:
+    """Return bare capability names from strings such as ``cap_x+ep``."""
+    if not isinstance(raw, list):
+        return set()
+    names: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        name = item.split("+", 1)[0].strip().lower()
+        if name.startswith("cap_"):
+            names.add(name)
+    return names
+
+
+def _mode_has_execute(actual: dict[str, Any]) -> bool:
+    try:
+        mode = int(str(actual.get("mode") or ""), 8)
+    except (TypeError, ValueError):
+        return False
+    return bool(mode & 0o111)
+
+
 def _device_gate_path(path: str) -> bool:
     """Return True only for device nodes that expose a data-plane interface.
 
@@ -209,7 +237,13 @@ def evaluate_gate(
     reasons: list[dict[str, Any]] = []
     gate_findings = [
         f for f in findings
-        if isinstance(f, dict) and f.get("status") == "FAIL"
+        if isinstance(f, dict) and (
+            f.get("status") == "FAIL"
+            or (
+                f.get("checker") == "capabilities"
+                and f.get("status") == "NEED_REVIEW"
+            )
+        )
     ]
 
     for finding in gate_findings:
@@ -233,6 +267,25 @@ def evaluate_gate(
                     "rule": baseline_id,
                     "resource": str(finding.get("resource") or ""),
                     "explanation": str(finding.get("message") or ""),
+                })
+            continue
+
+        if checker == "capabilities":
+            caps = _capability_names(actual.get("capabilities"))
+            path = str(actual.get("path") or finding.get("resource") or "")
+            basename = path.rstrip("/").rsplit("/", 1)[-1].lower()
+            if (
+                caps
+                and str(actual.get("kind") or "") == "file"
+                and _mode_has_execute(actual)
+                and basename in GENERAL_PURPOSE_COMMANDS
+            ):
+                reasons.append({
+                    "checker": checker,
+                    "rule": baseline_id,
+                    "resource": str(finding.get("resource") or ""),
+                    "explanation": "通用命令 %s 带文件权能 %s；本地用户执行即获得该权能。"
+                    % (path, ", ".join(sorted(caps))),
                 })
             continue
 
@@ -279,7 +332,7 @@ def evaluate_gate(
 
     return {
         "decision": "FAIL" if reasons else "PASS",
-        "policy_version": "direct-privilege-v3",
+        "policy_version": "direct-privilege-v4",
         "reason_count": len(reasons),
         "reasons": reasons[:50],
         "truncated": len(reasons) > 50,

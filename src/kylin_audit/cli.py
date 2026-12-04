@@ -432,6 +432,13 @@ def report(result: str, output_format: str, output: str | None) -> None:
         click.echo(f"Using full result: {full_source}")
         source = full_source
     payload = read_json(source)
+    # Re-evaluate the gate so regenerated reports never show a stale policy
+    # decision after gate rules change.
+    findings = payload.get("findings")
+    payload["gate"] = evaluate_gate(
+        findings if isinstance(findings, list) else [],
+        payload.get("account_context") if isinstance(payload.get("account_context"), dict) else None,
+    )
     if output_format == "html":
         target = Path(output or Path(result).with_suffix(".html"))
         path = write_html(
