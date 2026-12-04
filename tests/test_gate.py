@@ -91,6 +91,15 @@ def test_dac_owner_write_by_sudo_user_is_gated() -> None:
     assert result["decision"] == "FAIL"
 
 
+def test_dac_writable_shared_library_is_not_gated() -> None:
+    finding = _finding("dac", "dac-0006", {
+        "path": "/usr/lib/libexample.so.1.0.0",
+        "owner": "admin", "group": "root", "mode": "0644",
+    })
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+    assert result["decision"] == "PASS"
+
+
 def test_systemd_non_root_service_is_not_gated() -> None:
     finding = _finding("systemd_service", "systemd-0001", {
         "root": False,
@@ -228,7 +237,7 @@ def test_polkit_rule_file_failure_without_action_defaults_is_not_gated() -> None
 def test_gate_reports_policy_version() -> None:
     result = evaluate_gate([], ACCOUNT_CONTEXT)
     assert result["decision"] == "PASS"
-    assert result["policy_version"] == "direct-privilege-v5"
+    assert result["policy_version"] == "direct-privilege-v6"
 
 
 def test_dac_owner_nologin_user_is_not_gated() -> None:

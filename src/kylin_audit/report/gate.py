@@ -7,7 +7,7 @@ blocking only when the audited object exists, its actual permission is known,
 and a confirmed non-root login subject can access it (or every local account
 can through other-write).
 
-Policy ``direct-privilege-v5``:
+Policy ``direct-privilege-v6``:
 
 * DAC and systemd findings must involve a path/field writable by a non-root
   login account (including sudo/wheel accounts) or by every local account
@@ -28,6 +28,8 @@ Policy ``direct-privilege-v5``:
   any file capability.  Every local user who runs it receives that capability,
   so tools such as ``find`` or ``python3`` must not be capability-elevated.
   Dedicated helpers and non-executable repository objects are not blocked.
+* shared object files (``*.so`` and versioned variants) are not gate blockers:
+  writability alone does not prove that a privileged process loads the library.
 * Other FAIL findings remain valuable review signals and are intentionally not
   promoted to the binary gate.
 """
@@ -213,6 +215,12 @@ def _mode_has_execute(actual: dict[str, Any]) -> bool:
     return bool(mode & 0o111)
 
 
+def _is_shared_library_path(path: str) -> bool:
+    """Return True for shared object names such as libfoo.so.1."""
+    name = path.rstrip("/").rsplit("/", 1)[-1].lower()
+    return name.endswith(".so") or ".so." in name
+
+
 def _device_gate_path(path: str) -> bool:
     """Return True only for device nodes that expose a data-plane interface.
 
@@ -271,6 +279,12 @@ def evaluate_gate(
         baseline_id = str(baseline.get("id") or "")
         actual = finding.get("actual") or {}
         if not isinstance(actual, dict):
+            continue
+
+        audited_path = str(
+            actual.get("path") or finding.get("resource") or ""
+        )
+        if _is_shared_library_path(audited_path):
             continue
 
         # polkit action defaults are judged by the actual authorization value,
@@ -351,7 +365,7 @@ def evaluate_gate(
 
     return {
         "decision": "FAIL" if reasons else "PASS",
-        "policy_version": "direct-privilege-v5",
+        "policy_version": "direct-privilege-v6",
         "reason_count": len(reasons),
         "reasons": reasons[:50],
         "truncated": len(reasons) > 50,
