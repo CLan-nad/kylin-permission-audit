@@ -3,6 +3,7 @@ from __future__ import annotations
 from kylin_audit.checkers.utils import (
     actual_dict,
     baseline_dict,
+    join_messages,
     mode_result,
     path_matches,
 )
@@ -114,7 +115,7 @@ def check_suid(
                 baseline=baseline_dict(rule),
                 actual=actual_dict(resource),
                 status=status,
-                message="；".join(dict.fromkeys(messages)),
+                message=join_messages(messages),
             )
         )
     return findings

@@ -247,6 +247,14 @@ def _polkit_has_direct_permissive_violation(actual: dict[str, Any]) -> bool:
     return False
 
 
+def _gate_explanation(finding: dict[str, Any]) -> str:
+    """Return clause text without the awkward '。；' join in old results."""
+    text = str(finding.get("message") or "")
+    if "；" in text:
+        text = text.replace("。；", "；").rstrip("。")
+    return text
+
+
 def _systemd_issue_actuals(actual: dict[str, Any]) -> list[dict[str, Any]]:
     raw_issues = actual.get("issues")
     if isinstance(raw_issues, list):
@@ -299,7 +307,7 @@ def evaluate_gate(
                     "checker": checker,
                     "rule": baseline_id,
                     "resource": str(finding.get("resource") or ""),
-                    "explanation": str(finding.get("message") or ""),
+                    "explanation": _gate_explanation(finding),
                 })
             continue
 
@@ -331,7 +339,7 @@ def evaluate_gate(
                     "checker": checker,
                     "rule": baseline_id,
                     "resource": str(finding.get("resource") or ""),
-                    "explanation": str(finding.get("message") or ""),
+                    "explanation": _gate_explanation(finding),
                 })
             continue
 
@@ -360,7 +368,7 @@ def evaluate_gate(
             "checker": checker,
             "rule": baseline_id,
             "resource": str(finding.get("resource") or ""),
-            "explanation": str(finding.get("message") or ""),
+            "explanation": _gate_explanation(finding),
         })
 
     return {

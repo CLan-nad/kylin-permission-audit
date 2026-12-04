@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 
+from collections.abc import Iterable
 from fnmatch import fnmatchcase
 
 from kylin_audit.models import ActualResource, BaselineRule, ModeSpec, Status
@@ -9,6 +10,19 @@ from kylin_audit.models import ActualResource, BaselineRule, ModeSpec, Status
 
 def path_matches(path: str, patterns: tuple[str, ...]) -> bool:
     return any(_path_matches(path, pattern) for pattern in patterns)
+
+
+def join_messages(messages: Iterable[str]) -> str:
+    """Join finding clauses with '；', dropping redundant clause periods."""
+    cleaned: list[str] = []
+    for message in messages:
+        text = str(message or "").strip().strip("；")
+        if text:
+            cleaned.append(text)
+    joined = "；".join(dict.fromkeys(cleaned))
+    if "；" in joined:
+        joined = joined.replace("。；", "；").rstrip("。")
+    return joined
 
 
 def _path_matches(path: str, pattern: str) -> bool:

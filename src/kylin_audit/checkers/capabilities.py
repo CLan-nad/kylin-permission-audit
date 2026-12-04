@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from kylin_audit.checkers.utils import actual_dict, baseline_dict, path_matches
+from kylin_audit.checkers.utils import (
+    actual_dict,
+    baseline_dict,
+    join_messages,
+    path_matches,
+)
 from kylin_audit.models import ActualResource, BaselineRule, Finding, Status
 
 
@@ -118,7 +123,7 @@ def check_capabilities(
                 baseline=baseline_dict(rule),
                 actual=actual_dict(resource),
                 status=status,
-                message="；".join(dict.fromkeys(messages)),
+                message=join_messages(messages),
             )
         )
     return findings

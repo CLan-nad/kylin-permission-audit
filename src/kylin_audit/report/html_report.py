@@ -746,6 +746,13 @@ def _impact_text(
     return "基线未提供影响说明，需补充对应规则后评估。", "影响（基线表）"
 
 
+def _normalised_message(value: Any) -> str:
+    text = str(value or "")
+    if "；" in text:
+        text = text.replace("。；", "；").rstrip("。")
+    return text
+
+
 def _display_finding(
     finding: dict[str, Any],
     account_context: dict[str, Any] | None = None,
@@ -764,7 +771,7 @@ def _display_finding(
             finding.get("actual") or {},
         ),
         "actual_text": _actual_text(finding.get("actual") or {}),
-        "message_text": str(finding.get("message") or "").replace("。；", "；"),
+        "message_text": _normalised_message(finding.get("message")),
         "impact_text": impact_text,
         "impact_label": impact_label,
     }
