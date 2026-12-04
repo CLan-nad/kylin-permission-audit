@@ -492,16 +492,6 @@ def _account_context_available(account_context: dict[str, Any] | None) -> bool:
     return bool(account_context.get("users") or account_context.get("groups"))
 
 
-def _format_account_names(names: set[str], limit: int = 4) -> str:
-    ordered = sorted(name for name in names if name)
-    if not ordered:
-        return ""
-    shown = "、".join(ordered[:limit])
-    if len(ordered) > limit:
-        shown += f" 等 {len(ordered)} 个"
-    return shown
-
-
 def _account_role(user_info: object) -> str:
     if not isinstance(user_info, dict):
         return "unknown"
@@ -544,143 +534,67 @@ def _group_member_roles(
     return known, roles
 
 
-def _owner_identity_text(
-    owner: object,
-    account_context: dict[str, Any] | None,
-) -> str:
-    name = str(owner or "-")
-    if not _account_context_available(account_context):
-        return f"属主 {name} 的账号上下文不可用"
-    user_info = ((account_context or {}).get("users") or {}).get(name)
-    if not isinstance(user_info, dict):
-        return f"属主 {name} 未在账号上下文中识别"
-    role = _account_role(user_info)
-    if role == "unknown":
-        return f"属主 {name} 的账号类别未能识别"
-    return f"属主 {name} 为{_ACCOUNT_ROLE_LABELS[role]}"
-
-
-def _group_identity_text(
-    group: object,
-    account_context: dict[str, Any] | None,
-) -> str:
-    name = str(group or "-")
-    if not _account_context_available(account_context):
-        return f"账号上下文不可用，无法确认属组 {name} 的成员身份"
-    known, roles = _group_member_roles(name, account_context)
-    if not known:
-        return f"账号上下文中未识别属组 {name}，无法确认其是否为普通用户组"
-
-    if not set().union(*roles.values()):
-        return f"属组 {name} 在账号清单中无成员，未识别到普通交互用户"
-
-    if roles["interactive"]:
-        text = (
-            f"属组 {name} 含普通交互用户"
-            f"（{_format_account_names(roles['interactive'])}）"
-        )
-        extras = [
-            f"{_ACCOUNT_ROLE_LABELS[role]}（{_format_account_names(roles[role])}）"
-            for role in ("admin", "service", "unknown")
-            if roles[role]
-        ]
-        if extras:
-            text += "；同时含" + "、".join(extras)
-        return text
-
-    role_parts = [
-        f"{_ACCOUNT_ROLE_LABELS[role]}（{_format_account_names(roles[role])}）"
-        for role in ("root", "admin", "service", "unknown")
-        if roles[role]
-    ]
-    if len(role_parts) == 1 and roles["service"]:
-        members = _format_account_names(roles["service"])
-        return f"属组 {name} 为系统服务组（仅含系统服务账号 {members}），未发现普通交互用户"
-    if len(role_parts) == 1 and roles["admin"]:
-        members = _format_account_names(roles["admin"])
-        return f"属组 {name} 仅含具备 sudo/wheel 权限的普通登录账号 {members}，未发现无特权的普通交互用户"
-    return f"属组 {name} 未发现普通交互用户（成员：{'、'.join(role_parts)}）"
-
-
-def _mode_access_text(actual: dict[str, Any]) -> str:
-    mode_text = str(actual.get("mode") or "")
-    try:
-        mode = int(mode_text, 8)
-    except (TypeError, ValueError):
-        return f"权限 {mode_text or '未知'} 无法解析"
-
-    writable = [
-        label
-        for bit, label in ((0o020, "属组可写"), (0o002, "其他用户可写"))
-        if mode & bit
-    ]
-    if writable:
-        return f"权限 {mode_text}：{'、'.join(writable)}"
-
-    readable = [
-        label
-        for bit, label in ((0o040, "属组可读"), (0o004, "其他用户可读"))
-        if mode & bit
-    ]
-    if readable:
-        return f"权限 {mode_text}：{'、'.join(readable)}；不允许属组或其他用户写入"
-    return f"权限 {mode_text}：不允许属组或其他用户写入"
-
-
 def _ownership_impact_text(
     finding: dict[str, Any],
     account_context: dict[str, Any] | None,
 ) -> str:
     actual = finding.get("actual") or {}
     baseline = finding.get("baseline") or {}
-    clauses: list[str] = []
-    if str(actual.get("owner") or "") != str(baseline.get("owner") or ""):
-        clauses.append(_owner_identity_text(actual.get("owner"), account_context))
-    if str(actual.get("group") or "") != str(baseline.get("group") or ""):
-        clauses.append(_group_identity_text(actual.get("group"), account_context))
-    clauses.append(_mode_access_text(actual))
-
     users = (account_context or {}).get("users") or {}
-    owner_role = _account_role(users.get(str(actual.get("owner") or "")))
-    group_known, group_roles = _group_member_roles(
-        actual.get("group"), account_context
-    )
-    group_interactive = bool(group_roles["interactive"])
+    owner = str(actual.get("owner") or "-")
+    group = str(actual.get("group") or "-")
+    expected_owner = str(baseline.get("owner") or "root")
+    owner_role = _account_role(users.get(owner))
+    group_known, group_roles = _group_member_roles(group, account_context)
+    # sudo/wheel accounts are still ordinary non-root users.  Only "root" vs
+    # "not root" matters for this impact decision.
+    group_has_normal_user = bool(group_roles["interactive"] or group_roles["admin"])
+    group_unconfirmed = not group_known or bool(group_roles["unknown"])
+    mode_text = str(actual.get("mode") or "")
     try:
-        mode = int(str(actual.get("mode") or "0000"), 8)
+        mode = int(mode_text or "0000", 8)
     except (TypeError, ValueError):
         mode = 0
 
     if mode & 0o002:
-        conclusion = "其他用户可写，任何本地用户均可直接篡改，需立即处置"
-    elif mode & 0o020 and group_interactive:
-        conclusion = "属组中的普通交互用户可写，存在直接篡改路径"
-    elif mode & 0o020:
-        conclusion = "属组可写，但账号清单未确认普通交互用户成员，需人工核实"
-    elif group_interactive and mode & 0o040:
-        conclusion = "普通交互用户可通过属组读取该资源，但当前无属组写权限，未形成直接篡改路径"
-    elif group_interactive:
-        conclusion = "属组含普通交互用户，但当前权限未向属组开放读取，未发现直接访问路径"
-    elif owner_role == "interactive" and mode & 0o200:
-        conclusion = "属主为普通交互用户且拥有写权限，可直接替换该资源"
-    elif owner_role == "service" and mode & 0o200:
-        conclusion = "属主为系统服务账号且拥有写权限，需结合该服务账号的可控性评估"
-    elif owner_role == "admin" and mode & 0o200:
-        conclusion = "属主为具备 sudo/wheel 权限的普通登录账号且拥有写权限；不能因其具备 sudo/wheel 权限而排除普通用户到 root 的提权路径，需按非 root 账号可写特权资源处置"
-    elif not _account_context_available(account_context):
-        conclusion = "账号上下文不可用，无法排除普通用户可利用性，需人工核实"
-    elif (
-        str(actual.get("owner") or "") != str(baseline.get("owner") or "")
-        and owner_role == "unknown"
-    ) or (
-        str(actual.get("group") or "") != str(baseline.get("group") or "")
-        and (not group_known or bool(group_roles["unknown"]))
+        return (
+            f"权限 {mode_text or '未知'} 允许其他用户写入；"
+            "任意本地用户可直接篡改该特权资源。"
+        )
+    if owner_role in {"interactive", "admin"} and mode & 0o200:
+        return (
+            f"该资源应由 {expected_owner} 管理；当前属主 {owner} 非 {expected_owner} "
+            "且拥有写权限，普通用户可直接替换或篡改，形成提权路径。"
+        )
+    if mode & 0o020 and group_has_normal_user:
+        return (
+            f"权限 {mode_text} 允许属组写入，属组 {group} 含普通用户；"
+            "普通用户可直接篡改该特权资源。"
+        )
+    if mode & 0o020 and group_unconfirmed:
+        return (
+            f"权限 {mode_text} 允许属组写入，属组成员未确认；"
+            "需人工核实是否存在普通用户。"
+        )
+    if group_has_normal_user and mode & 0o040:
+        return (
+            f"普通用户可通过属组 {group} 读取该资源，"
+            "但无属组写权限，未形成直接篡改路径。"
+        )
+    if group_has_normal_user:
+        return (
+            f"属组 {group} 含普通用户，但当前权限未向属组开放读取，"
+            "未发现直接访问路径。"
+        )
+    if owner_role == "service" and mode & 0o200:
+        return "属主为系统服务账号且拥有写权限，需结合该服务账号的可控性评估。"
+    if not _account_context_available(account_context):
+        return "账号上下文不可用，无法排除普通用户可利用性，需人工核实。"
+    if (owner != expected_owner and owner_role == "unknown") or (
+        group != str(baseline.get("group") or "") and group_unconfirmed
     ):
-        conclusion = "账号身份未完全确认，无法排除普通用户可利用性，需人工核实"
-    else:
-        conclusion = "未形成普通用户写入路径"
-
-    return "；".join(clauses) + f"；{conclusion}。"
+        return "账号身份未完全确认，无法排除普通用户可利用性，需人工核实。"
+    return "未形成普通用户写入路径。"
 
 
 def _managed_target_mismatch(finding: dict[str, Any]) -> bool:

@@ -271,10 +271,11 @@ def test_html_uses_account_context_for_admin_ownership_impact(
     path = write_html(result, tmp_path / "report.html")
     html = path.read_text(encoding="utf-8")
 
-    assert "属主 kylin 为具备 sudo/wheel 权限的普通登录账号" in html
-    assert "属组 kylin 仅含具备 sudo/wheel 权限的普通登录账号 kylin" in html
-    assert "未发现无特权的普通交互用户" in html
-    assert "不能因其具备 sudo/wheel 权限而排除普通用户到 root 的提权路径" in html
+    assert "该资源应由 root 管理" in html
+    assert "当前属主 kylin 非 root 且拥有写权限" in html
+    assert "普通用户可直接替换或篡改" in html
+    assert "不能因其具备 sudo/wheel 权限" not in html
+    assert "属组 kylin 仅含" not in html
     assert "归属错误，但当前不能据此认定可篡改或提权" not in html
     assert "不应直接引用这条基线说明" not in html
 
@@ -321,9 +322,8 @@ def test_html_uses_account_context_for_service_group_ownership_impact(
     path = write_html(result, tmp_path / "report.html")
     html = path.read_text(encoding="utf-8")
 
-    assert "属组 daemon 为系统服务组（仅含系统服务账号 daemon）" in html
-    assert "权限 0640：属组可读；不允许属组或其他用户写入" in html
     assert "未形成普通用户写入路径" in html
+    assert "系统服务组" not in html
     assert "归属错误，但当前不能据此认定可篡改或提权" not in html
 
 
@@ -369,9 +369,9 @@ def test_html_uses_account_context_for_interactive_group_read_exposure(
     path = write_html(result, tmp_path / "report.html")
     html = path.read_text(encoding="utf-8")
 
-    assert "属组 staff 含普通交互用户（alice）" in html
-    assert "普通交互用户可通过属组读取该资源" in html
+    assert "普通用户可通过属组 staff 读取该资源" in html
     assert "未形成直接篡改路径" in html
+    assert "属组 staff 含普通交互用户" not in html
     assert "归属错误，但当前不能据此认定可篡改或提权" not in html
 
 
@@ -415,8 +415,8 @@ def test_html_marks_unknown_ownership_group_for_review(tmp_path: Path) -> None:
     path = write_html(result, tmp_path / "report.html")
     html = path.read_text(encoding="utf-8")
 
-    assert "账号上下文中未识别属组 mystery，无法确认其是否为普通用户组" in html
     assert "账号身份未完全确认，无法排除普通用户可利用性，需人工核实" in html
+    assert "账号上下文中未识别属组" not in html
     assert "归属错误，但当前不能据此认定可篡改或提权" not in html
 
 
