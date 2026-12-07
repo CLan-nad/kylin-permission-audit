@@ -43,12 +43,16 @@ def _entry(
     shebang: str | None = None,
     includes: list[dict] | None = None,
     interpreter_chain: list[dict] | None = None,
+    owner: str = "",
+    group: str = "",
     error: str | None = None,
 ) -> dict:
     result = {
         "path": path,
         "kind": kind,
         "chain": chain if chain is not None else [_hop(path)],
+        "owner": owner,
+        "group": group,
         "jobs": jobs or [],
         "env": env or {},
         "shebang": shebang,
@@ -311,3 +315,93 @@ def test_cron_exec_chain_limits_problem_details() -> None:
     assert findings[0].status is Status.FAIL
     assert findings[0].actual["problem_count"] >= 25
     assert len(findings[0].actual["problems"]) == 20
+
+def test_user_crontab_permissions_pass_for_matching_owner_group_mode() -> None:
+    path = "/var/spool/cron/crontabs/root"
+    entry = _entry(
+        path,
+        kind="user_crontab",
+        chain=[_hop(path, uid=0, mode=0o600)],
+        owner="root",
+        group="crontab",
+    )
+    rule = _rule(
+        "user_crontab_permissions",
+        {"root": "/var/spool/cron/crontabs", "group": "crontab", "mode": "0600"},
+    )
+
+    findings = check_cron(
+        [rule],
+        {"files": [entry], "path_dirs": [], "errors": []},
+    )
+
+    assert findings[0].status is Status.PASS
+    assert findings[0].actual["files"] == 1
+
+
+def test_user_crontab_permissions_fail_when_root_crontab_owner_is_not_root() -> None:
+    path = "/var/spool/cron/crontabs/root"
+    entry = _entry(
+        path,
+        kind="user_crontab",
+        chain=[_hop(path, uid=1000, mode=0o600)],
+        owner="cl",
+        group="crontab",
+    )
+    rule = _rule(
+        "user_crontab_permissions",
+        {"root": "/var/spool/cron/crontabs", "group": "crontab", "mode": "0600"},
+    )
+
+    findings = check_cron(
+        [rule],
+        {"files": [entry], "path_dirs": [], "errors": []},
+    )
+
+    assert findings[0].status is Status.FAIL
+    assert "属主" in findings[0].message
+
+
+def test_user_crontab_permissions_fail_when_root_crontab_is_group_writable() -> None:
+    path = "/var/spool/cron/crontabs/root"
+    entry = _entry(
+        path,
+        kind="user_crontab",
+        chain=[_hop(path, uid=0, mode=0o620)],
+        owner="root",
+        group="crontab",
+    )
+    rule = _rule(
+        "user_crontab_permissions",
+        {"root": "/var/spool/cron/crontabs", "group": "crontab", "mode": "0600"},
+    )
+
+    findings = check_cron(
+        [rule],
+        {"files": [entry], "path_dirs": [], "errors": []},
+    )
+
+    assert findings[0].status is Status.FAIL
+    assert "0620" in findings[0].message
+
+
+def test_user_crontab_permissions_ignore_other_crontab_roots() -> None:
+    path = "/var/spool/cron/root"
+    entry = _entry(
+        path,
+        kind="user_crontab",
+        chain=[_hop(path, uid=0, mode=0o600)],
+        owner="root",
+        group="root",
+    )
+    rule = _rule(
+        "user_crontab_permissions",
+        {"root": "/var/spool/cron/crontabs", "group": "crontab", "mode": "0600"},
+    )
+
+    findings = check_cron(
+        [rule],
+        {"files": [entry], "path_dirs": [], "errors": []},
+    )
+
+    assert findings[0].status is Status.NOT_APPLICABLE

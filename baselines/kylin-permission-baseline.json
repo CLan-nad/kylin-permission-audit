@@ -1025,9 +1025,7 @@
       "resources": [
         "/etc/polkit-1/rules.d",
         "/usr/share/polkit-1/rules.d",
-        "/var/lib/polkit-1",
-        "/etc/.../rules.d",
-        "/usr/share/.../rules.d"
+        "/var/lib/polkit-1"
       ],
       "owner": "root",
       "group": "polkitd",
@@ -4039,6 +4037,40 @@
         "sheet": "文件属主与基础权限位",
         "row": 45
       }
+    },
+    {
+      "id": "dac-0065",
+      "checker": "dac",
+      "reference": "common",
+      "category": "三、服务、调度与系统配置",
+      "resources": [
+        "/etc/dbus-1/system.conf",
+        "/etc/dbus-1/session.conf",
+        "/etc/dbus-1/system.d/*",
+        "/etc/dbus-1/services/*",
+        "/usr/share/dbus-1/system.conf",
+        "/usr/share/dbus-1/session.conf",
+        "/usr/share/dbus-1/system.d/*",
+        "/usr/share/dbus-1/services/*"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "dir",
+          "mode": "0755"
+        },
+        {
+          "kind": "file",
+          "mode": "0644"
+        }
+      ],
+      "capabilities": [],
+      "description": "D-Bus 总线策略或服务激活配置可被普通用户写入时，可放宽接口授权或加载恶意服务，导致提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 32
+      }
     }
   ],
   "content_rules": [
@@ -6337,7 +6369,7 @@
       },
       "source": {
         "sheet": "polkit 策略基线",
-        "row": 37
+        "row": 48
       }
     },
     {
@@ -6414,6 +6446,46 @@
           "xargs",
           "zsh"
         ]
+      }
+    },
+    {
+      "id": "cron-0005",
+      "checker": "cron",
+      "reference": "ubuntu",
+      "category": "cron 定时任务基线",
+      "check": "user_crontab_permissions",
+      "description": "用户 crontab 文件应仅由所属用户持有且不可被其他用户改写，否则可插入未授权命令。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "root": "/var/spool/cron/crontabs",
+        "group": "crontab",
+        "mode": "0600"
+      },
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 30
+      }
+    },
+    {
+      "id": "cron-0006",
+      "checker": "cron",
+      "reference": "centos",
+      "category": "cron 定时任务基线",
+      "check": "user_crontab_permissions",
+      "description": "用户 crontab 文件应仅由所属用户持有且不可被其他用户改写，否则可插入未授权命令。",
+      "services": [
+        "*"
+      ],
+      "params": {
+        "root": "/var/spool/cron",
+        "group": "root",
+        "mode": "0600"
+      },
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 30
       }
     }
   ]

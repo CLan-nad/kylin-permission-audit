@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import posixpath
 import re
 from typing import Any
 
@@ -467,6 +468,91 @@ def _check_environment(
     )
 
 
+def _mode_from_text(value: object) -> int:
+    text = str(value or "").strip().lower()
+    if text.startswith("0o"):
+        text = text[2:]
+    try:
+        return int(text, 8)
+    except ValueError:
+        return -1
+
+
+def _check_user_crontab_permissions(
+    rule: ContentRule, files: list[dict[str, Any]]
+) -> Finding:
+    params = rule.params or {}
+    root = str(params.get("root") or "")
+    expected_group = str(params.get("group") or "")
+    expected_mode = _mode_from_text(params.get("mode"))
+    entries = [
+        entry
+        for entry in files
+        if entry.get("kind") == "user_crontab"
+        and _exists(entry)
+        and posixpath.dirname(str(entry.get("path"))) == root
+    ]
+    if not entries:
+        return _finding(
+            rule,
+            "用户 crontab 文件权限",
+            {"root": root, "files": 0, "problems": []},
+            Status.NOT_APPLICABLE,
+            "未发现用户 crontab 文件。",
+        )
+
+    problems: list[str] = []
+    for entry in entries:
+        path = str(entry.get("path"))
+        final = _chain(entry)[-1]
+        expected_user = posixpath.basename(path)
+        owner = str(entry.get("owner") or final.get("uid") or "")
+        group = str(entry.get("group") or final.get("gid") or "")
+        mode = _mode(final.get("mode"))
+        direct_risk = expected_user == "root"
+
+        if owner != expected_user:
+            prefix = "FAIL" if direct_risk else "REVIEW"
+            problems.append(
+                "%s %s 属主为 %s，按文件名应为 %s"
+                % (prefix, path, owner or "-", expected_user)
+            )
+        if group != expected_group and mode & 0o070:
+            prefix = "FAIL" if direct_risk and mode & 0o020 else "REVIEW"
+            problems.append(
+                "%s %s 属组为 %s，基线为 %s，且属组具有权限"
+                % (prefix, path, group or "-", expected_group or "-")
+            )
+        if mode != expected_mode:
+            extra = mode & ~expected_mode if expected_mode >= 0 else 0
+            if extra & 0o022:
+                prefix = "FAIL" if direct_risk else "REVIEW"
+            else:
+                prefix = "REVIEW"
+            problems.append(
+                "%s %s 权限为 %04o，基线为 %s"
+                % (prefix, path, mode, params.get("mode") or "-")
+            )
+
+    if any(item.startswith("FAIL ") for item in problems):
+        status = Status.FAIL
+    elif problems:
+        status = Status.NEED_REVIEW
+    else:
+        status = Status.PASS
+    actual = {
+        "root": root,
+        "files": len(entries),
+        "problem_count": len(problems),
+        "problems": problems[:DETAIL_LIMIT],
+    }
+    if status is Status.PASS:
+        message = "检查 %d 个用户 crontab 文件，属主、属组与权限位符合基线。" % len(entries)
+    else:
+        message = "用户 crontab 文件存在偏离基线的权限配置：" + _summarize(problems)
+    return _finding(rule, "用户 crontab 文件权限", actual, status, message)
+
+
 def _check_root_whitelist(rule: ContentRule, files: list[dict[str, Any]]) -> Finding:
     params = rule.params or {}
     whitelist = params.get("whitelist")
@@ -539,4 +625,6 @@ def check_cron(
             findings.append(_check_environment(rule, files, path_dirs))
         elif rule.check == "cron_root_whitelist":
             findings.append(_check_root_whitelist(rule, files))
+        elif rule.check == "user_crontab_permissions":
+            findings.append(_check_user_crontab_permissions(rule, files))
     return findings

@@ -37,6 +37,7 @@ CONTENT_CHECKS_BY_CHECKER = {
             "cron_referenced_objects",
             "cron_environment",
             "cron_root_whitelist",
+            "user_crontab_permissions",
         }
     ),
     "polkit": frozenset(
@@ -492,6 +493,17 @@ def _validate_cron_params(
     params: dict[str, Any],
     context: str,
 ) -> None:
+    if check == "user_crontab_permissions":
+        _check_keys(params, {"root", "group", "mode"}, context)
+        root = _string(params["root"], f"{context}.root")
+        if not root.startswith("/"):
+            raise _invalid(f"{context}.root must be an absolute path")
+        _string(params["group"], f"{context}.group")
+        mode = _string(params["mode"], f"{context}.mode")
+        if not re.fullmatch(r"[0-7]{3,4}", mode):
+            raise _invalid(f"{context}.mode must be a 3-4 digit octal string")
+        return
+
     if check == "cron_root_whitelist":
         _check_keys(params, {"whitelist"}, context)
         whitelist = params["whitelist"]

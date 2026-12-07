@@ -543,8 +543,10 @@ sys.exit(1 if failed else 0)
 
 CRON_SCRIPT = r"""
 import glob
+import grp
 import json
 import os
+import pwd
 import re
 import shlex
 import stat
@@ -936,11 +938,24 @@ def load_file(path, kind):
         "path": path,
         "kind": kind,
         "chain": chain,
+        "owner": "",
+        "group": "",
         "env": {},
         "jobs": [],
         "shebang": None,
         "includes": [],
     }
+    final = chain[-1] if chain else {}
+    if isinstance(final.get("uid"), int):
+        try:
+            entry["owner"] = pwd.getpwuid(final["uid"]).pw_name
+        except KeyError:
+            entry["owner"] = str(final["uid"])
+    if isinstance(final.get("gid"), int):
+        try:
+            entry["group"] = grp.getgrgid(final["gid"]).gr_name
+        except KeyError:
+            entry["group"] = str(final["gid"])
     if not chain or chain[-1].get("type") != "file":
         return entry
     text = read_text(path)
@@ -964,7 +979,7 @@ def load_file(path, kind):
                     include["chain"] = facts(target)
                 entry["includes"].append(include)
     has_user = kind in {"system_crontab", "cron_d"}
-    default_user = "root" if kind == "user_crontab" else "root"
+    default_user = os.path.basename(path) if kind == "user_crontab" else "root"
     for line_no, line in enumerate(lines, 1):
         if line.lstrip().startswith("#"):
             continue

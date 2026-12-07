@@ -21,6 +21,7 @@
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m kylin_audit.cli validate-baseline
+.\.venv\Scripts\python.exe scripts\sync_baseline_workbook.py --check
 .\.venv\Scripts\python.exe -m kylin_audit.cli query --result outputs\<run>\result.json --stats
 .\.venv\Scripts\python.exe -m kylin_audit.cli scan --host <ip> --user root --profile auto --output-dir outputs\<name>
 .\.venv\Scripts\python.exe scripts\build_bundle.py
@@ -43,7 +44,8 @@
 
 ## 当前实现
 
-- 基线 `2026.12.04`：150 条事实规则 + 56 条 content 规则 = 206 条，`deferred_sheets: []`；SHA256 `a3cf11f61e290f940794e2e04ac5507cf95ccc3a4974f9c5b159541f4ad085f1`。
+- 基线 `2026.12.04`：151 条事实规则 + 58 条 content 规则 = 209 条，`deferred_sheets: []`；SHA256 `81295b59a4f65e9a98d4ba71674407872e7ee3b91722e02c21484c2022b1c601`。
+- 基线表同步：`baselines/kylin-permission-baseline.xlsx` 是人工阅读版，末尾 `规则索引` 工作表由 JSON 生成、禁止手改；改 JSON 或人工表后运行 `scripts/sync_baseline_workbook.py --write`，`pytest` 会校验每条规则的 `source.sheet/row` 锚点和索引一致。
 - 判定：已审批对象变化判 `FAIL`；未审批的 SUID/capability/systemd/cron 对象判 `NEED_REVIEW`；明确危险配置仍判 `FAIL`。
 - 门禁：`gate --result ...` 输出二值 PASS/FAIL，策略 `direct-privilege-v6`；拦截范围是“设备/路径存在、实际权限明确、可访问主体明确”的明确安全缺陷，不再要求先复现提权。DAC/systemd 用账号上下文判断属主/属组，属主为 sudo/wheel 普通登录账号时不得豁免写路径，systemd 仅 root service，`systemd-0004` 仅 `EnvironmentFile`；polkit 默认授权规则按实际值 `yes`/`auth_self`/`auth_self_keep` 判 FAIL，`polkit-0045` 另按已验证的“宽松授权 + 通用命令 exec.path + 无 argv 注解”模式拦截；设备节点按路径白名单仅拦 `/dev/vhost-net` 与数字 `/dev/vfio/<group>`（other 可写，或组/属主可写且主体含普通交互账号），显式排除控制节点 `/dev/vfio/vfio`；capabilities 仅当可执行文件属于通用命令集合且带任意文件权能时拦截（如 `/usr/bin/find` + `cap_dac_override`），专用助手、非可执行文件和备份仓库对象不拦；共享库（`*.so` 及版本化变体）即使可写也不入门禁，因为写权限本身不能证明特权进程会加载该库。
 - systemd：`0001-0006` 逐 service；同规则下无意义 N/A 聚合为一条规则级 N/A，`path_missing` 仅记为不可判定而不报 `NEED_REVIEW`；`0006` 仅对非 root 服务（含 `DynamicUser`）的能力判 `NEED_REVIEW`，高风险能力显示为“潜在风险”，root 服务能力仅记录、不单独产生异常；`0007` 只核对 `active`/`enabled_not_running`/`generated` 的 root service，未审批项聚合为一条 `NEED_REVIEW`（前 30 个明细）；DAC 已审批路径不重复报错。
@@ -54,8 +56,8 @@
 - 报告标题使用 `/etc/os-release` 的 `VERSION` 字段生成版本段；报告顶部显示二值门禁（PASS 绿 / FAIL 红），阻断项使用与风险明细一致的 `Rxx-xx` 索引；头部仅保留扫描时间；统计图展示通过、门禁阻断、风险提示、其他核查记录和采集异常；风险项按规则聚合为 Rxx 组，采集异常栏目即使为 0 也固定显示。
 - 账号上下文：仅将 UID≥1000 且可登录的账号判为普通交互用户；nologin 系统账号归入服务账号，供 DAC/systemd 门禁判断属主、属组。
 - 报告状态标签：`NEED_REVIEW` 显示为“潜在风险”（原名“需复核”），`NOT_APPLICABLE` 显示为“未涉及”（原名“不适用”）；采集/判定文案统一用“需确认来源”，报告里不再出现“需复核”字样。
-- 验证：`pytest` 407 passed，`validate-baseline` 通过；systemd 降噪提交 `f7ad6f8`，能力口径与报告文案提交 `af08797`。
-- bundle：`dist\kylin-audit.tar.gz`，316374 bytes，SHA256 `881D1D95118E88B70821B3A6515ACDC5D76E83833B6296A39E29F872522BBC6A`。
+- 验证：`pytest` 416 passed，`validate-baseline` 通过；systemd 降噪提交 `f7ad6f8`，能力口径与报告文案提交 `af08797`。
+- bundle：`dist\kylin-audit.tar.gz`，319865 bytes，SHA256 `08d4206798f7bb708506a6f7ef506ebc6212133c7e28b684225bf48826bff177`。
 - 上一轮四机回归（PASS/STRICTER/FAIL/N/A/NEED_REVIEW/COLLECT_ERROR）：Ubuntu `3652/8/5/11/27/0`；CentOS `2457/28/2/19/21/0`；Kylin V11 `5897/84/8/17/53/0`；Kylin 桌面 `7932/92/36/31/48/0`。
 - 本轮 Kylin 双机门禁（`direct-privilege-v6`）：Kylin 服务器 `FAIL`（`device_nodes-0018`，`/dev/vhost-net` 实际 `0666 root:kvm`，other 可写）；Kylin 桌面 `FAIL`（`polkit-0018` + `polkit-0045`；`/dev/vhost-net` 实际 `0600`，不触发设备门禁）。最终报告：`outputs/kylin-server-gate-r7/report.html`、`outputs/kylin-desktop-gate-r7/report.html`。
 - 2026-12-04 复扫 `192.168.204.174`（`cl-pc`，Kylin V11，`cl` + sudo 全盘 root 扫描，`direct-privilege-v6`）：`PASS=8011/STRICTER=5/FAIL=97/N/A=32/NEED_REVIEW=85/COLLECT_ERROR=3`；门禁 `FAIL`，7 条原因（`dac` 3、`systemd_service` 2、`capabilities` 1、`polkit` 1）。其中 `/etc/udev/rules.d/99-mwv207.rules` 为 `cl:cl 0644`，已纳入门禁；`cl` 所有的 `*.so` 库按 v6 口径只作风险提示，不入门禁。报告：`outputs/scan-192.168.204.174-root-r2/report.html`。

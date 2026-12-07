@@ -514,7 +514,8 @@ def test_cron_script_parses_as_python_38() -> None:
 def _cron_namespace() -> dict:
     source = CRON_SCRIPT.rsplit("\ndef main():", 1)[0]
     namespace: dict = {}
-    exec(compile(source, "<cron-script>", "exec"), namespace)
+    with _linux_stub_modules():
+        exec(compile(source, "<cron-script>", "exec"), namespace)
     return namespace
 
 

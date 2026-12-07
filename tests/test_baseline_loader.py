@@ -29,8 +29,8 @@ def test_load_real_json_baseline() -> None:
     assert baseline.schema_version == 2
     assert baseline.baseline_version == "2026.12.04"
     assert baseline.source_workbook == "kylin-permission-baseline.xlsx"
-    assert len(baseline.rules) == 150
-    assert len(baseline.content_rules) == 56
+    assert len(baseline.rules) == 151
+    assert len(baseline.content_rules) == 58
     assert baseline.profiles["desktop"].reference == "ubuntu"
     assert baseline.profiles["server"].reference == "centos"
     assert "设备节点权限基线" in baseline.implemented_sheets
@@ -73,7 +73,7 @@ def test_rule_counts_are_split_by_explicit_checker() -> None:
     for rule in baseline.rules:
         counts[rule.checker] += 1
     assert counts == {
-        "dac": 66,
+        "dac": 67,
         "suid_sgid": 36,
         "capabilities": 11,
         "device_nodes": 33,
@@ -142,7 +142,7 @@ def test_iter_rules_selects_common_and_one_reference() -> None:
     baseline = load_baseline(BASELINE)
     selected = list(iter_rules(baseline, {"ubuntu"}))
     assert {rule.reference for rule in selected} == {"common", "ubuntu"}
-    assert len(selected) == 108
+    assert len(selected) == 109
 
 
 def test_audit_rules_only_merge_suid_and_capability_whitelists() -> None:
@@ -203,7 +203,7 @@ def test_server_reference_includes_centos_specific_device_rules() -> None:
     baseline = load_baseline(BASELINE)
     selected = list(iter_rules(baseline, {"centos"}))
 
-    assert len(selected) == 113
+    assert len(selected) == 114
     assert any(
         rule.id == "device_nodes-0001" and rule.reference == "centos"
         for rule in selected
@@ -580,6 +580,7 @@ def test_cron_content_rules_are_loaded() -> None:
         "cron_referenced_objects",
         "cron_environment",
         "cron_root_whitelist",
+        "user_crontab_permissions",
     }
     assert all(rule.checker == "cron" for rule in rules)
     whitelist = next(
@@ -587,10 +588,17 @@ def test_cron_content_rules_are_loaded() -> None:
     )
     assert whitelist.params["whitelist"]
     file_rules = [
-        rule for rule in rules if rule.check != "cron_root_whitelist"
+        rule
+        for rule in rules
+        if rule.check in {"cron_exec_chain", "cron_referenced_objects", "cron_environment"}
     ]
     assert all(rule.params["files"] for rule in file_rules)
     assert all(rule.params["run_parts_dirs"] for rule in file_rules)
+    crontab_rules = [
+        rule for rule in rules if rule.check == "user_crontab_permissions"
+    ]
+    assert {rule.reference for rule in crontab_rules} == {"ubuntu"}
+    assert all(rule.params["mode"] == "0600" for rule in crontab_rules)
 
 
 def test_polkit_content_rules_are_loaded() -> None:
