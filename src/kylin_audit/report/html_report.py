@@ -928,22 +928,18 @@ def _template_source(name: str) -> str:
 
 def _report_title(result: dict[str, Any]) -> str:
     host = result.get("host") or {}
-    profile = result.get("profile") or {}
-    flavor = {"desktop": "Desktop", "server": "Server"}.get(
-        str(profile.get("system_type") or ""), "Kylin"
-    )
 
-    # Prefer the exact /etc/os-release VERSION field. The slug keeps the
-    # report filename stable while preserving version tokens such as V10 SP1.
+    # Use the exact /etc/os-release VERSION field value as the version segment
+    # (e.g. "银河麒麟桌面操作系统V10 SP1"), falling back to PRETTY_NAME /
+    # VERSION_ID when it is empty.
     version_text = str(host.get("VERSION") or "").strip()
     if not version_text:
         version_text = str(host.get("PRETTY_NAME") or "").strip()
-    version_slug = "-".join(re.findall(r"[A-Za-z0-9]+", version_text))
-    if not version_slug:
-        version_slug = str(host.get("VERSION_ID") or "Unknown").strip() or "Unknown"
+    if not version_text:
+        version_text = str(host.get("VERSION_ID") or "").strip()
+    version_text = " ".join(version_text.split()) or "Unknown"
 
-    hostname = re.sub(r"\s+", "-", str(host.get("hostname") or "unknown").strip())
-    return f"Kylin-{flavor}-{version_slug}-{hostname}权限基线检查报告"
+    return f"{version_text}权限基线检查报告"
 
 
 def write_html(

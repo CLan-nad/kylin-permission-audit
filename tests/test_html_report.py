@@ -78,7 +78,7 @@ def test_html_skips_passed_findings(tmp_path: Path) -> None:
     assert "影响（基线 dac-0010）" in html
     assert "口令散列可被读取时" in html
     assert "/usr/bin/passwd" not in html
-    assert "Kylin-Desktop-V11-kylin-test权限基线检查报告" in html
+    assert "V11权限基线检查报告" in html
     assert "扫描时间" in html
     assert "未发现明确可直接利用的权限配置项" in html
     assert "基线文件" not in html
@@ -225,7 +225,7 @@ def test_html_title_uses_os_release_version_field(tmp_path: Path) -> None:
     path = write_html(result, tmp_path / "report.html")
     html = path.read_text(encoding="utf-8")
 
-    assert "Kylin-Server-V12-Test-kylin-test权限基线检查报告" in html
+    assert "V12 (Test)权限基线检查报告" in html
     assert "V99" not in html
 
 
