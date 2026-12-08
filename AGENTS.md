@@ -59,7 +59,7 @@
 - 账号上下文：仅将 UID≥1000 且可登录的账号判为普通交互用户；nologin 系统账号归入服务账号，供 DAC/systemd 门禁判断属主、属组。
 - 报告状态标签：`NEED_REVIEW` 显示为“潜在风险”（原名“需复核”），`NOT_APPLICABLE` 显示为“未涉及”（原名“不适用”）；采集/判定文案统一用“需确认来源”，报告里不再出现“需复核”字样。
 - 验证：`pytest` 418 passed，`validate-baseline` 通过；systemd 降噪提交 `f7ad6f8`，能力口径与报告文案提交 `af08797`。
-- bundle：`dist\kylin-audit.tar.gz`，322007 bytes，SHA256 `e04e680791e0e6973eab1e614b23bb61bc59d85a573cdacdecf070ca6e9b1c23`。
+- bundle：`dist\kylin-audit.tar.gz`，322558 bytes，SHA256 `b542ae577808248f40dd0c6fe234ad7efa137f9ed7042d24556b151e64f7526c`。
 - 上一轮四机回归（PASS/STRICTER/FAIL/N/A/NEED_REVIEW/COLLECT_ERROR）：Ubuntu `3652/8/5/11/27/0`；CentOS `2457/28/2/19/21/0`；Kylin V11 `5897/84/8/17/53/0`；Kylin 桌面 `7932/92/36/31/48/0`。
 - 本轮 Kylin 双机门禁（`direct-privilege-v6`）：Kylin 服务器 `FAIL`（`device_nodes-0018`，`/dev/vhost-net` 实际 `0666 root:kvm`，other 可写）；Kylin 桌面 `FAIL`（`polkit-0018` + `polkit-0045`；`/dev/vhost-net` 实际 `0600`，不触发设备门禁）。最终报告：`outputs/kylin-server-gate-r7/report.html`、`outputs/kylin-desktop-gate-r7/report.html`。
 - 2026-12-04 复扫 `192.168.204.174`（`cl-pc`，Kylin V11，`cl` + sudo 全盘 root 扫描，`direct-privilege-v6`）：`PASS=8011/STRICTER=5/FAIL=97/N/A=32/NEED_REVIEW=85/COLLECT_ERROR=3`；门禁 `FAIL`，7 条原因（`dac` 3、`systemd_service` 2、`capabilities` 1、`polkit` 1）。其中 `/etc/udev/rules.d/99-mwv207.rules` 为 `cl:cl 0644`，已纳入门禁；`cl` 所有的 `*.so` 库按 v6 口径只作风险提示，不入门禁。报告：`outputs/scan-192.168.204.174-root-r2/report.html`。
