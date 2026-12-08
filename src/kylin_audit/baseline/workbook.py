@@ -33,6 +33,7 @@ REFERENCE_LABELS = {
     "common": "通用",
     "ubuntu": "Ubuntu 26.04",
     "centos": "CentOS 8.2",
+    "kylin": "麒麟",
 }
 #: Checkers whose ``resources`` entries must be absolute paths.
 PATH_CHECKERS = frozenset({"dac", "suid_sgid", "capabilities", "device_nodes"})

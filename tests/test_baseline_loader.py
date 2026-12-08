@@ -7,6 +7,7 @@ import pytest
 from kylin_audit.baseline import load_baseline, summarize
 from kylin_audit.baseline.loader import iter_audit_rules, iter_content_rules, iter_rules
 from kylin_audit.checkers.device_nodes import check_device_nodes
+from kylin_audit.checkers.suid import check_suid
 from kylin_audit.models import ActualResource, Status
 
 
@@ -27,9 +28,9 @@ def test_load_real_json_baseline() -> None:
     baseline = load_baseline(BASELINE)
     assert baseline.sha256
     assert baseline.schema_version == 2
-    assert baseline.baseline_version == "2026.12.04"
+    assert baseline.baseline_version == "2026.12.07"
     assert baseline.source_workbook == "kylin-permission-baseline.xlsx"
-    assert len(baseline.rules) == 151
+    assert len(baseline.rules) == 199
     assert len(baseline.content_rules) == 58
     assert baseline.profiles["desktop"].reference == "ubuntu"
     assert baseline.profiles["server"].reference == "centos"
@@ -74,8 +75,8 @@ def test_rule_counts_are_split_by_explicit_checker() -> None:
         counts[rule.checker] += 1
     assert counts == {
         "dac": 67,
-        "suid_sgid": 36,
-        "capabilities": 11,
+        "suid_sgid": 64,
+        "capabilities": 31,
         "device_nodes": 33,
         "udev": 4,
     }
@@ -162,6 +163,39 @@ def test_audit_rules_only_merge_suid_and_capability_whitelists() -> None:
         for rule in selected
         if rule.checker in {"dac", "device_nodes", "udev"}
     )
+    assert any(rule.reference == "kylin" for rule in selected)
+
+
+def test_vendor_whitelist_applies_to_both_profiles() -> None:
+    baseline = load_baseline(BASELINE)
+    for reference in ("ubuntu", "centos"):
+        selected = list(iter_audit_rules(baseline, reference))
+        vendor = [rule for rule in selected if rule.reference == "kylin"]
+        assert vendor, reference
+        assert {rule.checker for rule in vendor} <= {"suid_sgid", "capabilities"}
+
+
+def test_vendor_whitelist_clears_kylin_component_and_keeps_owner_check() -> None:
+    baseline = load_baseline(BASELINE)
+    rules = [
+        rule
+        for rule in iter_audit_rules(baseline, "ubuntu")
+        if rule.checker == "suid_sgid"
+    ]
+    accepted = check_suid(
+        rules,
+        [ActualResource("/usr/bin/changeuserpwd", "root", "root", 0o4755, "file")],
+        "ubuntu",
+    )[0]
+    assert accepted.status is Status.PASS
+    assert accepted.reference == "kylin"
+
+    rejected = check_suid(
+        rules,
+        [ActualResource("/usr/bin/changeuserpwd", "kylin", "kylin", 0o4755, "file")],
+        "ubuntu",
+    )[0]
+    assert rejected.status is Status.FAIL
 
 
 @pytest.mark.parametrize(

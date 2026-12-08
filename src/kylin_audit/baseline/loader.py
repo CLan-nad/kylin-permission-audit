@@ -50,7 +50,7 @@ CONTENT_CHECKS_BY_CHECKER = {
     ),
 }
 CONTENT_CHECKS = frozenset().union(*CONTENT_CHECKS_BY_CHECKER.values())
-REFERENCES = frozenset({"common", "ubuntu", "centos"})
+REFERENCES = frozenset({"common", "ubuntu", "centos", "kylin"})
 MODE_KINDS = frozenset({"any", "file", "dir", "char", "block"})
 GROUP_POLICIES = frozenset({"exact", "no_write"})
 DIRECTIVES = frozenset(
@@ -788,6 +788,10 @@ def iter_content_rules(
 
 _COMPANION_REFERENCES = {"ubuntu": "centos", "centos": "ubuntu"}
 _CROSS_REFERENCE_CHECKERS = frozenset({"suid_sgid", "capabilities"})
+# Vendor whitelist: entries verified on Kylin images (V10 SP1 desktop and V11
+# server). It only carries exact-path allowlist entries, so a non-Kylin host
+# gains nothing from it beyond what its own distribution reference provides.
+_VENDOR_REFERENCE = "kylin"
 
 
 def iter_audit_rules(baseline: Baseline, reference: str) -> Iterable[BaselineRule]:
@@ -796,7 +800,8 @@ def iter_audit_rules(baseline: Baseline, reference: str) -> Iterable[BaselineRul
     DAC, device and udev rules remain tied to the detected platform family.
     SUID/SGID and capability inventories are distribution-independent global
     scans, while Kylin installations can mix Ubuntu and CentOS layouts. Their
-    whitelist rules therefore need both open-source references.
+    whitelist rules therefore need both open-source references, plus the
+    Kylin vendor reference for components shipped by Kylin itself.
     """
     primary = reference.lower()
     companion = _COMPANION_REFERENCES.get(primary)
@@ -807,6 +812,11 @@ def iter_audit_rules(baseline: Baseline, reference: str) -> Iterable[BaselineRul
             for rule in iter_rules(baseline, {companion})
             if rule.checker in _CROSS_REFERENCE_CHECKERS
         )
+    selected.extend(
+        rule
+        for rule in iter_rules(baseline, {_VENDOR_REFERENCE})
+        if rule.checker in _CROSS_REFERENCE_CHECKERS
+    )
 
     seen: set[tuple[str, str]] = set()
     for rule in selected:

@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "baseline_version": "2026.12.04",
+  "baseline_version": "2026.12.07",
   "source_workbook": "kylin-permission-baseline.xlsx",
   "profiles": {
     "desktop": {
@@ -2647,6 +2647,650 @@
       }
     },
     {
+      "id": "suid_sgid-0034",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "一、网络探测",
+      "resources": [
+        "/usr/sbin/pppd"
+      ],
+      "owner": "root",
+      "group": "dip",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4754"
+        }
+      ],
+      "capabilities": [],
+      "description": "ppp：PPP 拨号程序，SUID root、属组 dip 用于访问拨号设备",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 35
+      }
+    },
+    {
+      "id": "suid_sgid-0035",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "四、挂载与文件系统",
+      "resources": [
+        "/usr/sbin/mount.cifs"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "cifs-utils：挂载 CIFS/SMB 共享",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 36
+      }
+    },
+    {
+      "id": "suid_sgid-0036",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "四、挂载与文件系统",
+      "resources": [
+        "/usr/lib/eject/dmcrypt-get-device"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "eject：向 dm-crypt 设备下发密钥",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 37
+      }
+    },
+    {
+      "id": "suid_sgid-0037",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "六、系统服务、启动与桌面",
+      "resources": [
+        "/usr/lib/xorg/Xorg.wrap"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "6755"
+        }
+      ],
+      "capabilities": [],
+      "description": "xserver-xorg-legacy：Xorg 启动包装器",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 38
+      }
+    },
+    {
+      "id": "suid_sgid-0038",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "三、会话、远程访问与登录记录",
+      "resources": [
+        "/usr/bin/bsd-write"
+      ],
+      "owner": "root",
+      "group": "tty",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "2755"
+        }
+      ],
+      "capabilities": [],
+      "description": "bsdmainutils：向终端写消息",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 39
+      }
+    },
+    {
+      "id": "suid_sgid-0039",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "四、挂载与文件系统",
+      "resources": [
+        "/usr/bin/fusermount"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "fuse：用户态文件系统挂载助手",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 40
+      }
+    },
+    {
+      "id": "suid_sgid-0040",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "二、身份切换与授权",
+      "resources": [
+        "/usr/bin/ksu"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "krb5-user：Kerberos 身份切换",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 41
+      }
+    },
+    {
+      "id": "suid_sgid-0041",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/usr/bin/changeuserpwd"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "ukui-control-center：桌面修改用户口令",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 42
+      }
+    },
+    {
+      "id": "suid_sgid-0042",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "六、系统服务、启动与桌面",
+      "resources": [
+        "/usr/sbin/kysec-wlinit"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "kysec-daemon：麒麟安全白名单初始化",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 43
+      }
+    },
+    {
+      "id": "suid_sgid-0043",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/usr/bin/kylin_activation_check"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "libkylin-activation：系统激活校验",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 44
+      }
+    },
+    {
+      "id": "suid_sgid-0044",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/usr/bin/ukui-screensaver-checkpass"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "ukui-screensaver：锁屏口令校验",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 45
+      }
+    },
+    {
+      "id": "suid_sgid-0045",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "三、会话、远程访问与登录记录",
+      "resources": [
+        "/usr/bin/wall"
+      ],
+      "owner": "root",
+      "group": "tty",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "2555"
+        }
+      ],
+      "capabilities": [],
+      "description": "util-linux：向登录终端广播消息",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 46
+      }
+    },
+    {
+      "id": "suid_sgid-0046",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "三、命名空间与容器",
+      "resources": [
+        "/usr/bin/newgidmap"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "shadow：用户命名空间 GID 映射",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 47
+      }
+    },
+    {
+      "id": "suid_sgid-0047",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "三、命名空间与容器",
+      "resources": [
+        "/usr/bin/newuidmap"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "shadow：用户命名空间 UID 映射",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 48
+      }
+    },
+    {
+      "id": "suid_sgid-0048",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "三、命名空间与容器",
+      "resources": [
+        "/usr/bin/cgclassify"
+      ],
+      "owner": "root",
+      "group": "cgred",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "2755"
+        }
+      ],
+      "capabilities": [],
+      "description": "libcgroup：按规则迁移进程到 cgroup",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 49
+      }
+    },
+    {
+      "id": "suid_sgid-0049",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "三、命名空间与容器",
+      "resources": [
+        "/usr/bin/cgexec"
+      ],
+      "owner": "root",
+      "group": "cgred",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "2755"
+        }
+      ],
+      "capabilities": [],
+      "description": "libcgroup：在指定 cgroup 中执行命令",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 50
+      }
+    },
+    {
+      "id": "suid_sgid-0050",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "一、系统与程序资源",
+      "resources": [
+        "/usr/bin/staprun"
+      ],
+      "owner": "root",
+      "group": "stapusr",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4110"
+        }
+      ],
+      "capabilities": [],
+      "description": "systemtap-runtime：加载 systemtap 探针",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 51
+      }
+    },
+    {
+      "id": "suid_sgid-0051",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "四、挂载与文件系统",
+      "resources": [
+        "/usr/sbin/lockdev"
+      ],
+      "owner": "root",
+      "group": "lock",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "2711"
+        }
+      ],
+      "capabilities": [],
+      "description": "lockdev：串口/设备锁管理",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 52
+      }
+    },
+    {
+      "id": "suid_sgid-0052",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "四、挂载与文件系统",
+      "resources": [
+        "/usr/sbin/mount.nfs"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "nfs-utils：挂载 NFS 共享",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 53
+      }
+    },
+    {
+      "id": "suid_sgid-0053",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "二、身份切换与授权",
+      "resources": [
+        "/usr/sbin/userhelper"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4711"
+        }
+      ],
+      "capabilities": [],
+      "description": "usermode：以其他身份执行受控程序",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 54
+      }
+    },
+    {
+      "id": "suid_sgid-0054",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "三、服务、调度与系统配置",
+      "resources": [
+        "/usr/sbin/postdrop"
+      ],
+      "owner": "root",
+      "group": "postdrop",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "2755"
+        }
+      ],
+      "capabilities": [],
+      "description": "postfix：投递本地邮件",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 55
+      }
+    },
+    {
+      "id": "suid_sgid-0055",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "三、服务、调度与系统配置",
+      "resources": [
+        "/usr/sbin/postlog"
+      ],
+      "owner": "root",
+      "group": "postdrop",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "2755"
+        }
+      ],
+      "capabilities": [],
+      "description": "postfix：写邮件日志",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 56
+      }
+    },
+    {
+      "id": "suid_sgid-0056",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "三、服务、调度与系统配置",
+      "resources": [
+        "/usr/sbin/postqueue"
+      ],
+      "owner": "root",
+      "group": "postdrop",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "2755"
+        }
+      ],
+      "capabilities": [],
+      "description": "postfix：查看邮件队列",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 57
+      }
+    },
+    {
+      "id": "suid_sgid-0057",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "四、挂载与文件系统",
+      "resources": [
+        "/usr/sbin/mount.ecryptfs_private"
+      ],
+      "owner": "root",
+      "group": "ecryptfs",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4750"
+        }
+      ],
+      "capabilities": [],
+      "description": "ecryptfs-utils：用户私有目录加密挂载",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 58
+      }
+    },
+    {
+      "id": "suid_sgid-0058",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "一、网络探测",
+      "resources": [
+        "/usr/sbin/mtr-packet"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "mtr：发送探测报文",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 59
+      }
+    },
+    {
+      "id": "suid_sgid-0059",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "三、命名空间与容器",
+      "resources": [
+        "/usr/libexec/qemu-bridge-helper"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "qemu：为虚拟机配置网桥",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 60
+      }
+    },
+    {
+      "id": "suid_sgid-0060",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "一、系统与程序资源",
+      "resources": [
+        "/usr/libexec/libgtop_server2"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "libgtop2：系统信息采集服务端",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 61
+      }
+    },
+    {
+      "id": "suid_sgid-0061",
+      "checker": "suid_sgid",
+      "reference": "kylin",
+      "category": "六、系统服务、启动与桌面",
+      "resources": [
+        "/usr/libexec/Xorg.wrap"
+      ],
+      "owner": "root",
+      "group": "root",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "4755"
+        }
+      ],
+      "capabilities": [],
+      "description": "xorg-x11-server：Xorg 启动包装器",
+      "source": {
+        "sheet": "SUID-SGID白名单",
+        "row": 62
+      }
+    },
+    {
       "id": "capabilities-0004",
       "checker": "capabilities",
       "reference": "centos",
@@ -2877,6 +3521,441 @@
       "source": {
         "sheet": "Capabilities白名单",
         "row": 14
+      }
+    },
+    {
+      "id": "capabilities-0015",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/usr/bin/gnome-keyring-daemon"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_ipc_lock+ep"
+      ],
+      "description": "gnome-keyring：锁定内存保存密钥",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 16
+      }
+    },
+    {
+      "id": "capabilities-0016",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "一、网络探测",
+      "resources": [
+        "/usr/bin/arping"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_net_raw+ep"
+      ],
+      "description": "iputils-arping：ARP 探测（Kylin V10 SP1）",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 17
+      }
+    },
+    {
+      "id": "capabilities-0017",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "一、网络探测",
+      "resources": [
+        "/usr/bin/arping"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_net_raw+p"
+      ],
+      "description": "iputils：ARP 探测（Kylin V11）",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 18
+      }
+    },
+    {
+      "id": "capabilities-0018",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "二、抓包与时序同步",
+      "resources": [
+        "/usr/bin/clockdiff"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_net_raw+p"
+      ],
+      "description": "iputils：测量主机时钟偏差",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 19
+      }
+    },
+    {
+      "id": "capabilities-0019",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "五、用户数据与引导",
+      "resources": [
+        "/usr/bin/grub2-mkrelpath"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_dac_override+ep",
+        "cap_sys_rawio+ep"
+      ],
+      "description": "grub2-tools：GRUB 设备路径规范化",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 20
+      }
+    },
+    {
+      "id": "capabilities-0020",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "五、用户数据与引导",
+      "resources": [
+        "/usr/sbin/grub2-probe"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_dac_override+ep",
+        "cap_sys_rawio+ep"
+      ],
+      "description": "grub2-tools：探测 GRUB 设备",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 21
+      }
+    },
+    {
+      "id": "capabilities-0021",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "二、身份切换与授权",
+      "resources": [
+        "/usr/bin/newrole"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_chown+ep",
+        "cap_dac_override+ep",
+        "cap_dac_read_search+ep",
+        "cap_fowner+ep",
+        "cap_setpcap+ep",
+        "cap_sys_admin+ep",
+        "cap_audit_write+ep"
+      ],
+      "description": "policycoreutils：切换 SELinux 角色",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 22
+      }
+    },
+    {
+      "id": "capabilities-0022",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "三、服务、调度与系统配置",
+      "resources": [
+        "/usr/sbin/suexec"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_setgid+ep",
+        "cap_setuid+ep"
+      ],
+      "description": "httpd：Apache suexec 以站点用户身份执行 CGI",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 23
+      }
+    },
+    {
+      "id": "capabilities-0023",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/usr/sbin/kysec_auth"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_dac_override+ep",
+        "cap_dac_read_search+ep"
+      ],
+      "description": "kysec-auth：麒麟安全授权管理",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 24
+      }
+    },
+    {
+      "id": "capabilities-0024",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "六、系统服务、启动与桌面",
+      "resources": [
+        "/usr/sbin/kysec-daemon"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_dac_read_search+ep",
+        "cap_sys_ptrace+ep"
+      ],
+      "description": "kysec-daemon：麒麟安全服务（Kylin V10 SP1）",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 25
+      }
+    },
+    {
+      "id": "capabilities-0025",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "六、系统服务、启动与桌面",
+      "resources": [
+        "/usr/sbin/kysec-daemon"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_dac_override+ep",
+        "cap_dac_read_search+ep",
+        "cap_sys_ptrace+ep"
+      ],
+      "description": "kysec-daemon：麒麟安全服务（Kylin V11）",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 26
+      }
+    },
+    {
+      "id": "capabilities-0026",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "一、网络探测",
+      "resources": [
+        "/usr/bin/netflow-monitor"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_net_admin+ep",
+        "cap_net_raw+ep"
+      ],
+      "description": "kysdk-netflow-monitor：网络流量采集",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 27
+      }
+    },
+    {
+      "id": "capabilities-0027",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "一、系统与程序资源",
+      "resources": [
+        "/usr/bin/ukui-system-monitor"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_net_admin+ep",
+        "cap_net_raw+ep"
+      ],
+      "description": "ukui-system-monitor：桌面系统监视器",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 28
+      }
+    },
+    {
+      "id": "capabilities-0028",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "四、挂载与文件系统",
+      "resources": [
+        "/usr/bin/boxmount"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_chown+ep",
+        "cap_dac_override+ep",
+        "cap_dac_read_search+ep",
+        "cap_fowner+ep",
+        "cap_sys_admin+ep"
+      ],
+      "description": "libbox1/box-utils：麒麟容器挂载助手",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 29
+      }
+    },
+    {
+      "id": "capabilities-0029",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "四、挂载与文件系统",
+      "resources": [
+        "/usr/bin/boxumount"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_chown+ep",
+        "cap_dac_override+ep",
+        "cap_dac_read_search+ep",
+        "cap_fowner+ep",
+        "cap_sys_admin+ep"
+      ],
+      "description": "libbox1/box-utils：麒麟容器卸载助手",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 30
+      }
+    },
+    {
+      "id": "capabilities-0030",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "四、挂载与文件系统",
+      "resources": [
+        "/usr/bin/boxadm"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_dac_override+ep",
+        "cap_dac_read_search+ep",
+        "cap_fowner+ep",
+        "cap_sys_admin+ep"
+      ],
+      "description": "box-utils：麒麟容器管理",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 31
+      }
+    },
+    {
+      "id": "capabilities-0031",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "四、挂载与文件系统",
+      "resources": [
+        "/usr/sbin/box-manager"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_dac_override+ep",
+        "cap_dac_read_search+ep",
+        "cap_fowner+ep",
+        "cap_sys_admin+ep"
+      ],
+      "description": "box-manager：麒麟容器管理服务",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 32
+      }
+    },
+    {
+      "id": "capabilities-0032",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/usr/bin/kytrust_config"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_dac_override+ep",
+        "cap_sys_rawio+ep"
+      ],
+      "description": "libkytrusted-security：麒麟可信配置",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 33
+      }
+    },
+    {
+      "id": "capabilities-0033",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "六、系统服务、启动与桌面",
+      "resources": [
+        "/usr/bin/eeze_scanner"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_chown+ep",
+        "cap_setuid+ep",
+        "cap_sys_admin+ep",
+        "cap_audit_write+ep"
+      ],
+      "description": "efl：Enlightenment/UKUI 设备扫描助手",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 34
+      }
+    },
+    {
+      "id": "capabilities-0034",
+      "checker": "capabilities",
+      "reference": "kylin",
+      "category": "六、系统服务、启动与桌面",
+      "resources": [
+        "/usr/sbin/security-reinforce-daemon"
+      ],
+      "owner": null,
+      "group": null,
+      "modes": [],
+      "capabilities": [
+        "cap_dac_override+ep",
+        "cap_dac_read_search+ep",
+        "cap_sys_ptrace+ep"
+      ],
+      "description": "security-reinforce：麒麟安全加固服务",
+      "source": {
+        "sheet": "Capabilities白名单",
+        "row": 35
       }
     },
     {
@@ -4032,7 +5111,7 @@
         }
       ],
       "capabilities": [],
-      "description": "崩溃报告目录允许越权写入时可替换或伪造报告；Ubuntu 默认使用 SGID+sticky 3777。",
+      "description": "崩溃报告目录允许越权写入时可替换或伪造报告。",
       "source": {
         "sheet": "文件属主与基础权限位",
         "row": 45
@@ -4417,7 +5496,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若将 active=yes 扩大到远程或非活动会话，用户可启停 tuned、切换调优配置或读取运行信息，造成拒绝服务或削弱加固；仅允许本地活动会话免认证。CentOS 8.2 默认。",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可启停 tuned、切换调优配置或读取运行信息，造成拒绝服务或削弱加固；仅允许本地活动会话免认证。",
       "services": [
         "*"
       ],
@@ -4525,7 +5604,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若将 active=yes 扩大到远程或非活动会话，用户可触发系统认证对话框，借伪装界面骗取凭据；仅允许本地活动会话免认证。Ubuntu 26.04 默认。",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可触发系统认证对话框，借伪装界面骗取凭据；仅允许本地活动会话免认证。",
       "services": [
         "*"
       ],
@@ -4553,7 +5632,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若扩大到远程或非活动会话，用户可登记或验证指纹并冒用他人生物特征；默认仅本地活动会话可用。CentOS 8.2 默认。",
+      "description": "若扩大到远程或非活动会话，用户可登记或验证指纹并冒用他人生物特征；默认仅本地活动会话可用。",
       "services": [
         "*"
       ],
@@ -4589,7 +5668,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若将 active=yes 扩大到远程或非活动会话，用户可读取短信、联系人和定位，控制通话、USSD 和 SIM 槽位，造成通信劫持或敏感信息泄露；默认仅本地活动会话可用。Ubuntu 26.04 默认。",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可读取短信、联系人和定位，控制通话、USSD 和 SIM 槽位，造成通信劫持或敏感信息泄露；默认仅本地活动会话可用。",
       "services": [
         "*"
       ],
@@ -4683,7 +5762,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若免认证，本地活动会话可直接控制调制解调器或变更固件状态，造成设备接管、通信中断或持久化篡改。Ubuntu 26.04 默认。",
+      "description": "若免认证，本地活动会话可直接控制调制解调器或变更固件状态，造成设备接管、通信中断或持久化篡改。",
       "services": [
         "*"
       ],
@@ -4719,7 +5798,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若将 active=yes 扩大到远程或非活动会话，用户可关闭网络、开放无线热点或篡改连接检查，造成拒绝服务和管理通道中断；默认仅本地活动会话可用。CentOS 8.2 默认。",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可关闭网络、开放无线热点或篡改连接检查，造成拒绝服务和管理通道中断；默认仅本地活动会话可用。",
       "services": [
         "*"
       ],
@@ -4803,7 +5882,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若免认证，本地活动会话可修改充电上限并影响电池续航；该动作不应允许 SSH 远程登录会话或非活动本地会话执行。Ubuntu 26.04 默认。",
+      "description": "若免认证，本地活动会话可修改充电上限并影响电池续航；该动作不应允许 SSH 远程登录会话或非活动本地会话执行。",
       "services": [
         "*"
       ],
@@ -4831,7 +5910,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若将 active=yes 扩大到远程或非活动会话，用户可刷写可信内部设备或热插拔设备固件，持久控制硬件；默认仅本地活动会话免认证。Ubuntu 26.04 默认。",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可刷写可信内部设备或热插拔设备固件，持久控制硬件；默认仅本地活动会话免认证。",
       "services": [
         "*"
       ],
@@ -4867,7 +5946,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若放宽认证，本地活动会话也可修改 BIOS 设置、批准固件或建立签名信任，持久控制设备并可能绕过安全启动。Ubuntu 26.04 默认。",
+      "description": "若放宽认证，本地活动会话也可修改 BIOS 设置、批准固件或建立签名信任，持久控制设备并可能绕过安全启动。",
       "services": [
         "*"
       ],
@@ -4919,7 +5998,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若将 active=yes 扩大到远程或非活动会话，用户可关机、重启、挂起或休眠主机，造成拒绝服务和会话中断；默认仅本地活动会话免认证。两系统默认一致。",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可关机、重启、挂起或休眠主机，造成拒绝服务和会话中断；默认仅本地活动会话免认证。",
       "services": [
         "*"
       ],
@@ -5003,7 +6082,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若将 active=yes 扩大到远程或非活动会话，用户可设置下次引导进入固件或引导菜单，绕过正常的启动保护；默认仅本地活动会话免认证。Ubuntu 26.04 默认。",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可设置下次引导进入固件或引导菜单，绕过正常的启动保护；默认仅本地活动会话免认证。",
       "services": [
         "*"
       ],
@@ -5055,7 +6134,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若将 active=yes 扩大到远程或非活动会话，用户可清空离线更新或修改系统代理，阻断补丁并劫持软件下载；默认仅本地活动会话免认证。两系统默认一致。",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可清空离线更新或修改系统代理，阻断补丁并劫持软件下载；默认仅本地活动会话免认证。",
       "services": [
         "*"
       ],
@@ -5091,7 +6170,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若将 active=yes 扩大到远程或非活动会话，用户可接受软件协议、刷新软件源或触发更新，扩大供应链攻击面；默认仅本地活动会话免认证。CentOS 8.2 默认。",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可接受软件协议、刷新软件源或触发更新，扩大供应链攻击面；默认仅本地活动会话免认证。",
       "services": [
         "*"
       ],
@@ -5244,7 +6323,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若将 active=yes 扩大到远程或非活动会话，用户可挂载文件系统、建立 loop 设备或解锁、改密加密卷，绕过文件系统 DAC 并访问磁盘数据；默认仅本地活动会话免认证。Ubuntu 26.04 默认。",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可挂载文件系统、建立 loop 设备或解锁、改密加密卷，绕过文件系统 DAC 并访问磁盘数据；默认仅本地活动会话免认证。",
       "services": [
         "*"
       ],
@@ -5296,7 +6375,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若将 active=yes 扩大到远程或非活动会话，用户可卸载、弹出或重新扫描设备，干扰存储服务并造成数据损坏或拒绝服务；默认仅本地活动会话免认证。Ubuntu 26.04 默认。",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可卸载、弹出或重新扫描设备，干扰存储服务并造成数据损坏或拒绝服务；默认仅本地活动会话免认证。",
       "services": [
         "*"
       ],
@@ -5356,7 +6435,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若将 active=yes 扩大到远程或非活动会话，用户可修改 SMART 配置或改变磁盘电源状态，掩盖坏盘并造成设备不可用；默认仅本地活动会话免认证。Ubuntu 26.04 默认。",
+      "description": "若将 active=yes 扩大到远程或非活动会话，用户可修改 SMART 配置或改变磁盘电源状态，掩盖坏盘并造成设备不可用；默认仅本地活动会话免认证。",
       "services": [
         "*"
       ],
@@ -5408,7 +6487,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若放宽认证，本地活动会话可挂载系统盘或他人设备、解锁加密系统卷、管理 swap 和 RAID，绕过文件系统权限并破坏数据。Ubuntu 26.04 默认。",
+      "description": "若放宽认证，本地活动会话可挂载系统盘或他人设备、解锁加密系统卷、管理 swap 和 RAID，绕过文件系统权限并破坏数据。",
       "services": [
         "*"
       ],
@@ -5485,7 +6564,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若放宽认证，本地活动会话可借 pkexec 以 root 执行任意可调用程序，直接提权。两系统默认一致。",
+      "description": "若放宽认证，本地活动会话可借 pkexec 以 root 执行任意可调用程序，直接提权。",
       "services": [
         "*"
       ],
@@ -5513,7 +6592,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若放宽认证，本地活动会话可建立 Cockpit root 桥接并直接控制系统，等同于 root 权限。CentOS 8.2 默认。",
+      "description": "若放宽认证，本地活动会话可建立 Cockpit root 桥接并直接控制系统，等同于 root 权限。",
       "services": [
         "*"
       ],
@@ -5541,7 +6620,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若放宽认证，本地活动会话可批准恶意 Thunderbolt 设备并通过 DMA 读写内存，绕过系统权限并提权。Ubuntu 26.04 默认。",
+      "description": "若放宽认证，本地活动会话可批准恶意 Thunderbolt 设备并通过 DMA 读写内存，绕过系统权限并提权。",
       "services": [
         "*"
       ],
@@ -5585,7 +6664,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若放宽认证，本地活动会话可让 root 收集任意进程信息或进入报告处理链，读取敏感内存并可能提权。Ubuntu 26.04 默认。",
+      "description": "若放宽认证，本地活动会话可让 root 收集任意进程信息或进入报告处理链，读取敏感内存并可能提权。",
       "services": [
         "*"
       ],
@@ -5621,7 +6700,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若放宽认证，用户可修改软件源或驱动配置，诱导系统安装攻击者软件包，最终以 root 执行代码并提权。Ubuntu 26.04 默认。",
+      "description": "若放宽认证，用户可修改软件源或驱动配置，诱导系统安装攻击者软件包，最终以 root 执行代码并提权。",
       "services": [
         "*"
       ],
@@ -5649,7 +6728,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若放宽认证，用户可安装、移除或修改 snap，并调整接口授权，借高权限接口扩大攻击面，严重时可提权。Ubuntu 26.04 默认。",
+      "description": "若放宽认证，用户可安装、移除或修改 snap，并调整接口授权，借高权限接口扩大攻击面，严重时可提权。",
       "services": [
         "*"
       ],
@@ -5709,7 +6788,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若放宽认证，用户可把 alternatives 链接切到可控目标，再借 root 命令执行链加载恶意程序并提权。Ubuntu 26.04 默认。",
+      "description": "若放宽认证，用户可把 alternatives 链接切到可控目标，再借 root 命令执行链加载恶意程序并提权。",
       "services": [
         "*"
       ],
@@ -5737,7 +6816,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若放宽认证，用户可修改防火墙规则、开放服务端口或阻断管理通道，造成网络暴露或拒绝服务。CentOS 8.2 默认。",
+      "description": "若放宽认证，用户可修改防火墙规则、开放服务端口或阻断管理通道，造成网络暴露或拒绝服务。",
       "services": [
         "*"
       ],
@@ -5813,7 +6892,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若放宽认证，用户可启停、重载服务或修改单元环境，中断关键服务，并可借脆弱服务进一步提权。两系统默认一致。",
+      "description": "若放宽认证，用户可启停、重载服务或修改单元环境，中断关键服务，并可借脆弱服务进一步提权。",
       "services": [
         "*"
       ],
@@ -5865,7 +6944,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若放宽认证，用户可加入或退出域、修改登录策略，劫持身份认证并接管账户。CentOS 8.2 默认。",
+      "description": "若放宽认证，用户可加入或退出域、修改登录策略，劫持身份认证并接管账户。",
       "services": [
         "*"
       ],
@@ -5909,7 +6988,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若放宽认证，用户可替换 DNS、搜索域和 DNSSEC 策略，劫持域名解析并切断更新或管理通道。两系统默认一致。",
+      "description": "若放宽认证，用户可替换 DNS、搜索域和 DNSSEC 策略，劫持域名解析并切断更新或管理通道。",
       "services": [
         "*"
       ],
@@ -6017,7 +7096,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "若放宽认证，用户可修改系统时间、时区和 NTP，破坏证书、认证、审计和日志时序。两系统默认一致。",
+      "description": "若放宽认证，用户可修改系统时间、时区和 NTP，破坏证书、认证、审计和日志时序。",
       "services": [
         "*"
       ],
@@ -6069,7 +7148,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "默认仅本地活动会话可在用户自认证后推迟更新；若扩大会话范围，远程用户可持续推迟安全补丁，使已公开漏洞长期留存。Ubuntu 26.04 默认。",
+      "description": "默认仅本地活动会话可在用户自认证后推迟更新；若扩大会话范围，远程用户可持续推迟安全补丁，使已公开漏洞长期留存。",
       "services": [
         "*"
       ],
@@ -6097,7 +7176,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_defaults",
-      "description": "默认仅本地活动会话可发起系统升级且须管理员认证；若免认证，本地用户可以 root 替换系统软件包并提权。两系统默认一致。",
+      "description": "默认仅本地活动会话可发起系统升级且须管理员认证；若免认证，本地用户可以 root 替换系统软件包并提权。",
       "services": [
         "*"
       ],
@@ -6397,7 +7476,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_permissive_exec",
-      "description": "检查 any/inactive/active 任一授权为 yes/auth_self/auth_self_keep、exec.path 为可传任意参数的通用命令、且未配置 exec.argv 注解的 action。该组合允许普通用户无需认证把任意参数传给特权命令，判 FAIL 并纳入门禁；专用组件程序不在此规则拦截。",
+      "description": "宽松授权的 action 若执行通用命令、且未用 exec.argv 限定参数，普通用户可传入任意参数执行特权操作，判 FAIL 并纳入门禁。",
       "services": [
         "*"
       ],
