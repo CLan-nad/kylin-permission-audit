@@ -4,6 +4,7 @@ import json
 import os
 import pkgutil
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -202,6 +203,14 @@ def _rules_by_checker(rules: list[BaselineRule]) -> dict[str, list[BaselineRule]
     return grouped
 
 
+def _format_duration(seconds: float) -> str:
+    if seconds < 60:
+        return f"{seconds:.1f} 秒"
+    minutes = int(seconds // 60)
+    remainder = int(seconds % 60)
+    return f"{minutes} 分 {remainder} 秒"
+
+
 @click.group()
 def cli() -> None:
     """Kylin permission baseline audit toolkit."""
@@ -240,7 +249,7 @@ def validate_baseline(baseline: str | None) -> None:
     show_default=True,
     help="System profile. auto detects desktop/server from os-release.",
 )
-@click.option("--output-dir", default=None)
+@click.option("--output-dir", default=None, help="输出目录，默认使用当前目录下的 output/。")
 @click.option("--timeout", default=120, show_default=True)
 @click.option(
     "--keep-pass",
@@ -268,14 +277,24 @@ def scan(
 ) -> None:
     """Scan a local or remote host and write JSON/HTML reports."""
     if not local and not host:
-        raise click.ClickException("Either --host or --local is required")
+        raise click.ClickException("必须指定 --host 或 --local")
     if local and host:
-        raise click.ClickException("--local and --host cannot be combined")
+        raise click.ClickException("不能同时使用 --local 和 --host")
     if not local and not ssh_key and not os.environ.get(password_env):
-        raise click.ClickException(f"Password environment variable is not set: {password_env}")
+        raise click.ClickException(f"密码环境变量未设置：{password_env}")
 
+    scan_started = time.monotonic()
+    click.echo("开始权限基线检查。大型系统全盘扫描可能需要数分钟，期间会持续显示步骤和耗时。")
+
+    click.echo("[1/5] 正在加载基线规则...")
+    phase_started = time.monotonic()
     baseline_path, baseline_label = _resolve_baseline(baseline)
     loaded = load_baseline(baseline_path)
+    click.echo(
+        f"      基线版本 {loaded.baseline_version}，{len(loaded.rules)} 条规则；"
+        f"耗时 {_format_duration(time.monotonic() - phase_started)}"
+    )
+
     if local:
         runner = LocalRunner(timeout=timeout)
     else:
@@ -289,15 +308,17 @@ def scan(
             timeout=timeout,
         )
 
+    click.echo("[2/5] 正在读取系统信息并识别系统类型...")
+    phase_started = time.monotonic()
     try:
         system_evidence = runner.run(SYSTEM_COMMAND)
     except Exception as exc:
-        raise click.ClickException(f"System information collection failed: {exc}") from exc
+        raise click.ClickException(f"读取系统信息失败：{exc}") from exc
     if system_evidence.exit_code != 0 and profile == "auto":
-        detail = system_evidence.stderr.strip() or "no error output"
+        detail = system_evidence.stderr.strip() or "无错误输出"
         raise click.ClickException(
-            f"System information collection failed, cannot auto-detect profile: {detail}. "
-            "Use --profile desktop or --profile server to continue."
+            f"读取系统信息失败，无法自动识别系统类型：{detail}。"
+            "请使用 --profile desktop 或 --profile server 显式指定后重试。"
         )
 
     system_info = parse_system_info(system_evidence.stdout)
@@ -309,16 +330,31 @@ def scan(
     applicable_rules = list(iter_audit_rules(loaded, resolved.reference))
     content_rules = list(iter_content_rules(loaded, [resolved.reference]))
     grouped_rules = _rules_by_checker(applicable_rules)
+    click.echo(
+        f"      系统类型 {resolved.system_type_label} -> "
+        f"{resolved.reference_label} ({resolved.reference})；"
+        f"耗时 {_format_duration(time.monotonic() - phase_started)}"
+    )
+
+    click.echo("[3/5] 正在采集系统资源...")
+    phase_started = time.monotonic()
     try:
         system_info, actual, evidence = collect(
             runner,
             applicable_rules,
             system_evidence=system_evidence,
             content_rules=content_rules,
+            progress=lambda message: click.echo(f"      {message}"),
         )
     except Exception as exc:
-        raise click.ClickException(f"Collection failed: {exc}") from exc
+        raise click.ClickException(f"采集系统资源失败：{exc}") from exc
+    click.echo(
+        f"      采集完成，共 {len(evidence)} 项；"
+        f"耗时 {_format_duration(time.monotonic() - phase_started)}"
+    )
 
+    click.echo("[4/5] 正在执行规则判定和门禁评估...")
+    phase_started = time.monotonic()
     account_context = actual.pop("account_context", {"users": {}, "groups": {}, "errors": []})
 
     findings = []
@@ -352,8 +388,13 @@ def scan(
 
     findings_dicts = [_finding_to_dict(finding) for finding in findings]
     gate_result = evaluate_gate(findings_dicts, account_context)
+    click.echo(
+        f"      判定完成，共 {len(findings)} 条结果，门禁 {gate_result.get('decision', 'UNKNOWN')}；"
+        f"耗时 {_format_duration(time.monotonic() - phase_started)}"
+    )
+
     scan_time = datetime.now(timezone.utc).isoformat()
-    output = Path(output_dir or f"outputs/scan-{datetime.now().strftime('%Y%m%d-%H%M%S')}")
+    output = Path(output_dir or "output")
     host_info = dict(system_info)
     host_info["ip"] = host or "local"
     result = {
@@ -375,6 +416,9 @@ def scan(
         "gate": gate_result,
         "evidence": [_evidence_to_dict(item) for item in evidence],
     }
+
+    click.echo("[5/5] 正在写入结果文件与 HTML 报告...")
+    phase_started = time.monotonic()
     compacted = compact_result(result, keep_pass=keep_pass)
     evidence_path: Path | None = None
     if not inline_evidence:
@@ -392,19 +436,22 @@ def scan(
     html_path = write_html(
         result, output / "report.html", content_rules=content_rules
     )
-    click.echo(
-        f"Profile: {resolved.system_type_label} -> {resolved.reference_label} ({resolved.reference})"
-    )
-    click.echo(f"JSON report: {json_path}")
+    click.echo(f"      文件写入完成，耗时 {_format_duration(time.monotonic() - phase_started)}")
+
+    click.echo(f"系统类型: {resolved.system_type_label} -> {resolved.reference_label} ({resolved.reference})")
+    click.echo(f"输出目录: {output}")
+    click.echo(f"JSON 结果: {json_path}")
     if evidence_path is not None:
-        click.echo(f"Evidence archive: {evidence_path}")
+        click.echo(f"采集证据: {evidence_path}")
     if full_path is not None:
-        click.echo(f"Full result (compressed): {full_path}")
-    click.echo(f"HTML report: {html_path}")
+        click.echo(f"完整结果: {full_path}")
+    click.echo(f"HTML 报告: {html_path}")
     click.echo(
-        "Summary: "
+        "统计: "
         + ", ".join(f"{key}={value}" for key, value in result["summary"].items())
     )
+    click.echo(f"门禁结论: {gate_result.get('decision', 'UNKNOWN')}")
+    click.echo(f"总耗时: {_format_duration(time.monotonic() - scan_started)}")
 
 
 @cli.command("gate")

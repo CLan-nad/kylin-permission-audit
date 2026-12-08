@@ -47,10 +47,11 @@ cd kylin-permission-audit
 sudo python3 main.py
 ```
 
-不带参数时会自动执行本地扫描、自动识别桌面版/服务器版，并输出到：
+执行期间会显示当前阶段、采集子步骤和耗时；长时间扫描每隔约 10 秒输出一次仍在进行的提示。
+不带参数时会自动执行本地扫描、自动识别桌面版/服务器版，并输出到项目根目录下的：
 
 ```text
-/root/kylin-audit-run/
+output/
 ```
 
 报告文件：
@@ -63,8 +64,8 @@ sudo python3 main.py
 后续需要查询结果时，继续使用同一个入口，不需要安装包：
 
 ```bash
-python3 main.py query --result /root/kylin-audit-run/result.json --stats
-python3 main.py query --result /root/kylin-audit-run/result.json \
+python3 main.py query --result output/result.json --stats
+python3 main.py query --result output/result.json \
   --status FAIL --checker dac --limit 20
 python3 main.py validate-baseline
 ```
@@ -72,8 +73,8 @@ python3 main.py validate-baseline
 也可以指定输出目录或显式系统类型：
 
 ```bash
-sudo python3 main.py scan --local --output-dir /root/kylin-audit-run
-sudo python3 main.py scan --local --profile server --output-dir /root/kylin-audit-run
+sudo python3 main.py scan --local --output-dir output
+sudo python3 main.py scan --local --profile server --output-dir output
 ```
 
 如果目标机不能直接访问 GitHub，可以在开发机生成离线包：
@@ -100,7 +101,7 @@ kylin-audit scan \
   --baseline baselines/kylin-permission-baseline.json \
   --host 10.60.112.53 \
   --ssh-key ~/.ssh/id_ed25519 \
-  --output-dir outputs/kylin-desktop
+  --output-dir output/kylin-desktop
 ```
 
 ## 开发
@@ -114,7 +115,7 @@ python -m venv .venv
 扫描结束后可以从 JSON 重新生成 HTML：
 
 ```bash
-python3 main.py report --result /root/kylin-audit-run/result.json --format html
+python3 main.py report --result output/result.json --format html
 ```
 
 如果同目录存在 `result.full.json.gz`，`report` 会自动改用它，因此重建的 HTML 与扫描时生成的版本一致；只有完整结果丢失时才会退化为缺少 PASS 行的版本。

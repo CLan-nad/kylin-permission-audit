@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import re
 import shlex
-from typing import Iterable, Sequence
+import threading
+import time
+from typing import Callable, Iterable, Sequence
 
 from kylin_audit.collector.runner import Runner
 from kylin_audit.collector.scripts import (
@@ -17,6 +19,8 @@ from kylin_audit.collector.scripts import (
 )
 from kylin_audit.checkers.utils import parse_capabilities
 from kylin_audit.models import ActualResource, BaselineRule, ContentRule, Evidence
+
+_PROGRESS_HEARTBEAT_SECONDS = 10.0
 
 
 SYSTEM_COMMAND = (
@@ -549,6 +553,7 @@ def collect(
     applicable_rules: Sequence[BaselineRule],
     system_evidence: Evidence | None = None,
     content_rules: Sequence[ContentRule] = (),
+    progress: Callable[[str], None] | None = None,
 ) -> tuple[dict[str, object], dict[str, object], list[Evidence]]:
     evidence: list[Evidence] = []
     if system_evidence is None:
@@ -559,8 +564,71 @@ def collect(
     }
 
     dac_rules = [rule for rule in applicable_rules if rule.checker == "dac"]
+    device_rules = [rule for rule in applicable_rules if rule.checker == "device_nodes"]
+    udev_rules = [rule for rule in applicable_rules if rule.checker == "udev"]
+    has_systemd = any(rule.checker == "systemd_service" for rule in content_rules)
+    has_cron = any(rule.checker == "cron" for rule in content_rules)
+    has_polkit = any(rule.checker == "polkit" for rule in content_rules)
+
+    total_steps = (
+        2
+        + int(bool(dac_rules))
+        + int(bool(device_rules))
+        + int(has_systemd)
+        + int(has_cron)
+        + int(has_polkit)
+        + int(bool(udev_rules))
+        + 1
+    )
+    current_step = 0
+
+    def report(message: str) -> None:
+        if progress is not None:
+            progress(message)
+
+    def run_step(
+        command: str,
+        label: str,
+        input_text: str | None = None,
+    ) -> Evidence:
+        nonlocal current_step
+        current_step += 1
+        step = current_step
+        started = time.monotonic()
+        prefix = f"[采集 {step}/{total_steps}]"
+        report(f"{prefix} {label}...")
+
+        stopped = threading.Event()
+
+        def heartbeat() -> None:
+            # Some full-disk scans can stay quiet for a long time.  A periodic
+            # line keeps the terminal from looking frozen without changing the
+            # collected data or the runner's timeout behaviour.
+            while not stopped.wait(_PROGRESS_HEARTBEAT_SECONDS):
+                elapsed = time.monotonic() - started
+                report(f"{prefix} {label}，仍在进行，已用 {elapsed:.0f} 秒...")
+
+        heartbeat_thread = threading.Thread(
+            target=heartbeat,
+            name=f"kylin-audit-progress-{step}",
+            daemon=True,
+        )
+        heartbeat_thread.start()
+        try:
+            item = runner.run(command, input_text=input_text)
+        finally:
+            stopped.set()
+            heartbeat_thread.join(timeout=1.0)
+
+        elapsed = time.monotonic() - started
+        report(f"{prefix} {label}完成，耗时 {elapsed:.1f} 秒")
+        return item
+
     if dac_rules:
-        dac_evidence = runner.run(_dac_command(_patterns(dac_rules)))
+        dac_evidence = run_step(
+            _dac_command(_patterns(dac_rules)),
+            "扫描文件权限与属主",
+        )
         evidence.append(dac_evidence)
         # A non-zero exit can mean one pattern hit a broken symlink while the
         # rest of the DAC inventory was still collected successfully.
@@ -568,55 +636,81 @@ def collect(
     else:
         dac = []
 
-    suid_evidence = runner.run(SUID_COMMAND)
+    suid_evidence = run_step(SUID_COMMAND, "扫描 SUID/SGID 文件")
     evidence.append(suid_evidence)
     # find returns 1 when some directories are unreadable, even though the
     # already-discovered SUID/SGID files are still valid evidence.
     suid = _suid_resources(suid_evidence.stdout)
 
-    capability_evidence = runner.run(CAPABILITY_COMMAND, input_text=CAPABILITY_SCRIPT)
+    capability_evidence = run_step(
+        CAPABILITY_COMMAND,
+        "读取文件 capability",
+        input_text=CAPABILITY_SCRIPT,
+    )
     evidence.append(capability_evidence)
     # find returns 1 when a protected directory cannot be traversed.  Its
     # stdout still contains every capability result discovered before that
     # error, so discarding it on a non-zero exit would create false negatives.
     capabilities = _capability_resources(capability_evidence.stdout)
 
-    device_rules = [rule for rule in applicable_rules if rule.checker == "device_nodes"]
     if device_rules:
-        device_evidence = runner.run(DEVICE_COMMAND, input_text=DEVICE_SCRIPT)
+        device_evidence = run_step(
+            DEVICE_COMMAND,
+            "扫描设备节点",
+            input_text=DEVICE_SCRIPT,
+        )
         evidence.append(device_evidence)
         devices = _json_resources(device_evidence.stdout)
     else:
         devices = []
 
     systemd = _empty_systemd_inventory()
-    if any(rule.checker == "systemd_service" for rule in content_rules):
-        systemd_evidence = runner.run(SYSTEMD_COMMAND, input_text=SYSTEMD_SCRIPT)
+    if has_systemd:
+        systemd_evidence = run_step(
+            SYSTEMD_COMMAND,
+            "提取 systemd 服务配置",
+            input_text=SYSTEMD_SCRIPT,
+        )
         evidence.append(systemd_evidence)
         systemd = _systemd_inventory(systemd_evidence.stdout)
 
     cron = _empty_cron_inventory()
-    if any(rule.checker == "cron" for rule in content_rules):
-        cron_evidence = runner.run(CRON_COMMAND, input_text=CRON_SCRIPT)
+    if has_cron:
+        cron_evidence = run_step(
+            CRON_COMMAND,
+            "扫描 cron 任务",
+            input_text=CRON_SCRIPT,
+        )
         evidence.append(cron_evidence)
         cron = _cron_inventory(cron_evidence.stdout)
 
     polkit = _empty_polkit_inventory()
-    if any(rule.checker == "polkit" for rule in content_rules):
-        polkit_evidence = runner.run(POLKIT_COMMAND, input_text=POLKIT_SCRIPT)
+    if has_polkit:
+        polkit_evidence = run_step(
+            POLKIT_COMMAND,
+            "扫描 polkit 策略",
+            input_text=POLKIT_SCRIPT,
+        )
         evidence.append(polkit_evidence)
         polkit = _polkit_inventory(polkit_evidence.stdout)
 
-    udev_rules = [rule for rule in applicable_rules if rule.checker == "udev"]
     if udev_rules:
-        udev_evidence = runner.run(UDEV_COMMAND, input_text=UDEV_SCRIPT)
+        udev_evidence = run_step(
+            UDEV_COMMAND,
+            "扫描 udev 规则",
+            input_text=UDEV_SCRIPT,
+        )
         evidence.append(udev_evidence)
         udev = _json_resources(udev_evidence.stdout)
     else:
         udev = []
 
     # Collect account/group context for privilege-aware gate decisions
-    account_evidence = runner.run(ACCOUNT_COMMAND, input_text=ACCOUNT_SCRIPT)
+    account_evidence = run_step(
+        ACCOUNT_COMMAND,
+        "读取账号和用户组上下文",
+        input_text=ACCOUNT_SCRIPT,
+    )
     evidence.append(account_evidence)
     account_context = parse_account_context(account_evidence.stdout) if account_evidence.exit_code == 0 else {"users": {}, "groups": {}, "errors": [f"account inventory exit {account_evidence.exit_code}"]}
 

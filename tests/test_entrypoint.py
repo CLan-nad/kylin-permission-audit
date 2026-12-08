@@ -23,7 +23,7 @@ def test_zero_argument_entrypoint_uses_local_auto_scan(tmp_path: Path) -> None:
         "--profile",
         "auto",
         "--output-dir",
-        str(tmp_path / "kylin-audit-run"),
+        str(tmp_path / "output"),
     ]
 
 
