@@ -1177,3 +1177,48 @@ def test_rule_title_uses_concise_baseline_text() -> None:
             },
         }
     ) == "口令散列可被读取"
+
+
+def test_html_hides_polkit_inventory_notice_but_keeps_permission_failure(
+    tmp_path: Path,
+) -> None:
+    result = make_result()
+    result["summary"].update({"PASS": 0, "FAIL": 1, "NEED_REVIEW": 1})
+    result["findings"] = [
+        {
+            "checker": "polkit",
+            "reference": "common",
+            "resource": "inventory-notice-resource",
+            "baseline": {
+                "id": "polkit-0043",
+                "checker": "polkit",
+                "check": "polkit_rule_files",
+                "description": "未列入基线的规则文件需确认授权范围。",
+            },
+            "actual": {"additional_count": 3},
+            "status": "NEED_REVIEW",
+            "message": "发现未纳入基线的规则文件。",
+            "evidence": None,
+        },
+        {
+            "checker": "polkit",
+            "reference": "common",
+            "resource": "permission-failure-resource",
+            "baseline": {
+                "id": "polkit-0043",
+                "checker": "polkit",
+                "check": "polkit_rule_files",
+                "description": "规则文件权限不安全。",
+            },
+            "actual": {"owner": "cl", "group": "cl", "mode": "0666", "kind": "file"},
+            "status": "FAIL",
+            "message": "规则文件可被普通用户写入。",
+            "evidence": None,
+        },
+    ]
+
+    path = write_html(result, tmp_path / "report.html")
+    html = path.read_text(encoding="utf-8")
+
+    assert "inventory-notice-resource" not in html
+    assert "permission-failure-resource" in html

@@ -71,6 +71,7 @@ _SUMMARY_ORDER = (
 _EXPANDED_STATUSES = {"FAIL", "COLLECT_ERROR", "NEED_REVIEW"}
 _ACTIONABLE_STATUSES = {"FAIL", "COLLECT_ERROR", "NEED_REVIEW"}
 _OTHER_STATUSES = {"STRICTER", "NOT_APPLICABLE"}
+_INVENTORY_ONLY_RULES = {("polkit", "polkit-0043")}
 
 _IMPACT_FALLBACKS = {
     "dac": "该资源的属主或权限偏离基线，可能导致未授权读取、篡改或替换；具体后果需结合资源用途评估。",
@@ -1049,6 +1050,17 @@ def _rule_title(finding: dict[str, Any]) -> str:
     return "未命名规则"
 
 
+def _is_inventory_only_notice(finding: dict[str, Any]) -> bool:
+    if finding.get("status") != "NEED_REVIEW":
+        return False
+    baseline = finding.get("baseline") or {}
+    key = (
+        str(finding.get("checker") or ""),
+        str(baseline.get("id") or ""),
+    )
+    return key in _INVENTORY_ONLY_RULES
+
+
 def _build_risk_groups(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     groups: dict[str, dict[str, Any]] = {}
     for finding in findings:
@@ -1241,6 +1253,7 @@ def write_html(
         finding
         for finding in findings
         if finding.get("status") in {"FAIL", "NEED_REVIEW"}
+        and not _is_inventory_only_notice(finding)
     ]
     collection_errors = [
         finding
