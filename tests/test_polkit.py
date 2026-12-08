@@ -501,8 +501,45 @@ def test_action_inventory_flags_unlisted_allow_any_yes() -> None:
     finding = check_polkit([rule], _inventory(actions=actions))[0]
 
     assert finding.status is Status.NEED_REVIEW
-    assert finding.actual["flagged_count"] == 1
-    assert finding.actual["flagged"][0]["action"] == "org.vendor.new"
+    assert finding.resource == "org.vendor.new"
+    assert finding.actual["any"] == "yes"
+    assert finding.actual["inactive"] == "no"
+    assert finding.actual["active"] == "yes"
+    assert "flagged_count" not in finding.actual
+
+
+def test_action_inventory_reports_each_permissive_action_separately() -> None:
+    rule = _action_inventory_rule()
+    actions = {
+        "org.vendor.alpha": {
+            "any": "yes",
+            "inactive": "auth_admin",
+            "active": "auth_admin",
+        },
+        "org.vendor.beta": {
+            "any": "yes",
+            "inactive": "yes",
+            "active": "yes",
+            "exec_path": "/usr/bin/vendor-helper",
+            "exec_argv": ["--status"],
+            "policy_path": "/usr/share/polkit-1/actions/org.vendor.beta.policy",
+        },
+    }
+
+    findings = check_polkit([rule], _inventory(actions=actions))
+
+    assert [finding.status for finding in findings] == [
+        Status.NEED_REVIEW,
+        Status.NEED_REVIEW,
+    ]
+    assert [finding.resource for finding in findings] == [
+        "org.vendor.alpha",
+        "org.vendor.beta",
+    ]
+    assert findings[0].actual["inactive"] == "auth_admin"
+    assert findings[1].actual["exec_path"] == "/usr/bin/vendor-helper"
+    assert findings[1].actual["exec_argv"] == ["--status"]
+    assert findings[1].actual["policy_path"].endswith("org.vendor.beta.policy")
 
 
 @pytest.mark.parametrize("auth", ["auth_self", "auth_self_keep"])

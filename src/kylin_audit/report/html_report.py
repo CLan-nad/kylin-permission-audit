@@ -133,7 +133,7 @@ _CONTENT_REQUIREMENTS = {
         "最终类型必须为普通文件",
     ),
     ("polkit", "polkit_action_inventory"): (
-        "宽松的未审批 action 必须复核来源和默认授权",
+        "未列入基线的 action，默认免认证需有审批依据",
     ),
     ("polkit", "polkit_permissive_exec"): (
         "宽松 action 不得执行可传任意参数的通用命令",
@@ -191,8 +191,6 @@ def _content_scope_parts(baseline: dict[str, Any]) -> list[str]:
             parts.append(f"审批文件：{_preview_paths(paths)}")
         if params.get("inventory") is True:
             parts.append("同时盘点：基线外规则文件")
-    elif check == "polkit_action_inventory":
-        parts.append("范围：pkaction 全量 action")
     elif check == "polkit_permissive_exec":
         commands = params.get("dangerous_execs")
         if isinstance(commands, list) and commands:
@@ -307,6 +305,20 @@ def _baseline_text(
 def _actual_text(actual: dict[str, Any]) -> str:
     if not actual:
         return "不存在"
+    if "action" in actual and "any" in actual:
+        lines = []
+        for field in ("any", "inactive", "active"):
+            value = actual.get(field)
+            lines.append(f"{field}={'-' if value is None else value}")
+        exec_path = str(actual.get("exec_path") or "").strip()
+        if exec_path:
+            lines.append(f"exec.path={exec_path}")
+            argv = actual.get("exec_argv")
+            if isinstance(argv, list) and argv:
+                lines.append("exec.argv=" + "、".join(str(item) for item in argv))
+            else:
+                lines.append("exec.argv=未配置")
+        return chr(10).join(lines)
     if "flagged_count" in actual and "actions" in actual:
         lines = [
             f"Action 总数：{actual['actions']}",
@@ -947,7 +959,7 @@ _RULE_TITLE_OVERRIDES = {
     "polkit-0017": "udisks2 SMART 与磁盘电源控制需认证",
     "polkit-0018": "udisks2 系统盘与外部卷管理需认证",
     "polkit-0043": "polkit 规则文件必须经过审批",
-    "polkit-0044": "无需认证 action 必须纳入基线",
+    "polkit-0044": "未列入 action 默认免认证需有审批依据",
     "polkit-0045": "宽松 action 不可执行通用命令",
 }
 

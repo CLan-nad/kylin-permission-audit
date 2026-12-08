@@ -7746,7 +7746,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_inventory",
-      "description": "盘点 pkaction 输出的全部 action：未包含在授权基线中且 allow_any=yes 的 action 判潜在风险；auth_self/auth_self_keep 仅计数，其他认证要求或默认拒绝不报。",
+      "description": "盘点 pkaction 输出的全部 action：未列入基线且 allow_any=yes 的 action 判潜在风险；auth_self/auth_self_keep 仅计数，其他认证要求或默认拒绝不报。",
       "services": [
         "*"
       ],

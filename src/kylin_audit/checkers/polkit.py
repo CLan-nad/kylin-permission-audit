@@ -474,11 +474,11 @@ def _check_permissive_exec(
 
 def _check_action_inventory(
     rule: ContentRule,
-    actions: dict[str, dict[str, str | None]],
+    actions: dict[str, dict[str, Any]],
     known_actions: set[str],
     collection_failed: bool = False,
     excluded_actions: set[str] | None = None,
-) -> Finding:
+) -> list[Finding]:
     params = rule.params or {}
     component = str(params.get("component") or "unknown")
     approved = set(known_actions)
@@ -504,16 +504,18 @@ def _check_action_inventory(
         any_value = str(info.get("any") or "").strip().lower()
         if any_value != "yes":
             continue
-        flagged.append(
-            {
-                "action": action_id,
-                "any": any_value,
-                "inactive": info.get("inactive"),
-                "active": info.get("active"),
-            }
-        )
+        item: dict[str, object] = {
+            "action": action_id,
+            "any": any_value,
+            "inactive": info.get("inactive"),
+            "active": info.get("active"),
+        }
+        for field in ("exec_path", "exec_argv", "policy_path"):
+            if field in info:
+                item[field] = info[field]
+        flagged.append(item)
 
-    actual: dict[str, object] = {
+    actual_counts: dict[str, object] = {
         "component": component,
         "actions": len(actions),
         "known": len([action_id for action_id in actions if action_id in approved]),
@@ -521,7 +523,6 @@ def _check_action_inventory(
         "unlisted": len(unlisted),
         "auth_self_only": len(auth_self_only),
         "flagged_count": len(flagged),
-        "flagged": flagged[:DETAIL_LIMIT],
     }
     resource = "polkit action 盘点"
     if not actions:
@@ -530,24 +531,38 @@ def _check_action_inventory(
             if collection_failed
             else "系统未提供任何 polkit action。"
         )
-        return _finding(rule, resource, actual, Status.NOT_APPLICABLE, message)
+        return [
+            _finding(
+                rule,
+                resource,
+                actual_counts,
+                Status.NOT_APPLICABLE,
+                message,
+            )
+        ]
     if flagged:
-        names = [str(item["action"]) for item in flagged]
-        return _finding(
+        return [
+            _finding(
+                rule,
+                str(item["action"]),
+                item,
+                Status.NEED_REVIEW,
+                "未列入基线且默认免认证，需确认来源与授权用途。",
+            )
+            for item in flagged
+        ]
+    message = "未发现未列入基线且 allow_any=yes 的 action。"
+    if unlisted:
+        message += "另有 %d 个未列入基线，但 allow_any 不放宽。" % len(unlisted)
+    return [
+        _finding(
             rule,
             resource,
-            actual,
-            Status.NEED_REVIEW,
-            "发现 %d 个未列入基线且 allow_any=yes 的 action，需确认来源和默认授权：%s"
-            % (len(flagged), _summarize(names)),
+            actual_counts,
+            Status.PASS,
+            message,
         )
-    message = "系统内 %d 个 polkit action 均已在基线内，或 allow_any 不放宽。" % len(actions)
-    if unlisted:
-        message += (
-            "其中 %d 个未列入基线，但需要本人认证、管理员认证或默认拒绝。"
-            % len(unlisted)
-        )
-    return _finding(rule, resource, actual, Status.PASS, message)
+    ]
 
 
 def _rule_index(inventory: dict[str, object]) -> dict[str, dict[str, Any]]:
@@ -742,7 +757,7 @@ def check_polkit(
             findings.append(_check_permissive_exec(rule, actions))
             continue
         if rule.check == "polkit_action_inventory":
-            findings.append(
+            findings.extend(
                 _check_action_inventory(
                     rule,
                     actions,

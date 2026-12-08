@@ -738,6 +738,60 @@ def test_baseline_text_shows_polkit_expected_values() -> None:
     assert "授权过宽可导致拒绝服务" not in text
 
 
+def test_baseline_text_for_polkit_action_inventory_is_concise() -> None:
+    baseline = {
+        "id": "polkit-0044",
+        "checker": "polkit",
+        "check": "polkit_action_inventory",
+        "description": "盘点所有 action。",
+    }
+
+    text = _baseline_text(baseline)
+
+    assert text == "未列入基线的 action，默认免认证需有审批依据"
+    assert "范围：" not in text
+    assert "不得无需认证" not in text
+
+
+def test_actual_text_shows_permissive_action_facts() -> None:
+    actual = {
+        "action": "org.vendor.helper",
+        "any": "yes",
+        "inactive": "yes",
+        "active": "auth_admin",
+        "exec_path": "/usr/bin/vendor-helper",
+        "exec_argv": [],
+        "policy_path": "/usr/share/polkit-1/actions/org.vendor.helper.policy",
+    }
+
+    text = _actual_text(actual)
+
+    assert text == (
+        "any=yes\n"
+        "inactive=yes\n"
+        "active=auth_admin\n"
+        "exec.path=/usr/bin/vendor-helper\n"
+        "exec.argv=未配置"
+    )
+    assert "Action 总数" not in text
+    assert "示例" not in text
+
+
+def test_actual_text_shows_permissive_action_arguments_when_declared() -> None:
+    text = _actual_text(
+        {
+            "action": "org.vendor.narrow",
+            "any": "yes",
+            "inactive": "no",
+            "active": "no",
+            "exec_path": "/usr/bin/vendor-helper",
+            "exec_argv": ["--status", "--quiet"],
+        }
+    )
+
+    assert "exec.argv=--status、--quiet" in text
+
+
 def test_html_attaches_content_rule_baseline_scope(tmp_path: Path) -> None:
     result = make_result()
     result["summary"]["NEED_REVIEW"] = 1
@@ -1101,6 +1155,12 @@ def test_risk_group_labels_for_unbaselined_and_collect_error_findings() -> None:
 
 
 def test_rule_title_uses_concise_baseline_text() -> None:
+    assert _rule_title(
+        {
+            "checker": "polkit",
+            "baseline": {"id": "polkit-0044"},
+        }
+    ) == "未列入 action 默认免认证需有审批依据"
     assert _rule_title(
         {
             "checker": "systemd_service",
