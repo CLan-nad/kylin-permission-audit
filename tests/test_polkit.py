@@ -139,7 +139,7 @@ def test_action_defaults_all_actions_missing() -> None:
     assert finding.actual["missing_count"] == 1
 
 
-def test_action_defaults_partial_missing_needs_review() -> None:
+def test_action_defaults_partial_missing_passes_with_note() -> None:
     rule = _rule(
         "polkit_action_defaults",
         {
@@ -156,9 +156,10 @@ def test_action_defaults_partial_missing_needs_review() -> None:
         _inventory(actions={"org.test.present": {"any": "auth_admin"}}),
     )[0]
 
-    assert finding.status is Status.NEED_REVIEW
+    assert finding.status is Status.PASS
     assert finding.actual["present"] == 1
     assert finding.actual["missing_count"] == 1
+    assert "未安装" in finding.message
 
 
 def test_action_defaults_optional_missing_does_not_need_review() -> None:
@@ -493,16 +494,27 @@ def test_action_inventory_uses_action_defaults_as_known() -> None:
     assert findings[1].actual["known"] == 1
 
 
-@pytest.mark.parametrize("auth", ["yes", "auth_self", "auth_self_keep"])
-def test_action_inventory_flags_unlisted_permissive_any(auth: str) -> None:
+def test_action_inventory_flags_unlisted_allow_any_yes() -> None:
     rule = _action_inventory_rule()
-    actions = {"org.vendor.new": {"any": auth, "inactive": "no", "active": auth}}
+    actions = {"org.vendor.new": {"any": "yes", "inactive": "no", "active": "yes"}}
 
     finding = check_polkit([rule], _inventory(actions=actions))[0]
 
     assert finding.status is Status.NEED_REVIEW
     assert finding.actual["flagged_count"] == 1
     assert finding.actual["flagged"][0]["action"] == "org.vendor.new"
+
+
+@pytest.mark.parametrize("auth", ["auth_self", "auth_self_keep"])
+def test_action_inventory_counts_but_does_not_flag_self_auth(auth: str) -> None:
+    rule = _action_inventory_rule()
+    actions = {"org.vendor.new": {"any": auth, "inactive": "no", "active": auth}}
+
+    finding = check_polkit([rule], _inventory(actions=actions))[0]
+
+    assert finding.status is Status.PASS
+    assert finding.actual["flagged_count"] == 0
+    assert finding.actual["auth_self_only"] == 1
 
 
 @pytest.mark.parametrize("auth", ["no", "auth_admin", "auth_admin_keep"])
@@ -567,6 +579,29 @@ def test_permissive_exec_rm_without_argv_is_fail() -> None:
     assert finding.actual["match_count"] == 1
     assert finding.actual["matches"][0]["action"] == "org.kylin.uninstaller.action"
     assert finding.actual["matches"][0]["exec_path"] == "/usr/bin/rm"
+
+def test_permissive_exec_is_excluded_from_generic_action_inventory() -> None:
+    actions = {
+        "org.kylin.uninstaller.action": {
+            "any": "yes",
+            "inactive": "yes",
+            "active": "yes",
+            "exec_path": "/usr/bin/rm",
+            "exec_argv": [],
+        }
+    }
+    inventory_rule = _action_inventory_rule()
+
+    findings = check_polkit(
+        [_permissive_exec_rule(), inventory_rule],
+        _inventory(actions=actions),
+    )
+    by_id = {item.baseline["id"]: item for item in findings}
+
+    assert by_id["polkit-0045"].status is Status.FAIL
+    assert by_id["polkit-inventory-actions"].status is Status.PASS
+    assert by_id["polkit-inventory-actions"].actual["excluded"] == 1
+    assert by_id["polkit-inventory-actions"].actual["known"] == 0
 
 
 def test_permissive_exec_dedicated_helper_does_not_fail() -> None:

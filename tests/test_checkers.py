@@ -344,9 +344,27 @@ def test_dac_group_no_write_allows_read_only_group_difference() -> None:
     actual = [ActualResource("/usr/bin/test", "root", "pegasus", 0o755, "file")]
     findings = check_dac([rule], actual)
 
-    assert findings[0].status is Status.STRICTER
+    assert findings[0].status is Status.PASS
     assert findings[0].baseline["group_policy"] == "no_write"
-    assert "属组不同于默认值，但非属主用户不具有写权限" in findings[0].message
+    assert "属组不同于基线，但属组和其他用户均不可写" in findings[0].message
+
+
+def test_dac_root_group_write_is_not_reported_as_looser() -> None:
+    rule = make_rule(modes=(ModeSpec("file", 0o644),))
+    actual = [ActualResource("/usr/bin/test", "root", "root", 0o664, "file")]
+    findings = check_dac([rule], actual)
+
+    assert findings[0].status is Status.PASS
+    assert "仅 root 属组拥有写权限" in findings[0].message
+
+
+def test_dac_non_root_group_write_remains_fail() -> None:
+    rule = make_rule(modes=(ModeSpec("file", 0o644),))
+    actual = [ActualResource("/usr/bin/test", "root", "kylin", 0o664, "file")]
+    findings = check_dac([rule], actual)
+
+    assert findings[0].status is Status.FAIL
+    assert "属组不符合基线" in findings[0].message
 
 
 def test_dac_group_no_write_rejects_writable_group() -> None:
@@ -507,6 +525,101 @@ def test_dac_managed_target_resolves_relative_link() -> None:
     assert findings[0].status is Status.PASS
 
 
+def test_dac_link_alias_defers_to_target_checked_by_same_rule() -> None:
+    rule = make_rule(patterns=("/usr/lib/libdemo.so*",))
+    actual = [
+        ActualResource(
+            "/usr/lib/libdemo.so.1",
+            "root",
+            "root",
+            0o777,
+            "file",
+            target="/usr/lib/libdemo.so.1.2.3",
+        ),
+        ActualResource(
+            "/usr/lib/libdemo.so.1.2.3",
+            "root",
+            "root",
+            0o666,
+            "file",
+        ),
+    ]
+
+    findings = check_dac([rule], actual)
+
+    assert [finding.resource for finding in findings] == [
+        "/usr/lib/libdemo.so.1.2.3"
+    ]
+    assert findings[0].status is Status.NEED_REVIEW
+    assert "共享库可能被特权进程加载" in findings[0].message
+
+
+def test_dac_link_alias_kept_when_target_missing() -> None:
+    rule = make_rule(patterns=("/usr/lib/libdemo.so.1",))
+    actual = [
+        ActualResource(
+            "/usr/lib/libdemo.so.1",
+            "root",
+            "root",
+            0o666,
+            "file",
+            target="/usr/lib/libdemo.so.1.2.3",
+        )
+    ]
+
+    findings = check_dac([rule], actual)
+
+    assert findings[0].resource == "/usr/lib/libdemo.so.1"
+    assert findings[0].status is Status.NEED_REVIEW
+    assert "共享库可能被特权进程加载" in findings[0].message
+
+
+def test_dac_link_alias_kept_when_target_is_outside_rule() -> None:
+    rule = make_rule(patterns=("/usr/lib/libdemo.so.1",))
+    actual = [
+        ActualResource(
+            "/usr/lib/libdemo.so.1",
+            "root",
+            "root",
+            0o666,
+            "file",
+            target="/opt/libdemo.so.1.2.3",
+        ),
+        ActualResource("/opt/libdemo.so.1.2.3", "root", "root", 0o644, "file"),
+    ]
+
+    findings = check_dac([rule], actual)
+
+    assert findings[0].resource == "/usr/lib/libdemo.so.1"
+    assert findings[0].status is Status.NEED_REVIEW
+    assert "共享库可能被特权进程加载" in findings[0].message
+
+
+def test_dac_non_shared_object_deviation_remains_fail() -> None:
+    rule = make_rule(patterns=("/usr/lib/libdemo.conf",))
+    actual = [
+        ActualResource("/usr/lib/libdemo.conf", "kylin", "kylin", 0o664, "file")
+    ]
+
+    finding = check_dac([rule], actual)[0]
+
+    assert finding.status is Status.FAIL
+    assert "共享库可能被特权进程加载" not in finding.message
+
+
+def test_dac_shared_object_deviation_is_potential_risk() -> None:
+    rule = make_rule(patterns=("/usr/lib/libdemo.so.1",))
+    actual = [
+        ActualResource("/usr/lib/libdemo.so.1", "kylin", "kylin", 0o764, "file")
+    ]
+
+    finding = check_dac([rule], actual)[0]
+
+    assert finding.status is Status.NEED_REVIEW
+    assert "属主不符合基线" in finding.message
+    assert "共享库可能被特权进程加载" in finding.message
+
+
 def test_suid_checker_rejects_extra_resource() -> None:
     rule = make_rule(
         id="suid-test",
@@ -540,6 +653,23 @@ def test_suid_checker_rejects_extra_special_bit_on_whitelisted_path() -> None:
 
     assert finding.status is Status.FAIL
     assert "SUID/SGID 位与白名单不一致" in finding.message
+
+
+def test_suid_checker_accepts_any_whitelisted_mode_spec() -> None:
+    rule = make_rule(
+        id="suid-test",
+        checker="suid_sgid",
+        sheet="SUID-SGID白名单",
+        modes=(ModeSpec("file", 0o4755), ModeSpec("file", 0o6755)),
+    )
+    actual = [
+        ActualResource("/usr/bin/test", "root", "root", 0o6755, "file"),
+    ]
+
+    finding = check_suid([rule], actual, "ubuntu")[0]
+
+    assert finding.status is Status.PASS
+    assert "符合 SUID/SGID 白名单" in finding.message
 
 
 def test_suid_checker_accepts_debian_ssh_group_alias() -> None:
@@ -1060,6 +1190,97 @@ def test_device_owner_failure_survives_read_only_group_difference() -> None:
     assert "属组不同于基线" in finding.message
 
 
+def test_vfio_container_control_node_is_not_a_gate_failure() -> None:
+    rule = _device_rule(
+        id="device-vfio-control",
+        patterns=("/dev/vfio/vfio",),
+        group="kvm",
+        modes=(ModeSpec("char", 0o660),),
+        selector={"paths": ["/dev/vfio/vfio"]},
+    )
+    resource = ActualResource(
+        "/dev/vfio/vfio",
+        "root",
+        "root",
+        0o666,
+        "char",
+        attributes={"subsystem": "vfio", "kernel": "vfio"},
+    )
+
+    finding = check_device_nodes([rule], [resource])[0]
+
+    assert finding.status is Status.NEED_REVIEW
+    assert "不直接授予 DMA" in finding.message
+    assert "不纳入门禁" in finding.message
+
+
+def test_vfio_device_node_remains_a_gate_failure() -> None:
+    rule = _device_rule(
+        id="device-vfio-device",
+        patterns=("/dev/vfio/12",),
+        group="kvm",
+        modes=(ModeSpec("char", 0o660),),
+        selector={"paths": ["/dev/vfio/12"]},
+    )
+    resource = ActualResource(
+        "/dev/vfio/12",
+        "root",
+        "kvm",
+        0o666,
+        "char",
+        attributes={"subsystem": "vfio", "kernel": "vfio"},
+    )
+
+    finding = check_device_nodes([rule], [resource])[0]
+
+    assert finding.status is Status.FAIL
+
+
+def test_vhost_vsock_is_potential_risk_not_gate_failure() -> None:
+    rule = _device_rule(
+        id="device-vhost-vsock",
+        patterns=("/dev/vhost-vsock",),
+        group="kvm",
+        modes=(ModeSpec("char", 0o660),),
+        selector={"paths": ["/dev/vhost-vsock"]},
+    )
+    resource = ActualResource(
+        "/dev/vhost-vsock",
+        "root",
+        "kvm",
+        0o666,
+        "char",
+        attributes={"subsystem": "misc", "kernel": "vhost-vsock"},
+    )
+
+    finding = check_device_nodes([rule], [resource])[0]
+
+    assert finding.status is Status.NEED_REVIEW
+    assert "不纳入门禁" in finding.message
+
+
+def test_vhost_net_remains_a_gate_failure() -> None:
+    rule = _device_rule(
+        id="device-vhost-net",
+        patterns=("/dev/vhost-net",),
+        group="kvm",
+        modes=(ModeSpec("char", 0o660),),
+        selector={"paths": ["/dev/vhost-net"]},
+    )
+    resource = ActualResource(
+        "/dev/vhost-net",
+        "root",
+        "kvm",
+        0o666,
+        "char",
+        attributes={"subsystem": "misc", "kernel": "vhost-net"},
+    )
+
+    finding = check_device_nodes([rule], [resource])[0]
+
+    assert finding.status is Status.FAIL
+
+
 def _udev_rule() -> BaselineRule:
     return make_rule(
         id="udev-test",
@@ -1120,7 +1341,46 @@ def test_udev_checker_returns_not_applicable_without_entries() -> None:
     finding = check_udev([_udev_rule()], [])[0]
 
     assert finding.status is Status.NOT_APPLICABLE
-    assert finding.actual == {"count": 0, "entries": []}
+    assert finding.actual == {
+        "count": 0,
+        "file_count": 0,
+        "risk_file_count": 0,
+        "problem_count": 0,
+        "review_count": 0,
+        "files": [],
+        "entries": [],
+    }
+
+
+def test_udev_actual_summary_aggregates_files_and_limits_examples() -> None:
+    resources = [
+        ActualResource(
+            "/etc/udev/rules.d/%02d-test.rules" % index,
+            "",
+            "",
+            0,
+            "file",
+            attributes={
+                "kind": "run_external",
+                "line": str(index),
+                "problems": [],
+                "reviews": ["动态规则"],
+            },
+        )
+        for index in range(25)
+    ]
+
+    finding = check_udev([_udev_rule()], resources)[0]
+
+    assert finding.status is Status.NEED_REVIEW
+    assert finding.actual["count"] == 25
+    assert finding.actual["file_count"] == 25
+    assert finding.actual["risk_file_count"] == 25
+    assert finding.actual["review_count"] == 25
+    assert len(finding.actual["files"]) == 20
+    assert len(finding.actual["entries"]) == 10
+    assert finding.actual["files"][0]["path"] == "/etc/udev/rules.d/00-test.rules"
+    assert finding.actual["entries"][0]["path"] == "/etc/udev/rules.d/00-test.rules"
 
 
 def test_json_resource_parser_skips_invalid_modes() -> None:

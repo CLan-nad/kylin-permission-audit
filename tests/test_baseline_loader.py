@@ -28,9 +28,9 @@ def test_load_real_json_baseline() -> None:
     baseline = load_baseline(BASELINE)
     assert baseline.sha256
     assert baseline.schema_version == 2
-    assert baseline.baseline_version == "2026.12.07"
+    assert baseline.baseline_version == "2026.12.08"
     assert baseline.source_workbook == "kylin-permission-baseline.xlsx"
-    assert len(baseline.rules) == 199
+    assert len(baseline.rules) == 201
     assert len(baseline.content_rules) == 58
     assert baseline.profiles["desktop"].reference == "ubuntu"
     assert baseline.profiles["server"].reference == "centos"
@@ -60,9 +60,25 @@ def test_systemd_content_rules_are_loaded() -> None:
         "root_service_whitelist",
     }
     assert all(rule.checker == "systemd_service" for rule in rules)
-    assert rules[-1].id == "systemd-0007"
-    assert "ssh.service" in rules[-1].services
-    assert "*" in rules[0].services
+    by_id = {rule.id: rule for rule in rules}
+    assert len(by_id["systemd-0007"].services) == 181
+    assert "ssh.service" in by_id["systemd-0007"].services
+    assert "lightdm.service" in by_id["systemd-0007"].services
+    assert "kysec-daemon.service" in by_id["systemd-0007"].services
+    assert "*" in by_id["systemd-0001"].services
+    assert "named.service" in by_id["systemd-0003"].params["excluded_services"]
+    assert by_id["systemd-0004"].params["excluded_services"] == [
+        "xfs_scrub@.service"
+    ]
+    assert by_id["systemd-0005"].params["excluded_services"] == [
+        "systemd-journald@.service"
+    ]
+    assert by_id["systemd-0006"].params["excluded_services"] == [
+        "dbus-org.freedesktop.resolve1.service",
+        "systemd-networkd.service",
+        "systemd-resolved.service",
+        "xfs_scrub@.service",
+    ]
 
 
 def test_rule_counts_are_split_by_explicit_checker() -> None:
@@ -74,12 +90,52 @@ def test_rule_counts_are_split_by_explicit_checker() -> None:
     for rule in baseline.rules:
         counts[rule.checker] += 1
     assert counts == {
-        "dac": 67,
+        "dac": 68,
         "suid_sgid": 64,
         "capabilities": 31,
-        "device_nodes": 33,
+        "device_nodes": 34,
         "udev": 4,
     }
+
+
+def test_noise_reduction_baseline_entries() -> None:
+    baseline = load_baseline(BASELINE)
+    by_id: dict[str, list] = {}
+    for rule in baseline.rules:
+        by_id.setdefault(rule.id, []).append(rule)
+
+    ubuntu_root = next(
+        rule for rule in by_id["dac-0003"] if rule.reference == "ubuntu"
+    )
+    assert {spec.mode for spec in ubuntu_root.modes} == {0o755, 0o775}
+
+    at_deny = next(
+        rule for rule in by_id["dac-0028"] if rule.reference == "common"
+    )
+    assert at_deny.group_policy == "no_write"
+
+    ssl_private = by_id["dac-0066"][0]
+    assert ssl_private.patterns == ("/etc/ssl/private",)
+    assert (ssl_private.owner, ssl_private.group) == ("root", "ssl-cert")
+    assert {spec.mode for spec in ssl_private.modes} == {0o710}
+
+    ubuntu_grub = next(
+        rule for rule in by_id["dac-0061"] if rule.reference == "ubuntu"
+    )
+    assert {spec.mode for spec in ubuntu_grub.modes} == {0o600, 0o644}
+
+    ubuntu_at = next(
+        rule
+        for rule in by_id["suid_sgid-0024"]
+        if rule.reference == "ubuntu"
+    )
+    assert (ubuntu_at.owner, ubuntu_at.group) == ("daemon", "daemon")
+    assert {spec.mode for spec in ubuntu_at.modes} == {0o4755, 0o6755}
+
+    i2c0 = by_id["device_nodes-0029"][0]
+    assert i2c0.selector == {"paths": ["/dev/i2c-0"]}
+    assert (i2c0.owner, i2c0.group) == ("root", "i2c")
+    assert {spec.mode for spec in i2c0.modes} == {0o660}
 
 
 def test_reference_variants_are_preserved() -> None:
@@ -120,6 +176,9 @@ def test_dac_rules_capture_type_and_ownership_semantics() -> None:
     assert library_rule.group_policy == "no_write"
 
     systemd_rule = next(rule for rule in baseline.rules if rule.id == "dac-0025")
+    auth_rule = next(rule for rule in baseline.rules if rule.id == "dac-0015")
+    assert auth_rule.group_policy == "no_write"
+    assert systemd_rule.group_policy == "no_write"
     assert {(spec.kind, spec.mode) for spec in systemd_rule.modes} == {
         ("dir", 0o755),
         ("file", 0o644),
@@ -143,7 +202,7 @@ def test_iter_rules_selects_common_and_one_reference() -> None:
     baseline = load_baseline(BASELINE)
     selected = list(iter_rules(baseline, {"ubuntu"}))
     assert {rule.reference for rule in selected} == {"common", "ubuntu"}
-    assert len(selected) == 109
+    assert len(selected) == 111
 
 
 def test_audit_rules_only_merge_suid_and_capability_whitelists() -> None:
@@ -237,7 +296,7 @@ def test_server_reference_includes_centos_specific_device_rules() -> None:
     baseline = load_baseline(BASELINE)
     selected = list(iter_rules(baseline, {"centos"}))
 
-    assert len(selected) == 114
+    assert len(selected) == 115
     assert any(
         rule.id == "device_nodes-0001" and rule.reference == "centos"
         for rule in selected
@@ -660,6 +719,9 @@ def test_polkit_content_rules_are_loaded() -> None:
         if rule.check == "polkit_rule_files" and rule.params["inventory"]
     ]
     assert [rule.id for rule in inventory_rules] == ["polkit-0043"]
+    action_inventory = next(rule for rule in rules if rule.id == "polkit-0044")
+    assert "org.libvirt.api.connect.read" in action_inventory.params["known_actions"]
+    assert "org.kylin.uninstaller.action" not in action_inventory.params["known_actions"]
 
 
 @pytest.mark.parametrize(
@@ -726,6 +788,21 @@ def test_polkit_content_rules_are_loaded() -> None:
             "polkit-0045",
             lambda params: params.update(dangerous_execs=["/usr/bin/rm"]),
             "must be a command basename",
+        ),
+        (
+            "systemd-0003",
+            lambda params: params.update(excluded_services="not-a-list"),
+            "must be an array",
+        ),
+        (
+            "systemd-0003",
+            lambda params: params.update(excluded_services=["demo*.service"]),
+            "must not contain wildcards",
+        ),
+        (
+            "systemd-0003",
+            lambda params: params.update(excluded_services=["demo.timer"]),
+            "must be an exact .service name",
         ),
     ],
 )

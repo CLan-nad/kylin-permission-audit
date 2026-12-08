@@ -317,6 +317,15 @@ def _matches_services(unit: dict[str, object], services: Iterable[str]) -> bool:
     )
 
 
+def _is_service_excluded(rule: ContentRule, unit: dict[str, object]) -> bool:
+    """Apply an exact, package-unit-only exclusion for a content rule."""
+    raw = (rule.params or {}).get("excluded_services")
+    if not isinstance(raw, list):
+        return False
+    excluded = {str(item) for item in raw if isinstance(item, str)}
+    return any(identifier in excluded for identifier in _unit_identifiers(unit))
+
+
 def _issue_scope(unit: dict[str, object], field: str) -> str:
     exec_entries = unit.get("exec")
     if isinstance(exec_entries, list):
@@ -614,12 +623,10 @@ def _check_resources(
         path = str(resource.get("path") or "")
         if not path or path in seen_paths:
             continue
-        relations = {str(ref.get("relation") or "") for ref in matching_refs}
-        if path == "/" and "self" not in relations:
-            # Every absolute path has "/" as an ancestor.  Report the root
-            # directory once through the DAC check instead of repeating the
-            # same system-wide permission finding for every service resource.
-            # An explicit "/" in a service directive is still checked below.
+        if path == "/":
+            # The root directory is already a first-class DAC baseline item.
+            # Checking it here duplicates the same failure for every service
+            # that references "/" as an ancestor or as an explicit directive.
             continue
         seen_paths.add(path)
         result.relevant()
@@ -687,6 +694,12 @@ def _check_resources(
         group_name = str(resource.get("group") or "")
         group_writable = bool(mode & 0o020)
         other_writable = bool(mode & 0o002)
+        if group_writable and group_name in {"root", "0"}:
+            # The root group contains only root (or explicitly added admin)
+            # accounts.  Group write therefore does not create an ordinary
+            # user -> root path and must not be treated like an unrelated
+            # service group.
+            group_writable = False
         if group_writable and _is_service_specific_group(unit, group_name):
             result.add(
                 Status.NEED_REVIEW,
@@ -731,6 +744,12 @@ def _exec_issues_for_scope(
     for issue in issues:
         if not isinstance(issue, dict):
             continue
+        kind = str(issue.get("kind") or "")
+        if kind in _SHELL_ISSUE_KINDS:
+            # Dynamic shell/script findings belong exclusively to systemd-0003.
+            # Keeping them here would duplicate the same issue under the
+            # execution-path permission rules (systemd-0001/0002).
+            continue
         field = str(issue.get("field") or "")
         if not field.startswith("Exec"):
             continue
@@ -763,6 +782,7 @@ def _check_auxiliary_exec(
     rule: ContentRule,
     unit: dict[str, object],
     resources: list[dict[str, object]],
+    dac_rules: list[BaselineRule] | None = None,
 ) -> Finding:
     result = _UnitResult(rule, unit)
     exec_entries = unit.get("exec")
@@ -782,13 +802,21 @@ def _check_auxiliary_exec(
                 result.relevant()
                 _add_unit_issue(result, unit, issue)
 
-    _check_resources(result, unit, resources, _EXEC_ROLES, {"auxiliary"})
+    _check_resources(
+        result,
+        unit,
+        resources,
+        _EXEC_ROLES,
+        {"auxiliary"},
+        dac_rules=dac_rules,
+    )
     _check_resources(
         result,
         unit,
         resources,
         {"environment_file"},
         {"environment"},
+        dac_rules=dac_rules,
     )
     return result.finish(
         Status.PASS,
@@ -823,6 +851,7 @@ def _check_environment(
     rule: ContentRule,
     unit: dict[str, object],
     resources: list[dict[str, object]],
+    dac_rules: list[BaselineRule] | None = None,
 ) -> Finding:
     result = _UnitResult(rule, unit)
     issues = unit.get("issues")
@@ -840,6 +869,7 @@ def _check_environment(
         resources,
         {"environment_file", "working_directory"},
         {"environment"},
+        dac_rules=dac_rules,
     )
     return result.finish(
         Status.PASS,
@@ -1113,11 +1143,11 @@ def _check_rule_for_unit(
     if rule.check == "exec_target":
         return _check_exec_target(rule, unit, resources)
     if rule.check == "auxiliary_exec":
-        return _check_auxiliary_exec(rule, unit, resources)
+        return _check_auxiliary_exec(rule, unit, resources, dac_rules)
     if rule.check == "shell_interpolation":
         return _check_shell_interpolation(rule, unit)
     if rule.check == "environment":
-        return _check_environment(rule, unit, resources)
+        return _check_environment(rule, unit, resources, dac_rules)
     if rule.check == "directories_umask":
         return _check_directories_umask(rule, unit, resources, dac_rules)
     if rule.check == "identity_capabilities":
@@ -1271,17 +1301,26 @@ def check_systemd_service(
             findings.extend(_check_root_whitelist(rule, units))
             continue
 
-        applicable_units = [
+        matching_units = [
             unit
             for unit in units
             if not unit.get("masked") and _matches_services(unit, rule.services)
         ]
+        applicable_units = [
+            unit for unit in matching_units if not _is_service_excluded(rule, unit)
+        ]
         if not applicable_units:
+            message = "未采集到适用于该 systemd 检查项的服务。"
+            if matching_units:
+                message = "命中的服务均为已排除的发行版静态 unit。"
             findings.append(
                 _not_applicable_finding(
                     rule,
-                    "未采集到适用于该 systemd 检查项的服务。",
-                    extra={"applicable_units": 0},
+                    message,
+                    extra={
+                        "applicable_units": 0,
+                        "excluded_units": len(matching_units),
+                    },
                 )
             )
             continue

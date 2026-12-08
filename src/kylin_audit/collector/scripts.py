@@ -334,7 +334,14 @@ def evaluate_command(command):
             return problems, reviews
 
     if os.path.basename(resolved) in SHELLS and "-c" in parts:
-        reviews.append("通过 shell -c 执行动态命令：" + command)
+        shell_index = parts.index("-c")
+        payload = " ".join(parts[shell_index + 1 :])
+        dynamic_udev = re.search(
+            r"(?<!%)%(?:[bBcCdDgGijkmMnNpPrRtTuUwW]|E\{|s\{|S)",
+            payload,
+        )
+        if "$" in payload or "`" in payload or dynamic_udev:
+            reviews.append("通过 shell -c 执行动态命令：" + command)
     add_file_issues(resolved, problems, reviews)
     return problems, reviews
 

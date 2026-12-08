@@ -5,7 +5,9 @@ from kylin_audit.report.html_report import (
     _account_summary,
     _actual_text,
     _baseline_text,
+    _build_risk_groups,
     _display_finding,
+    _rule_title,
     write_html,
 )
 
@@ -81,7 +83,8 @@ def test_html_skips_passed_findings(tmp_path: Path) -> None:
     assert "。；" not in html
     assert "<th>影响</th>" in html
     assert "影响（基线表）：判定：" not in html
-    assert "影响（基线 dac-0010）" in html
+    assert "影响（基线规则）" in html
+    assert "文件属主与权限位 · dac-0010 口令散列可被读取" in html
     assert "口令散列可被读取时" in html
     assert "/usr/bin/passwd" not in html
     assert "V11权限基线检查报告" in html
@@ -176,6 +179,8 @@ def test_html_separates_actionable_findings_from_other_records(tmp_path: Path) -
     assert "/etc/dnf" not in actionable
     assert "<details class=\"status-group\" data-status=\"STRICTER\">" in other
     assert "<details class=\"status-group\" data-status=\"NOT_APPLICABLE\">" in other
+    assert "1 项，归并为 1 类" in other
+    assert "代表资源" in other
     assert "共 4 项" in html
     assert "通过率 25%" in html
     assert "风险提示" in html
@@ -559,6 +564,55 @@ def test_baseline_text_shows_managed_target_ownership() -> None:
     assert "systemd-resolve:systemd-resolve" in text
 
 
+def test_actual_text_summarizes_aggregated_udev_entries() -> None:
+    text = _actual_text(
+        {
+            "count": 23,
+            "file_count": 6,
+            "risk_file_count": 2,
+            "problem_count": 2,
+            "review_count": 21,
+            "files": [
+                {"path": "/usr/lib/udev/rules.d/50-demo.rules", "count": 18, "problem_count": 2, "review_count": 16},
+                {"path": "/etc/udev/rules.d/99-local.rules", "count": 5, "problem_count": 0, "review_count": 5},
+            ],
+            "entries": [{} for _ in range(2)],
+        }
+    )
+
+    assert text.splitlines() == [
+        "命中：23 条，涉及 6 个文件",
+        "可判定问题：2 条；潜在风险：21 条",
+        "/usr/lib/udev/rules.d/50-demo.rules：18 条（问题 2，潜在风险 16）",
+        "/etc/udev/rules.d/99-local.rules：5 条（问题 0，潜在风险 5）",
+    ]
+
+
+def test_actual_text_uses_full_risk_file_count_when_files_are_truncated() -> None:
+    files = [
+        {
+            "path": f"/etc/udev/rules.d/{index:02d}-test.rules",
+            "count": 1,
+            "problem_count": 0,
+            "review_count": 1,
+        }
+        for index in range(20)
+    ]
+    text = _actual_text(
+        {
+            "count": 25,
+            "file_count": 25,
+            "risk_file_count": 25,
+            "problem_count": 0,
+            "review_count": 25,
+            "files": files,
+            "entries": [{} for _ in range(10)],
+        }
+    )
+
+    assert "...另有 20 个文件存在问题" in text
+
+
 def test_actual_text_shows_symlink_target() -> None:
     text = _actual_text(
         {
@@ -936,3 +990,77 @@ def test_unbaselined_device_finding_does_not_claim_baseline_deviation() -> None:
 
     assert display["baseline_text"] == "未纳入基线"
     assert "偏离基线" not in display["impact_text"]
+
+
+def test_risk_group_labels_for_unbaselined_and_collect_error_findings() -> None:
+    groups = _build_risk_groups(
+        [
+            {
+                "checker": "suid_sgid",
+                "status": "NEED_REVIEW",
+                "baseline": {},
+                "resource": "/opt/qax/qaxbrowser-sandbox",
+                "actual": {},
+                "message": "",
+            },
+            {
+                "checker": "suid_sgid",
+                "status": "FAIL",
+                "baseline": {"id": "suid_sgid-0024"},
+                "resource": "/usr/bin/at",
+                "actual": {},
+                "message": "",
+            },
+            {
+                "checker": "polkit",
+                "status": "COLLECT_ERROR",
+                "baseline": {},
+                "resource": "/usr/share/polkit-1/actions/broken.policy",
+                "actual": {},
+                "message": "",
+            },
+            {
+                "checker": "dac",
+                "status": "FAIL",
+                "baseline": {
+                    "id": "dac-0001",
+                    "category": "一、系统与程序资源",
+                    "note": "系统账户文件可被普通用户篡改时，可替换账户记录。",
+                },
+                "resource": "/etc/passwd",
+                "actual": {},
+                "message": "",
+            },
+        ]
+    )
+
+    labels = {group["checker"]: group["rule_label"] for group in groups}
+    assert labels == {
+        "suid_sgid": "",
+        "polkit": "采集异常",
+        "dac": "系统账户文件可被普通用户篡改",
+    }
+    suid_groups = [group for group in groups if group["checker"] == "suid_sgid"]
+    assert len(suid_groups) == 1
+    assert suid_groups[0]["count"] == 2
+    dac_group = next(group for group in groups if group["checker"] == "dac")
+    assert dac_group["baseline_id"] == "dac-0001"
+
+
+def test_rule_title_uses_concise_baseline_text() -> None:
+    assert _rule_title(
+        {
+            "checker": "systemd_service",
+            "baseline": {"id": "systemd-0001"},
+        }
+    ) == "服务执行目标不可被普通用户替换"
+    assert _rule_title(
+        {
+            "checker": "dac",
+            "baseline": {
+                "id": "dac-0010",
+                "category": "二、账户、认证与凭据",
+                "note": "口令散列可被读取时，可离线爆破或伪造账户凭据，导致提权。",
+            },
+        }
+    ) == "口令散列可被读取"

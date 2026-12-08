@@ -438,6 +438,49 @@ def test_shell_dynamic_issue_kinds_need_review(kind: str) -> None:
     assert kind in findings[0].message
 
 
+@pytest.mark.parametrize(
+    "kind",
+    ["shell_interpolation", "dynamic_script", "dynamic_interpreter"],
+)
+@pytest.mark.parametrize(
+    ("check", "field", "scope"),
+    [
+        ("exec_target", "ExecStart", "main"),
+        ("auxiliary_exec", "ExecStartPre", "auxiliary"),
+    ],
+)
+def test_dynamic_exec_issue_is_only_owned_by_shell_rule(
+    kind: str,
+    check: str,
+    field: str,
+    scope: str,
+) -> None:
+    unit = make_unit(
+        exec=[
+            {
+                "field": field,
+                "scope": scope,
+                "value": "/bin/sh -c 'echo $HOME'",
+            }
+        ],
+        issues=[
+            {
+                "field": field,
+                "kind": kind,
+                "value": "/bin/sh -c 'echo $HOME'",
+                "message": f"{kind} 需要人工确认",
+                "role": "shell",
+            }
+        ],
+    )
+
+    permission_findings = run_check(make_content_rule(check), [unit])
+    shell_findings = run_check(make_content_rule("shell_interpolation"), [unit])
+
+    assert permission_findings[0].status is Status.PASS
+    assert shell_findings[0].status is Status.NEED_REVIEW
+
+
 def test_plain_variable_arguments_do_not_trigger_shell_check() -> None:
     unit = make_unit(
         exec=[
@@ -635,7 +678,7 @@ def test_missing_auxiliary_exec_is_not_applicable() -> None:
     ("mode", "owner", "expected", "message"),
     [
         (0o755, "root", Status.PASS, ""),
-        (0o775, "root", Status.FAIL, "允许属组写入"),
+        (0o775, "root", Status.PASS, ""),
         (0o757, "root", Status.FAIL, "允许其他用户写入"),
         (0o755, "kylin", Status.FAIL, "不是 root"),
         (0o755, "", Status.FAIL, "属主信息缺失"),
@@ -854,7 +897,7 @@ def test_root_ancestor_permission_is_not_repeated_for_every_resource() -> None:
     assert "/" not in findings[0].message
 
 
-def test_explicit_root_read_write_path_is_still_checked() -> None:
+def test_explicit_root_path_is_left_to_dac() -> None:
     unit = make_unit(fields={"User": ["root"], "UMask": ["0022"]})
     resource = make_resource(
         path="/",
@@ -879,8 +922,8 @@ def test_explicit_root_read_write_path_is_still_checked() -> None:
         [resource],
     )
 
-    assert findings[0].status is Status.FAIL
-    assert "/ 权限位 0775" in findings[0].message
+    assert findings[0].status is Status.PASS
+    assert "/ 权限位 0775" not in findings[0].message
 
 
 def test_directory_group_writable_by_explicit_service_group_needs_review() -> None:
@@ -1151,7 +1194,38 @@ def test_identity_capabilities_dynamic_user_high_risk_needs_review() -> None:
     assert "含高风险能力，需确认必要性" in finding.message
 
 
-def test_directory_world_and_group_writable_uses_one_problem_statement() -> None:
+def test_directory_root_group_write_is_not_a_non_root_write_path() -> None:
+    unit = make_unit(fields={"User": ["root"], "UMask": ["0022"]})
+    resource = make_resource(
+        path="/var/lib/AccountsService",
+        owner="root",
+        group="root",
+        mode=0o775,
+        kind="dir",
+        refs=[
+            {
+                "unit": "demo.service",
+                "field": "StateDirectory",
+                "role": "directory",
+                "scope": "directories_umask",
+                "relation": "self",
+            }
+        ],
+    )
+
+    findings = run_check(
+        make_content_rule("directories_umask"),
+        [unit],
+        [resource],
+    )
+
+    finding = findings[0]
+    assert finding.status is Status.PASS
+    assert finding.actual["path"] is None
+    assert "/var/lib/AccountsService" not in finding.message
+
+
+def test_directory_world_writable_still_fails_for_root_group() -> None:
     unit = make_unit(fields={"User": ["root"], "UMask": ["0022"]})
     resource = make_resource(
         path="/var/lib/demo",
@@ -1179,42 +1253,81 @@ def test_directory_world_and_group_writable_uses_one_problem_statement() -> None
     finding = findings[0]
     assert finding.status is Status.FAIL
     assert finding.message.count("权限位 1777") == 1
-    assert "允许属组和其他用户写入" in finding.message
-    assert "属组或其他用户" not in finding.message
+    assert "允许其他用户写入" in finding.message
+    assert "属组和其他用户" not in finding.message
 
 
-def test_directory_finding_actual_contains_permission_facts() -> None:
+def test_environment_path_matching_dac_baseline_is_not_failed() -> None:
     unit = make_unit(fields={"User": ["root"], "UMask": ["0022"]})
     resource = make_resource(
-        path="/var/lib/AccountsService",
+        path="/tmp",
         owner="root",
         group="root",
-        mode=0o775,
+        mode=0o1777,
         kind="dir",
         refs=[
             {
                 "unit": "demo.service",
-                "field": "StateDirectory",
-                "role": "directory",
-                "scope": "directories_umask",
+                "field": "WorkingDirectory",
+                "role": "working_directory",
+                "scope": "environment",
                 "relation": "self",
             }
         ],
     )
-
-    findings = run_check(
-        make_content_rule("directories_umask"),
-        [unit],
-        [resource],
+    dac_rule = BaselineRule(
+        id="dac-tmp",
+        checker="dac",
+        sheet="文件属主与基础权限位",
+        category="test",
+        reference="common",
+        patterns=("/tmp",),
+        owner="root",
+        group="root",
+        modes=(ModeSpec("any", 0o1777),),
+        capabilities=(),
+        note="",
+        row_number=1,
     )
 
-    finding = findings[0]
-    assert finding.actual["field"] == "StateDirectory"
-    assert finding.actual["path"] == "/var/lib/AccountsService"
-    assert finding.actual["owner"] == "root"
-    assert finding.actual["group"] == "root"
-    assert finding.actual["mode"] == "0775"
-    assert finding.actual["issue"] == "权限位 0775 允许属组写入"
+    findings = check_systemd_service(
+        [make_content_rule("environment")],
+        {"units": [unit], "resources": [resource], "errors": []},
+        [dac_rule],
+    )
+
+    assert findings[0].status is Status.PASS
+
+
+def test_excluded_service_is_not_checked_by_content_rule() -> None:
+    unit = make_unit(
+        "demo.service",
+        exec=[
+            {
+                "field": "ExecStart",
+                "scope": "main",
+                "value": "/bin/sh -c 'echo $HOME'",
+            }
+        ],
+        issues=[
+            {
+                "field": "ExecStart",
+                "kind": "shell_interpolation",
+                "value": "/bin/sh -c 'echo $HOME'",
+                "message": "shell interpolation",
+                "role": "shell",
+            }
+        ],
+    )
+    rule = make_content_rule(
+        "shell_interpolation",
+        params={"excluded_services": ["demo.service"]},
+    )
+
+    findings = run_check(rule, [unit])
+
+    assert findings[0].status is Status.NOT_APPLICABLE
+    assert findings[0].actual["excluded_units"] == 1
 
 
 def test_issue_and_resource_failures_use_highest_status() -> None:
@@ -1240,7 +1353,7 @@ def test_issue_and_resource_failures_use_highest_status() -> None:
     findings = run_check(
         make_content_rule(),
         [unit],
-        [make_resource(mode=0o775)],
+        [make_resource(group="users", mode=0o775)],
     )
 
     assert len(findings) == 1
@@ -1299,7 +1412,7 @@ def test_duplicate_rules_are_merged_per_unit_and_check() -> None:
         ],
         {
             "units": [unit],
-            "resources": [make_resource(mode=0o775)],
+            "resources": [make_resource(group="users", mode=0o775)],
             "errors": [],
         },
     )

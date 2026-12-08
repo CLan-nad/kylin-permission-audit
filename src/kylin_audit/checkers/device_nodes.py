@@ -198,6 +198,24 @@ def check_device_nodes(
             else:
                 status = Status.FAIL
                 messages.append("属组不符合基线，且组权限超出基线允许的访问面。")
+        if (
+            resource.path == "/dev/vfio/vfio"
+            and status is Status.FAIL
+            and owner_matches
+        ):
+            status = Status.NEED_REVIEW
+            messages.append(
+                "VFIO 容器控制节点不直接授予 DMA；按潜在风险处理，不纳入门禁。"
+            )
+        if (
+            resource.path == "/dev/vhost-vsock"
+            and status is Status.FAIL
+            and owner_matches
+        ):
+            status = Status.NEED_REVIEW
+            messages.append(
+                "vhost-vsock 是受限的虚拟机通信接口，当前权限宽松但未确认可直接利用；按潜在风险处理，不纳入门禁。"
+            )
         if status is not Status.PASS:
             messages = [message for message in messages if message != "符合基线。"]
         findings.append(

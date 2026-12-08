@@ -29,6 +29,34 @@ def _is_masked_systemd_unit(path: str, target: str | None) -> bool:
     )
 
 
+def _link_target_checked_by_rule(
+    path: str,
+    resource: ActualResource,
+    actual_by_path: dict[str, ActualResource],
+    rule: BaselineRule,
+) -> bool:
+    """Return True when a link alias repeats a target checked by the same rule."""
+    current_path = path
+    current = resource
+    seen = {path}
+    while current.target:
+        resolved = _resolved_target(current_path, current.target)
+        if not resolved or resolved in seen:
+            return False
+        target_resource = actual_by_path.get(resolved)
+        if target_resource is None:
+            return False
+        seen.add(resolved)
+        current_path = resolved
+        current = target_resource
+    return current_path != path and path_matches(current_path, rule.patterns)
+
+
+def _is_shared_object(path: str) -> bool:
+    name = posixpath.basename(path)
+    return name.endswith(".so") or ".so." in name
+
+
 def _managed_target(
     rule: BaselineRule,
     path: str,
@@ -44,6 +72,32 @@ def _managed_target(
             if posixpath.normpath(candidate.path) == resolved
         ),
         None,
+    )
+
+
+def _only_root_group_write(
+    resource: ActualResource,
+    expected_group: str | None,
+    rule: BaselineRule,
+) -> bool:
+    """Return True when the only extra permission is write for group root.
+
+    Members of group root are already root-equivalent.  A group-write bit on a
+    root:root file therefore does not create a new path for an ordinary local
+    user when all other permission bits still satisfy the baseline.
+    """
+    if expected_group != "root" or resource.group != "root":
+        return False
+    if not (resource.mode & 0o020) or (resource.mode & 0o002):
+        return False
+    return (
+        mode_specs_result(
+            resource.mode & ~0o020,
+            resource.kind,
+            rule.modes,
+            allow_file_extra_exec=True,
+        )
+        is Status.PASS
     )
 
 
@@ -74,6 +128,13 @@ def check_dac(
             continue
         for path in sorted(matched_paths):
             resource = actual_by_path[path]
+            if _link_target_checked_by_rule(
+                path, resource, actual_by_path, rule
+            ):
+                # The followed target is inventoried and checked by this same
+                # rule.  Reporting every versioned-library alias separately
+                # duplicates one underlying permission defect.
+                continue
             messages: list[str] = []
             managed_target = _managed_target(rule, path, resource.target)
             expected_owner = managed_target.owner if managed_target else rule.owner
@@ -103,6 +164,9 @@ def check_dac(
                     messages.append("符合基线。")
                 elif status is Status.STRICTER:
                     messages.append("权限位比基线更严格。")
+                elif _only_root_group_write(resource, expected_group, rule):
+                    status = Status.PASS
+                    messages.append("仅 root 属组拥有写权限，不构成普通用户新增写路径。")
                 else:
                     messages.append("权限位比基线宽松。")
                 if expected_owner and resource.owner != expected_owner:
@@ -110,9 +174,7 @@ def check_dac(
                     messages.append("属主不符合基线。")
                 if expected_group and resource.group != expected_group:
                     if group_policy == "no_write" and (resource.mode & 0o022) == 0:
-                        messages.append("属组不同于默认值，但非属主用户不具有写权限。")
-                        if status is Status.PASS:
-                            status = Status.STRICTER
+                        messages.append("属组不同于基线，但属组和其他用户均不可写。")
                     else:
                         status = Status.FAIL
                         if group_policy == "no_write":
@@ -123,6 +185,11 @@ def check_dac(
                             messages.append("属组不符合基线。")
             if status is Status.FAIL:
                 messages = [message for message in messages if message != "符合基线。"]
+                if _is_shared_object(path):
+                    status = Status.NEED_REVIEW
+                    messages.append(
+                        "共享库可能被特权进程加载，实际加载关系未确认，按潜在风险处理。"
+                    )
             findings.append(
                 Finding(
                     checker="dac",

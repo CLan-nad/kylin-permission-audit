@@ -388,10 +388,44 @@ def _actual_text(actual: dict[str, Any]) -> str:
             f"入口：{actual.get('entries', 0)} 个",
             f"未列入：{actual['unlisted_count']} 个",
         ])
-    if "entries" in actual and "mode" not in actual:
-        entries = actual.get("entries")
-        count = len(entries) if isinstance(entries, list) else (actual.get("count") or 0)
-        return f"命中：{count} 条"
+    if (
+        "entries" in actual
+        and "mode" not in actual
+        and "count" in actual
+        and "file_count" in actual
+    ):
+        count = int(actual.get("count") or 0)
+        file_count = int(actual.get("file_count") or 0)
+        problem_count = int(actual.get("problem_count") or 0)
+        review_count = int(actual.get("review_count") or 0)
+        lines = [
+            f"命中：{count} 条，涉及 {file_count} 个文件",
+            f"可判定问题：{problem_count} 条；潜在风险：{review_count} 条",
+        ]
+        files = actual.get("files") or []
+        if isinstance(files, list):
+            risk_files = [
+                item
+                for item in files
+                if isinstance(item, dict)
+                and (
+                    int(item.get("problem_count") or 0)
+                    + int(item.get("review_count") or 0)
+                    > 0
+                )
+            ]
+            for item in risk_files[:5]:
+                path = str(item.get("path") or "-")
+                file_entries = int(item.get("count") or 0)
+                file_problems = int(item.get("problem_count") or 0)
+                file_reviews = int(item.get("review_count") or 0)
+                lines.append(
+                    f"{path}：{file_entries} 条（问题 {file_problems}，潜在风险 {file_reviews}）"
+                )
+            risk_file_count = int(actual.get("risk_file_count") or len(risk_files))
+            if risk_file_count > 5:
+                lines.append(f"...另有 {risk_file_count - 5} 个文件存在问题")
+        return chr(10).join(lines)
     if "unit" in actual or "services" in actual:
         lines: list[str] = []
         issues = actual.get("issues")
@@ -652,7 +686,7 @@ def _impact_text(
     note = str(baseline.get("note") or baseline.get("description") or "").strip()
     if note:
         rule_id = baseline.get("id")
-        source = f"影响（基线 {rule_id}）" if rule_id else "影响（基线表）"
+        source = "影响（基线规则）" if rule_id else "影响（基线表）"
         return note, source
 
     if (
@@ -749,6 +783,69 @@ def _issue_groups(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def _other_summary_groups(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Aggregate non-actionable records into compact report summaries."""
+    statuses: dict[str, list[dict[str, Any]]] = {}
+    for finding in records:
+        statuses.setdefault(str(finding.get("status") or ""), []).append(finding)
+
+    groups: list[dict[str, Any]] = []
+    for status in sorted(
+        statuses, key=lambda value: (_STATUS_ORDER.get(value, 9), value)
+    ):
+        buckets: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+        for finding in statuses[status]:
+            baseline = finding.get("baseline") or {}
+            key = (
+                str(finding.get("checker") or ""),
+                str(baseline.get("id") or ""),
+                str(finding.get("message_text") or ""),
+            )
+            buckets.setdefault(key, []).append(finding)
+
+        items: list[dict[str, Any]] = []
+        for (checker, _baseline_id, reason), findings in buckets.items():
+            title_finding = findings[0]
+            title_baseline = dict(title_finding.get("baseline") or {})
+            title_baseline.pop("note", None)
+            title_finding = {**title_finding, "baseline": title_baseline}
+            resources = sorted(
+                {
+                    str(finding.get("resource") or "")
+                    for finding in findings
+                    if str(finding.get("resource") or "")
+                }
+            )
+            items.append(
+                {
+                    "checker_label": CHECKER_LABELS.get(checker, checker),
+                    "rule_label": _rule_title(title_finding),
+                    "reason": reason or "-",
+                    "count": len(findings),
+                    "resource_sample": "、".join(resources[:3]) or "-",
+                    "resource_count": len(resources),
+                    "more_resource_count": max(0, len(resources) - 3),
+                }
+            )
+        items.sort(
+            key=lambda item: (
+                -int(item["count"]),
+                str(item["rule_label"]),
+                str(item["resource_sample"]),
+            )
+        )
+        groups.append(
+            {
+                "status": status,
+                "label": STATUS_LABELS.get(status, status),
+                "count": len(statuses[status]),
+                "item_count": len(items),
+                "entries": items,
+            }
+        )
+    return groups
+
+
 def _annotate_gate_findings(
     findings: list[dict[str, Any]],
     gate: dict[str, Any],
@@ -799,19 +896,139 @@ def _annotate_gate_findings(
     return blocked_count
 
 
+# Whitelist checkers have one baseline rule per approved file, so grouping by
+# rule would split the same category into many tiny groups (or leave unlisted
+# files in a rule-less group).  Aggregate these by checker instead.
+_MERGE_BY_CHECKER = {"suid_sgid", "capabilities"}
+
+# Keep the visible rule name readable while retaining baseline ids internally.
+_RULE_TITLE_OVERRIDES = {
+    "dac-0003": "根目录不可被非 root 改写",
+    "dac-0006": "共享库与加载入口不可被普通用户替换",
+    "dac-0015": "认证栈与口令文件不可被非授权改写",
+    "dac-0017": "凭证与私钥目录不可被普通用户进入",
+    "dac-0025": "systemd 单元文件不可被普通用户篡改",
+    "dac-0028": "系统调度与任务配置不可被普通用户篡改",
+    "dac-0061": "引导配置不可被普通用户写入",
+    "systemd-0001": "服务执行目标不可被普通用户替换",
+    "systemd-0002": "服务启停脚本不可被普通用户改写",
+    "systemd-0003": "sh -c 插值参数不可被普通用户控制",
+    "systemd-0004": "环境文件与工作目录不可被普通用户控制",
+    "systemd-0005": "状态目录与 UMask 不得放宽为普通用户可写",
+    "systemd-0006": "运行身份与能力不得过宽",
+    "systemd-0007": "root 服务必须在审批白名单内",
+    "cron-0004": "root 定时任务必须在审批白名单内",
+    "device_nodes-0018": "普通用户不可访问虚拟化与数据面设备",
+    "device_nodes-0024": "专用硬件设备不可被普通用户写入",
+    "udev-0003": "udev 外部程序不可被普通用户替换",
+    "udev-0004": "udev 外部程序与属性输入不可控",
+    "polkit-0017": "udisks2 SMART 与磁盘电源控制需认证",
+    "polkit-0018": "udisks2 系统盘与外部卷管理需认证",
+    "polkit-0043": "polkit 规则文件必须经过审批",
+    "polkit-0044": "无需认证 action 必须纳入基线",
+    "polkit-0045": "宽松 action 不可执行通用命令",
+}
+
+_CHECK_TITLES = {
+    "exec_target": "服务执行目标",
+    "auxiliary_exec": "服务启停脚本",
+    "shell_interpolation": "Shell 动态插值",
+    "environment": "环境文件与工作目录",
+    "directories_umask": "状态目录与 UMask",
+    "identity_capabilities": "运行身份与能力",
+    "root_service_whitelist": "root 服务审批白名单",
+    "cron_exec_chain": "cron 执行链",
+    "cron_referenced_objects": "cron 引用对象",
+    "cron_environment": "cron 环境变量",
+    "cron_root_whitelist": "root 定时任务审批白名单",
+    "user_crontab_permissions": "用户 crontab 权限",
+    "polkit_action_inventory": "未列入 action 盘点",
+    "polkit_permissive_exec": "宽松 action 执行通用命令",
+}
+
+_RULE_TITLE_MAX = 40
+
+
+def _clean_category(value: Any) -> str:
+    text = str(value or "").strip()
+    text = re.sub(r"^[一二三四五六七八九十百]+、\s*", "", text)
+    text = re.sub(r"\s*基线$", "", text)
+    return text.strip()
+
+
+def _short_action_name(action_id: str) -> str:
+    return action_id.rsplit(".", 1)[-1] if action_id else ""
+
+
+def _rule_title(finding: dict[str, Any]) -> str:
+    """Return a readable rule name without changing the baseline rule id."""
+    baseline = finding.get("baseline") or {}
+    rule_id = str(baseline.get("id") or "")
+    override = _RULE_TITLE_OVERRIDES.get(rule_id)
+    if override:
+        return override
+
+    params = baseline.get("params")
+    params = params if isinstance(params, dict) else {}
+    check = str(baseline.get("check") or "")
+    if check == "polkit_action_defaults":
+        component = str(params.get("component") or "").strip()
+        actions = params.get("actions")
+        action_ids = [
+            str(item.get("id") or "")
+            for item in actions or []
+            if isinstance(item, dict) and item.get("id")
+        ] if isinstance(actions, list) else []
+        if component and action_ids:
+            suffix = f" 等 {len(action_ids)} 个 action" if len(action_ids) > 1 else ""
+            return f"{component}：{_short_action_name(action_ids[0])}{suffix}"
+        if component:
+            return f"{component}：action 默认授权"
+    elif check == "polkit_rule_files":
+        component = str(params.get("component") or "").strip()
+        paths = params.get("paths")
+        if isinstance(paths, list) and paths:
+            rule_file = posixpath.basename(str(paths[0]))
+            return f"{component}：{rule_file}" if component else rule_file
+    title = _CHECK_TITLES.get(check)
+    if title:
+        return title
+
+    patterns = baseline.get("patterns")
+    if isinstance(patterns, list) and patterns:
+        first = str(patterns[0])
+        return f"{first} 等 {len(patterns)} 类路径" if len(patterns) > 1 else first
+
+    source = str(baseline.get("note") or baseline.get("description") or "").strip()
+    if source:
+        title = re.split(r"[。；，：]", source, maxsplit=1)[0].strip()
+        title = re.sub(r"^若", "", title).strip()
+        title = re.sub(r"时$", "", title).strip()
+        if title:
+            if len(title) > _RULE_TITLE_MAX:
+                title = title[: _RULE_TITLE_MAX - 1].rstrip() + "…"
+            return title
+
+    category = _clean_category(baseline.get("category"))
+    if category:
+        return category
+    return "未命名规则"
+
+
 def _build_risk_groups(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     groups: dict[str, dict[str, Any]] = {}
     for finding in findings:
         checker = str(finding.get("checker") or "")
         baseline = finding.get("baseline") or {}
         baseline_id = str(baseline.get("id") or "")
-        group_key = checker + "|" + baseline_id
+        merged = checker in _MERGE_BY_CHECKER
+        group_key = checker if merged else checker + "|" + baseline_id
         group = groups.setdefault(
             group_key,
             {
                 "checker": checker,
                 "checker_label": CHECKER_LABELS.get(checker, checker),
-                "baseline_id": baseline_id,
+                "baseline_id": "" if merged else baseline_id,
                 "findings": [],
                 "gate_count": 0,
                 "notice_count": 0,
@@ -837,6 +1054,17 @@ def _build_risk_groups(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
         group["label"] = "门禁阻断" if group["is_gate"] else "风险提示"
         group["badge_class"] = "gate" if group["is_gate"] else "notice"
         group["count"] = len(group["findings"])
+        if group["checker"] in _MERGE_BY_CHECKER:
+            group["rule_label"] = ""
+        elif group["baseline_id"]:
+            group["rule_label"] = _rule_title(group["findings"][0])
+        elif all(
+            finding.get("status") == "COLLECT_ERROR"
+            for finding in group["findings"]
+        ):
+            group["rule_label"] = "采集异常"
+        else:
+            group["rule_label"] = "未纳入基线"
     return ordered
 
 
@@ -1025,6 +1253,7 @@ def write_html(
             finding.get("resource", ""),
         )
     )
+    other_summary_groups = _other_summary_groups(display_other_records)
 
     risk_groups = _build_risk_groups(display_risk)
     risk_count = len(display_risk)
@@ -1056,7 +1285,7 @@ def write_html(
             collection_error_groups=_issue_groups(display_errors),
             collection_error_count=error_count,
             other_records=display_other_records,
-            other_groups=_issue_groups(display_other_records),
+            other_summary_groups=other_summary_groups,
             other_count=other_count,
             chart_items=chart_items,
             chart_total=chart_total,

@@ -347,14 +347,6 @@ def _check_action_defaults(
             Status.FAIL,
             "polkit 默认授权比基线更宽松：" + _summarize(names),
         )
-    if missing:
-        return _finding(
-            rule,
-            resource,
-            actual_facts,
-            Status.NEED_REVIEW,
-            "部分 polkit action 未安装，已检查现存 %d 个 action。" % present,
-        )
     if stricter:
         return _finding(
             rule,
@@ -371,21 +363,23 @@ def _check_action_defaults(
             Status.NOT_APPLICABLE,
             "基线未对该组 polkit action 形成可比较约束。",
         )
+    message = "已检查 %d 个 action 的 %d 项默认授权，符合基线。" % (present, checked)
+    if missing:
+        message += "另有 %d 个 action 未安装。" % len(missing)
     return _finding(
         rule,
         resource,
         actual_facts,
         Status.PASS,
-        "已检查 %d 个 action 的 %d 项默认授权，符合基线。" % (present, checked),
+        message,
     )
 
 
-def _check_permissive_exec(
+def _permissive_exec_candidates(
     rule: ContentRule,
     actions: dict[str, dict[str, Any]],
-) -> Finding:
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
     params = rule.params or {}
-    component = str(params.get("component") or "unknown")
     raw_dangerous = params.get("dangerous_execs")
     if isinstance(raw_dangerous, list):
         dangerous = {
@@ -409,7 +403,11 @@ def _check_permissive_exec(
         if not contexts or not exec_path:
             continue
         raw_argv = info.get("exec_argv")
-        exec_argv = [str(item) for item in raw_argv] if isinstance(raw_argv, list) else []
+        exec_argv = (
+            [str(item) for item in raw_argv]
+            if isinstance(raw_argv, list)
+            else []
+        )
         item = {
             "action": action_id,
             "contexts": contexts,
@@ -424,7 +422,16 @@ def _check_permissive_exec(
         basename = exec_path.rstrip("/").rsplit("/", 1)[-1].lower()
         if basename in dangerous and not exec_argv:
             matches.append(item)
+    return permissive_exec, matches
 
+
+def _check_permissive_exec(
+    rule: ContentRule,
+    actions: dict[str, dict[str, Any]],
+) -> Finding:
+    params = rule.params or {}
+    component = str(params.get("component") or "unknown")
+    permissive_exec, matches = _permissive_exec_candidates(rule, actions)
     actual: dict[str, object] = {
         "component": component,
         "actions": len(actions),
@@ -470,6 +477,7 @@ def _check_action_inventory(
     actions: dict[str, dict[str, str | None]],
     known_actions: set[str],
     collection_failed: bool = False,
+    excluded_actions: set[str] | None = None,
 ) -> Finding:
     params = rule.params or {}
     component = str(params.get("component") or "unknown")
@@ -477,17 +485,24 @@ def _check_action_inventory(
     extra = params.get("known_actions")
     if isinstance(extra, list):
         approved.update(str(item) for item in extra if isinstance(item, str))
+    excluded = excluded_actions or set()
 
     unlisted = {
         action_id: info
         for action_id, info in actions.items()
-        if action_id not in approved
+        if action_id not in approved and action_id not in excluded
     }
+    auth_self_only = [
+        action_id
+        for action_id, info in unlisted.items()
+        if str(info.get("any") or "").strip().lower()
+        in {"auth_self", "auth_self_keep"}
+    ]
     flagged: list[dict[str, object]] = []
     for action_id in sorted(unlisted):
         info = unlisted[action_id] or {}
         any_value = str(info.get("any") or "").strip().lower()
-        if any_value not in PERMISSIVE_ANY:
+        if any_value != "yes":
             continue
         flagged.append(
             {
@@ -501,8 +516,10 @@ def _check_action_inventory(
     actual: dict[str, object] = {
         "component": component,
         "actions": len(actions),
-        "known": len(actions) - len(unlisted),
+        "known": len([action_id for action_id in actions if action_id in approved]),
+        "excluded": len(set(excluded) & set(actions)),
         "unlisted": len(unlisted),
+        "auth_self_only": len(auth_self_only),
         "flagged_count": len(flagged),
         "flagged": flagged[:DETAIL_LIMIT],
     }
@@ -521,12 +538,15 @@ def _check_action_inventory(
             resource,
             actual,
             Status.NEED_REVIEW,
-            "发现 %d 个未列入基线且 allow_any 宽松的 action，需确认来源和默认授权：%s"
+            "发现 %d 个未列入基线且 allow_any=yes 的 action，需确认来源和默认授权：%s"
             % (len(flagged), _summarize(names)),
         )
     message = "系统内 %d 个 polkit action 均已在基线内，或 allow_any 不放宽。" % len(actions)
     if unlisted:
-        message += "其中 %d 个未列入基线，但默认拒绝或需管理员认证。" % len(unlisted)
+        message += (
+            "其中 %d 个未列入基线，但需要本人认证、管理员认证或默认拒绝。"
+            % len(unlisted)
+        )
     return _finding(rule, resource, actual, Status.PASS, message)
 
 
@@ -699,6 +719,20 @@ def check_polkit(
         if params.get("inventory") is not True:
             permission_paths.update(paths)
 
+    # The permissive-exec rule (0045) already reports these actions with
+    # concrete gate evidence.  Keep the generic action inventory from emitting
+    # the same action a second time under a different rule id.
+    duplicate_exec_actions: set[str] = set()
+    for rule in applicable:
+        if rule.check != "polkit_permissive_exec":
+            continue
+        _, matches = _permissive_exec_candidates(rule, actions)
+        duplicate_exec_actions.update(
+            action_id
+            for item in matches
+            if (action_id := str(item.get("action") or "").strip())
+        )
+
     for rule in applicable:
         params = rule.params or {}
         if rule.check == "polkit_action_defaults":
@@ -714,6 +748,7 @@ def check_polkit(
                     actions,
                     known_actions,
                     collection_failed=bool(_inventory_errors(inventory)),
+                    excluded_actions=duplicate_exec_actions,
                 )
             )
             continue

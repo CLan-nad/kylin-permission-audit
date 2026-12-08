@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "baseline_version": "2026.12.07",
+  "baseline_version": "2026.12.08",
   "source_workbook": "kylin-permission-baseline.xlsx",
   "profiles": {
     "desktop": {
@@ -62,6 +62,10 @@
         {
           "kind": "any",
           "mode": "0755"
+        },
+        {
+          "kind": "any",
+          "mode": "0775"
         }
       ],
       "capabilities": [],
@@ -463,7 +467,8 @@
       "source": {
         "sheet": "文件属主与基础权限位",
         "row": 15
-      }
+      },
+      "group_policy": "no_write"
     },
     {
       "id": "dac-0016",
@@ -540,7 +545,6 @@
         "/root",
         "/root/.ssh",
         "/etc/credstore*",
-        "/etc/ssl/private",
         "/etc/pki/private"
       ],
       "owner": "root",
@@ -759,7 +763,8 @@
       "source": {
         "sheet": "文件属主与基础权限位",
         "row": 25
-      }
+      },
+      "group_policy": "no_write"
     },
     {
       "id": "dac-0026",
@@ -854,7 +859,8 @@
       "source": {
         "sheet": "文件属主与基础权限位",
         "row": 28
-      }
+      },
+      "group_policy": "no_write"
     },
     {
       "id": "dac-0029",
@@ -1759,6 +1765,10 @@
         {
           "kind": "any",
           "mode": "0600"
+        },
+        {
+          "kind": "any",
+          "mode": "0644"
         }
       ],
       "capabilities": [],
@@ -2384,6 +2394,10 @@
         {
           "kind": "any",
           "mode": "4755"
+        },
+        {
+          "kind": "any",
+          "mode": "6755"
         }
       ],
       "capabilities": [],
@@ -5150,6 +5164,57 @@
         "sheet": "文件属主与基础权限位",
         "row": 32
       }
+    },
+    {
+      "id": "dac-0066",
+      "checker": "dac",
+      "reference": "ubuntu",
+      "category": "二、账户、认证与凭据",
+      "resources": [
+        "/etc/ssl/private"
+      ],
+      "owner": "root",
+      "group": "ssl-cert",
+      "modes": [
+        {
+          "kind": "any",
+          "mode": "0710"
+        }
+      ],
+      "capabilities": [],
+      "description": "凭证、免密登录材料和私钥目录被普通用户进入时可被窃取或替换，导致账户接管或提权。",
+      "source": {
+        "sheet": "文件属主与基础权限位",
+        "row": 17
+      }
+    },
+    {
+      "id": "device_nodes-0029",
+      "checker": "device_nodes",
+      "reference": "common",
+      "category": "设备节点与 udev",
+      "resources": [
+        "/dev/i2c-0"
+      ],
+      "owner": "root",
+      "group": "i2c",
+      "modes": [
+        {
+          "kind": "char",
+          "mode": "0660"
+        }
+      ],
+      "capabilities": [],
+      "description": "普通用户可写时可改变专用硬件状态、注入 I2C/PPP 流量或破坏系统可用性。",
+      "selector": {
+        "paths": [
+          "/dev/i2c-0"
+        ]
+      },
+      "source": {
+        "sheet": "设备节点权限基线",
+        "row": 30
+      }
     }
   ],
   "content_rules": [
@@ -5196,6 +5261,21 @@
       "source": {
         "sheet": "systemd 服务配置基线",
         "row": 6
+      },
+      "params": {
+        "excluded_services": [
+          "cloud-init-hotplugd.service",
+          "display-manager.service",
+          "ifup@.service",
+          "ifupdown-pre.service",
+          "ipsec.service",
+          "lightdm.service",
+          "man-db-cache-update.service",
+          "mdmonitor-oneshot.service",
+          "named-chroot.service",
+          "named.service",
+          "nvmf-connect@.service"
+        ]
       }
     },
     {
@@ -5211,6 +5291,11 @@
       "source": {
         "sheet": "systemd 服务配置基线",
         "row": 7
+      },
+      "params": {
+        "excluded_services": [
+          "xfs_scrub@.service"
+        ]
       }
     },
     {
@@ -5226,6 +5311,11 @@
       "source": {
         "sheet": "systemd 服务配置基线",
         "row": 8
+      },
+      "params": {
+        "excluded_services": [
+          "systemd-journald@.service"
+        ]
       }
     },
     {
@@ -5238,6 +5328,14 @@
       "services": [
         "*"
       ],
+      "params": {
+        "excluded_services": [
+          "dbus-org.freedesktop.resolve1.service",
+          "systemd-networkd.service",
+          "systemd-resolved.service",
+          "xfs_scrub@.service"
+        ]
+      },
       "source": {
         "sheet": "systemd 服务配置基线",
         "row": 9
@@ -5309,7 +5407,129 @@
         "kdump-tools.service",
         "cloud-init.service",
         "cloud-config.service",
-        "cloud-final.service"
+        "cloud-final.service",
+        "NetworkManager-dispatcher.service",
+        "NetworkManager-wait-online.service",
+        "OptiDaemon.service",
+        "accounts-daemon.service",
+        "activation.service",
+        "activeuser.service",
+        "apt-p2p.service",
+        "atd.service",
+        "auserver.service",
+        "avahi-daemon.service",
+        "biometric-authentication.service",
+        "blk-availability.service",
+        "cloud-init-local.service",
+        "com.kylin-os-manager.service",
+        "com.kylin.kysdk.SyncConfig.service",
+        "conf2-update-db.service",
+        "console-setup.service",
+        "cpufrequtils.service",
+        "cups.service",
+        "dbus-com.kylin.secriskbox.system.service",
+        "dbus.service",
+        "dmesg.service",
+        "dnsmasq.service",
+        "dracut-shutdown.service",
+        "e2scrub_reap.service",
+        "finalrd.service",
+        "firewalld.service",
+        "grub-common.service",
+        "grub-initrd-fallback.service",
+        "gssproxy.service",
+        "hwclock-save.service",
+        "irqbalance.service",
+        "iscsi.service",
+        "kdump.service",
+        "keyboard-setup.service",
+        "kmod-static-nodes.service",
+        "ksaf-audit-daemon.service",
+        "ksaf-devctl-sync-daemon.service",
+        "ksaf-devctl-sync-early.service",
+        "ksaf-label-manager.service",
+        "ksafmonitor.service",
+        "ksc-defender-init.service",
+        "kybima.service",
+        "kydlp-control.service",
+        "kyfs-fuse.service",
+        "kylin-activation-check.service",
+        "kylin-activation-onboot.service",
+        "kylin-core-dump-monitor.service",
+        "kylin-fix-boot-grub.service",
+        "kylin-kms-activation.service",
+        "kylin-offline-upgrade.service",
+        "kylin-process-manager-daemon.service",
+        "kylin-system-updater.service",
+        "kylin-unattended-upgrades.service",
+        "kysdk-conf2.service",
+        "kysdk-dbus.service",
+        "kysdk-logrotate.service",
+        "kysdk-logsec-daemon.service",
+        "kysdk-systime.service",
+        "kysec-auth-daemon.service",
+        "kysec-daemon.service",
+        "kysec-init.service",
+        "kysec-sync-daemon.service",
+        "kysec-sync-early.service",
+        "kysec-sync-rebind-usb.service",
+        "kysec-sync-record.service",
+        "kysec2-exectl-init.service",
+        "kyseclogd.service",
+        "l2tpd.service",
+        "libstoragemgmt.service",
+        "libvirtd.service",
+        "lightdm.service",
+        "lm-sensors.service",
+        "lm_sensors.service",
+        "loadcpufreq.service",
+        "logrotate_chkdisk.service",
+        "netcf-transaction.service",
+        "netplan-ovs-cleanup.service",
+        "nm-enhance-optimization.service",
+        "openvpn.service",
+        "plymouth-quit-wait.service",
+        "plymouth-read-write.service",
+        "plymouth-start.service",
+        "pmcd.service",
+        "polkit.service",
+        "pppd-dns.service",
+        "pulseaudio-adapt-conf.service",
+        "rasdaemon.service",
+        "restorecond.service",
+        "rngd.service",
+        "rpc-statd-notify.service",
+        "rsync.service",
+        "rtkit-daemon.service",
+        "security-reinforce.service",
+        "selinux.service",
+        "serviceavserver.service",
+        "setvtrgb.service",
+        "smartd.service",
+        "systemd-app-load-opt.service",
+        "systemd-drop-cache.service",
+        "systemd-journal-flush.service",
+        "systemd-machined.service",
+        "systemd-network-generator.service",
+        "systemd-pstore.service",
+        "systemd-random-seed.service",
+        "systemd-tmpfiles-setup-dev-early.service",
+        "systemd-tmpfiles-setup-dev.service",
+        "systemd-update-utmp.service",
+        "systemd-user-sessions.service",
+        "systemd-vconsole-setup.service",
+        "systemtap.service",
+        "tuned.service",
+        "udisks2.service",
+        "ukui-bluetooth.service",
+        "ukui-input-gather.service",
+        "ukui-media-control-mute-led.service",
+        "user-runtime-dir@.service",
+        "vddaemon.service",
+        "vgauth.service",
+        "vmtoolsd.service",
+        "vulnerabilityrepair.service",
+        "wpa_supplicant.service"
       ],
       "source": {
         "sheet": "systemd 服务配置基线",
@@ -5482,6 +5702,71 @@
             "component": "PackageKit",
             "path": "/etc/cron.daily/packagekit-background.cron",
             "reason": "按 /etc/sysconfig/packagekit-background 配置执行后台更新检查；脚本由 PackageKit 包提供。"
+          },
+          {
+            "component": "kylin-log-viewer",
+            "path": "/etc/logview/cleanlog.sh",
+            "reason": "麒麟日志查看器每日清理过期日志；脚本由 kylin-log-viewer 包提供。"
+          },
+          {
+            "component": "e2fsprogs",
+            "path": "/usr/lib/x86_64-linux-gnu/e2fsprogs/e2scrub_all_cron",
+            "reason": "e2fsprogs 的每日 ext4 快照检查入口，由发行版软件包提供。"
+          },
+          {
+            "component": "e2fsprogs",
+            "path": "/sbin/e2scrub_all",
+            "reason": "e2scrub_all_cron 调用的 e2fsprogs 系统脚本。"
+          },
+          {
+            "component": "kylin-software-properties",
+            "path": "/usr/bin/timermanager",
+            "reason": "麒麟软件源定时管理脚本，由 kylin-software-properties 包提供。"
+          },
+          {
+            "component": "logrotate",
+            "path": "/usr/sbin/logrotate",
+            "reason": "发行版 logrotate 包提供的系统日志轮转程序。"
+          },
+          {
+            "component": "apt",
+            "path": "/etc/cron.daily/apt-compat",
+            "reason": "APT 每日兼容维护任务，由 apt 包提供。"
+          },
+          {
+            "component": "bsdmainutils",
+            "path": "/etc/cron.daily/bsdmainutils",
+            "reason": "bsdmainutils 的每日维护任务，由发行版软件包提供。"
+          },
+          {
+            "component": "cracklib-runtime",
+            "path": "/etc/cron.daily/cracklib-runtime",
+            "reason": "cracklib 字典维护任务，由 cracklib-runtime 包提供。"
+          },
+          {
+            "component": "dpkg",
+            "path": "/etc/cron.daily/dpkg",
+            "reason": "dpkg 每日状态数据库维护任务，由 dpkg 包提供。"
+          },
+          {
+            "component": "man-db",
+            "path": "/etc/cron.daily/man-db",
+            "reason": "man-db 每日索引维护任务，由 man-db 包提供。"
+          },
+          {
+            "component": "samba",
+            "path": "/etc/cron.daily/samba",
+            "reason": "Samba 每日维护任务，由 samba-common-bin 包提供。"
+          },
+          {
+            "component": "man-db",
+            "path": "/etc/cron.weekly/man-db",
+            "reason": "man-db 每周索引维护任务，由 man-db 包提供。"
+          },
+          {
+            "component": "apt-p2p",
+            "path": "/etc/cron.weekly/refresh-p2p",
+            "reason": "apt-p2p 每周缓存维护任务，由发行版软件包提供。"
           }
         ]
       },
@@ -7442,7 +7727,11 @@
           "/usr/share/polkit-1/rules.d/com.kylin.enable-hibernate.rules",
           "/usr/share/polkit-1/rules.d/lightdm.rules",
           "/usr/share/polkit-1/rules.d/org.freedesktop.GeoClue2.rules",
-          "/usr/share/polkit-1/rules.d/org.gtk.vfs.file-operations.rules"
+          "/usr/share/polkit-1/rules.d/org.gtk.vfs.file-operations.rules",
+          "/usr/share/polkit-1/rules.d/60-network-manager.rules",
+          "/var/lib/polkit-1/localauthority/10-vendor.d/com.ubuntu.desktop.pkla",
+          "/var/lib/polkit-1/localauthority/10-vendor.d/org.freedesktop.NetworkManager.pkla",
+          "/var/lib/polkit-1/localauthority/10-vendor.d/systemd-networkd.pkla"
         ],
         "inventory": true
       },
@@ -7457,7 +7746,7 @@
       "reference": "common",
       "category": "polkit 策略基线",
       "check": "polkit_action_inventory",
-      "description": "盘点 pkaction 输出的全部 action：未包含在任何 action 授权基线规则中、且 allow_any 为 yes/auth_self/auth_self_keep 的 action 判 NEED_REVIEW；其余未列入项仅计数，避免默认拒绝的 action 产生噪声。",
+      "description": "盘点 pkaction 输出的全部 action：未包含在授权基线中且 allow_any=yes 的 action 判潜在风险；auth_self/auth_self_keep 仅计数，其他认证要求或默认拒绝不报。",
       "services": [
         "*"
       ],
@@ -7467,7 +7756,60 @@
       },
       "params": {
         "component": "全量 action 盘点",
-        "known_actions": []
+        "known_actions": [
+          "com.redhat.tuned.active_profile",
+          "com.redhat.tuned.get_instances",
+          "com.redhat.tuned.instance_get_devices",
+          "com.redhat.tuned.is_running",
+          "com.redhat.tuned.post_loaded_profile",
+          "com.redhat.tuned.profile_info",
+          "com.redhat.tuned.profile_mode",
+          "com.redhat.tuned.profiles",
+          "com.redhat.tuned.profiles2",
+          "com.redhat.tuned.recommend_profile",
+          "com.redhat.tuned.verify_profile",
+          "com.redhat.tuned.verify_profile_ignore_missing",
+          "org.fedoraproject.FirewallD1.info",
+          "org.freedesktop.DisplayManager.AccountsService.ModifyOwn",
+          "org.freedesktop.DisplayManager.AccountsService.ReadAny",
+          "org.freedesktop.accounts.change-own-user-data",
+          "org.freedesktop.login1.inhibit-block-idle",
+          "org.freedesktop.login1.inhibit-delay-shutdown",
+          "org.freedesktop.login1.inhibit-delay-sleep",
+          "org.freedesktop.login1.set-self-linger",
+          "org.freedesktop.realmd.discover-realm",
+          "org.libvirt.api.connect.getattr",
+          "org.libvirt.api.connect.read",
+          "org.libvirt.api.connect.search-domains",
+          "org.libvirt.api.connect.search-interfaces",
+          "org.libvirt.api.connect.search-networks",
+          "org.libvirt.api.connect.search-node-devices",
+          "org.libvirt.api.connect.search-nwfilter-bindings",
+          "org.libvirt.api.connect.search-nwfilters",
+          "org.libvirt.api.connect.search-secrets",
+          "org.libvirt.api.connect.search-storage-pools",
+          "org.libvirt.api.domain.getattr",
+          "org.libvirt.api.domain.read",
+          "org.libvirt.api.interface.getattr",
+          "org.libvirt.api.interface.read",
+          "org.libvirt.api.network-port.getattr",
+          "org.libvirt.api.network-port.read",
+          "org.libvirt.api.network.getattr",
+          "org.libvirt.api.network.read",
+          "org.libvirt.api.node-device.getattr",
+          "org.libvirt.api.node-device.read",
+          "org.libvirt.api.nwfilter-binding.getattr",
+          "org.libvirt.api.nwfilter-binding.read",
+          "org.libvirt.api.nwfilter.getattr",
+          "org.libvirt.api.nwfilter.read",
+          "org.libvirt.api.secret.getattr",
+          "org.libvirt.api.secret.read",
+          "org.libvirt.api.storage-pool.getattr",
+          "org.libvirt.api.storage-pool.read",
+          "org.libvirt.api.storage-vol.getattr",
+          "org.libvirt.api.storage-vol.read",
+          "org.libvirt.unix.monitor"
+        ]
       }
     },
     {

@@ -88,6 +88,51 @@ def test_udev_shell_command_needs_review() -> None:
     assert reviews == ["通过 shell -c 执行动态命令：/bin/sh -c 'logger $env{DEVNAME}'"]
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "/bin/sh -c 'echo enable > /sys/module/demo/parameters/enabled'",
+        "/bin/sh -c '/usr/bin/systemctl is-active kdump.service || true'",
+        "/bin/sh -c \"printf '%s' static\"",
+    ],
+)
+def test_udev_static_shell_command_is_not_dynamic(command: str) -> None:
+    namespace = _udev_namespace()
+    namespace["add_file_issues"] = lambda *args, **kwargs: None
+
+    problems, reviews = namespace["evaluate_command"](command)
+
+    assert problems == []
+    assert reviews == []
+
+
+def test_udev_shell_command_with_udev_substitution_needs_review() -> None:
+    namespace = _udev_namespace()
+    namespace["add_file_issues"] = lambda *args, **kwargs: None
+
+    problems, reviews = namespace["evaluate_command"]("/bin/sh -c 'logger %k'")
+
+    assert problems == []
+    assert reviews == ["通过 shell -c 执行动态命令：/bin/sh -c 'logger %k'"]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "/bin/sh -c 'logger %s{devpath}'",
+        "/bin/sh -c 'logger %S'",
+    ],
+)
+def test_udev_shell_command_with_extended_substitution_needs_review(command: str) -> None:
+    namespace = _udev_namespace()
+    namespace["add_file_issues"] = lambda *args, **kwargs: None
+
+    problems, reviews = namespace["evaluate_command"](command)
+
+    assert problems == []
+    assert reviews == ["通过 shell -c 执行动态命令：" + command]
+
+
 def test_missing_sysfs_subsystem_link_does_not_emit_literal_name(
     tmp_path: Path,
 ) -> None:

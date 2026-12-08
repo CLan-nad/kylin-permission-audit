@@ -219,7 +219,7 @@
       <summary>
         <span class="risk-id">{{ group.group_id }}</span>
         <span class="risk-badge {{ group.badge_class }}">{{ group.label }}</span>
-        <span class="risk-rule">{{ group.checker_label }} · <code>{{ group.baseline_id or "未编号规则" }}</code></span>
+        <span class="risk-rule">{{ group.checker_label }}{% if group.rule_label %} · {% if group.baseline_id %}{{ group.baseline_id }} {% endif %}{{ group.rule_label }}{% endif %}</span>
         <span class="risk-count">{{ group.count }} 项</span>
         {% if group.gate_count and group.notice_count %}
         <span class="risk-mixed">其中阻断 {{ group.gate_count }} 项 / 提示 {{ group.notice_count }} 项</span>
@@ -273,7 +273,36 @@
     <h2>其他核查记录</h2>
     <p class="meta">更严格与未涉及结果仅作为核查记录，不计入风险项。</p>
     {% if other_records %}
-      {{ render_status_groups(other_groups) }}
+      {% for group in other_summary_groups %}
+      <details class="status-group" data-status="{{ group.status }}">
+        <summary>
+          <strong class="{{ group.status }}">{{ group.label }}</strong>
+          <span class="group-count">{{ group.count }} 项，归并为 {{ group.item_count }} 类</span>
+        </summary>
+        <div class="group-body">
+          <table class="other-summary">
+            <thead>
+              <tr><th>类型</th><th>规则</th><th>数量</th><th>代表资源</th><th>核查结果</th></tr>
+            </thead>
+            <colgroup>
+              <col style="width: 14%"><col style="width: 24%"><col style="width: 8%">
+              <col style="width: 30%"><col style="width: 24%">
+            </colgroup>
+            <tbody>
+              {% for item in group.entries %}
+              <tr>
+                <td>{{ item.checker_label }}</td>
+                <td>{{ item.rule_label }}</td>
+                <td>{{ item.count }}</td>
+                <td><code>{{ item.resource_sample }}</code>{% if item.more_resource_count %} 等 {{ item.resource_count }} 个{% endif %}</td>
+                <td>{{ item.reason }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+      {% endfor %}
     {% else %}
     <p class="empty">无其他核查记录。</p>
     {% endif %}

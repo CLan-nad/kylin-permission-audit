@@ -633,7 +633,24 @@ def _content_params(
     context: str,
 ) -> None:
     if checker == "systemd_service":
-        _check_keys(params, set(), context)
+        _check_keys(params, set(), context, optional={"excluded_services"})
+        excluded = params.get("excluded_services", [])
+        if not isinstance(excluded, list):
+            raise _invalid(f"{context}.excluded_services must be an array")
+        seen: set[str] = set()
+        for index, item in enumerate(excluded):
+            unit = _string(item, f"{context}.excluded_services[{index}]")
+            if not unit.endswith(".service"):
+                raise _invalid(
+                    f"{context}.excluded_services[{index}] must be an exact .service name"
+                )
+            if any(marker in unit for marker in ("*", "?", "[", "]")):
+                raise _invalid(
+                    f"{context}.excluded_services[{index}] must not contain wildcards"
+                )
+            if unit in seen:
+                raise _invalid(f"{context}.excluded_services contains duplicate values")
+            seen.add(unit)
         return
     if checker == "cron":
         _validate_cron_params(check, params, context)

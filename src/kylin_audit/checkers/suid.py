@@ -4,7 +4,7 @@ from kylin_audit.checkers.utils import (
     actual_dict,
     baseline_dict,
     join_messages,
-    mode_result,
+    mode_specs_result,
     path_matches,
 )
 from kylin_audit.models import ActualResource, BaselineRule, Finding, Status
@@ -34,24 +34,28 @@ def _evaluate_candidate(
     rule: BaselineRule,
 ) -> tuple[Status, list[str]]:
     messages: list[str] = []
-    expected_spec = next((spec for spec in rule.modes if spec.kind in {"any", "file"}), None)
-    if expected_spec is None:
+    mode_specs = tuple(
+        spec for spec in rule.modes if spec.kind in {"any", "file"}
+    )
+    if not mode_specs:
         status = Status.NEED_REVIEW
         messages.append("白名单条目缺少可用的权限位。")
     else:
-        expected_mode = expected_spec.mode
         actual_mode = resource.mode
-        if _special_bits(actual_mode) != _special_bits(expected_mode):
-            status = Status.FAIL
-            messages.append("SUID/SGID 位与白名单不一致。")
-        else:
-            status = mode_result(actual_mode, expected_mode)
+        if any(
+            _special_bits(actual_mode) == _special_bits(spec.mode)
+            for spec in mode_specs
+        ):
+            status = mode_specs_result(actual_mode, "file", mode_specs)
             if status is Status.PASS:
                 messages.append("符合 SUID/SGID 白名单。")
             elif status is Status.STRICTER:
                 messages.append("访问位比白名单更严格。")
             else:
                 messages.append("访问位比白名单宽松。")
+        else:
+            status = Status.FAIL
+            messages.append("SUID/SGID 位与白名单不一致。")
     if rule.owner and resource.owner != rule.owner:
         status = Status.FAIL
         messages.append("属主不符合白名单。")
