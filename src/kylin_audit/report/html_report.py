@@ -129,8 +129,8 @@ _CONTENT_REQUIREMENTS = {
         "宽松的未审批 action 必须复核来源和默认授权",
     ),
     ("polkit", "polkit_permissive_exec"): (
-        "宽松 action 不得直接执行可传任意参数的通用命令",
-        "exec.argv1 及后续注解必须限定可执行参数",
+        "宽松 action 不得执行可传任意参数的通用命令",
+        "须用 exec.argv 限定参数",
     ),
 }
 
@@ -189,7 +189,7 @@ def _content_scope_parts(baseline: dict[str, Any]) -> list[str]:
     elif check == "polkit_permissive_exec":
         commands = params.get("dangerous_execs")
         if isinstance(commands, list) and commands:
-            parts.append("通用命令：" + _preview_paths([str(item) for item in commands], 8))
+            parts.append("通用命令：" + _preview_paths([str(item) for item in commands], 3))
     elif checker == "cron":
         files = params.get("files")
         run_parts_dirs = params.get("run_parts_dirs")
@@ -312,19 +312,20 @@ def _actual_text(actual: dict[str, Any]) -> str:
         return chr(10).join(lines)
     if "gate_eligible" in actual and "matches" in actual:
         lines = [
-            f"Action 总数：{actual.get('actions', 0)}",
-            f"宽松且配置 exec.path：{actual.get('permissive_exec_count', 0)} 个",
-            f"其中执行通用命令：{actual.get('match_count', 0)} 个",
+            "Action 总数：{}；宽松：{} 个；命中通用命令：{} 个".format(
+                actual.get("actions", 0),
+                actual.get("permissive_exec_count", 0),
+                actual.get("match_count", 0),
+            )
         ]
         matches = actual.get("matches") or []
-        if matches:
-            for item in matches[:5]:
-                action = item.get("action", "?")
-                contexts = "、".join(str(v) for v in (item.get("contexts") or []))
-                lines.append(f"{action}：{contexts} 均为宽松授权")
-                lines.append(f"执行：{item.get('exec_path', '?')}")
-                argv = item.get("exec_argv") or []
-                lines.append("参数注解：" + ("、".join(str(v) for v in argv) if argv else "无"))
+        for item in matches[:5]:
+            action = item.get("action", "?")
+            exec_path = item.get("exec_path", "?")
+            contexts = "、".join(str(v) for v in (item.get("contexts") or []))
+            argv = item.get("exec_argv") or []
+            arg_note = "argv：" + "、".join(str(v) for v in argv) if argv else "无 argv 限制"
+            lines.append(f"{action} → {exec_path}（{contexts} 宽松，{arg_note}）")
         return chr(10).join(lines)
     if "violation_count" in actual and "actions" in actual:
         lines = [f"组件：{actual.get('component', '-')}"]
