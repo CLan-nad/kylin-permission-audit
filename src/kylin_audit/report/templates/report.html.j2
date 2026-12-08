@@ -163,7 +163,7 @@
     </div>
     <div class="gate-detail">
       <div class="gate-title">门禁判定：{{ '通过' if gate_decision == 'PASS' else '不通过' }}</div>
-      <div class="gate-criterion">判定口径：仅当问题可被已确认的普通登录账号直接利用，并可能导致 root 或系统权限被获取、篡改时，判定为门禁阻断。</div>
+      <div class="gate-criterion">存在以下明确为安全风险的配置不当项，判定为门禁阻断</div>
       {% if gate_reason_count > 0 %}
       <div class="gate-count">
         阻断项：{{ gate_reason_count }} 条

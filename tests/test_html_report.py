@@ -90,6 +90,8 @@ def test_html_skips_passed_findings(tmp_path: Path) -> None:
     assert "V11权限基线检查报告" in html
     assert "扫描时间" in html
     assert "未发现明确可直接利用的权限配置项" in html
+    assert "存在以下明确为安全风险的配置不当项，判定为门禁阻断" in html
+    assert "仅当问题可被已确认的普通登录账号直接利用" not in html
     assert "基线文件" not in html
     assert "baseline.json" not in html
     assert "127.0.0.1" not in html
