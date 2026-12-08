@@ -5076,7 +5076,7 @@
       "group": null,
       "modes": [],
       "capabilities": [],
-      "description": "程序或其依赖可被普通用户替换时，处理设备事件即可执行任意 root 代码，直接提权；导入属性本身通常不是独立提权路径。",
+      "description": "程序或其依赖可被普通用户替换时，处理设备事件即可执行任意 root 代码，直接提权。",
       "directives": [
         "IMPORT{program}=external"
       ],
