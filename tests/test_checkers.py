@@ -1316,6 +1316,38 @@ def test_udev_checker_reports_external_program_problem() -> None:
     assert "99-test.rules:8" in finding.message
 
 
+def test_udev_checker_applies_same_program_checks_to_import_program() -> None:
+    rule = make_rule(
+        id="udev-import-test",
+        checker="udev",
+        sheet="设备节点权限基线",
+        patterns=("IMPORT{program}=external",),
+        owner=None,
+        group=None,
+        modes=(),
+        directives=("IMPORT{program}=external",),
+    )
+    resource = ActualResource(
+        "/etc/udev/rules.d/99-import.rules",
+        "",
+        "",
+        0,
+        "file",
+        attributes={
+            "kind": "import_program",
+            "line": "4",
+            "problems": ["程序或其依赖可被普通用户替换：/usr/local/bin/helper"],
+            "reviews": [],
+        },
+    )
+
+    finding = check_udev([rule], [resource])[0]
+
+    assert finding.status is Status.FAIL
+    assert "外部程序可被非 root 用户替换" in finding.message
+    assert "99-import.rules:4" in finding.message
+
+
 def test_udev_checker_reports_dynamic_rule_for_review() -> None:
     resource = ActualResource(
         "/etc/udev/rules.d/50-test.rules",

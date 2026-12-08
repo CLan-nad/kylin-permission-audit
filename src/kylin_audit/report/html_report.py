@@ -44,6 +44,13 @@ _KIND_LABELS = {
     "block": "块设备",
 }
 
+_UDEV_DIRECTIVE_REQUIREMENTS = {
+    "TAG+=uaccess": "仅授权设备可应用 uaccess 标签",
+    "RUN{builtin}+=uaccess": "uaccess 内建项不得被替换或放宽",
+    "RUN+=external": "外部程序及其依赖必须仅 root 可写",
+    "IMPORT{program}=external": "外部程序及其依赖必须仅 root 可写",
+}
+
 _STATUS_ORDER = {
     "FAIL": 0,
     "COLLECT_ERROR": 1,
@@ -233,9 +240,17 @@ def _baseline_text(
     capabilities = ", ".join(baseline.get("capabilities") or [])
     if capabilities:
         lines.append(f"权能：{capabilities}")
-    directives = ", ".join(baseline.get("directives") or [])
-    if directives:
-        lines.append(f"指令：{directives}")
+    directive_items = [str(item) for item in (baseline.get("directives") or [])]
+    if directive_items:
+        if baseline.get("checker") == "udev":
+            for directive in directive_items:
+                requirement = _UDEV_DIRECTIVE_REQUIREMENTS.get(directive)
+                if requirement:
+                    lines.append(f"{requirement}（{directive}）")
+                else:
+                    lines.append(f"指令：{directive}")
+        else:
+            lines.append("指令：" + ", ".join(directive_items))
 
     requirements = _CONTENT_REQUIREMENTS.get(
         (
@@ -683,6 +698,13 @@ def _impact_text(
         )
 
     baseline = finding.get("baseline") or {}
+    params = baseline.get("params") or {}
+    impact = str(baseline.get("impact") or params.get("impact") or "").strip()
+    if impact:
+        rule_id = baseline.get("id")
+        source = "影响（基线规则）" if rule_id else "影响（基线表）"
+        return impact, source
+
     note = str(baseline.get("note") or baseline.get("description") or "").strip()
     if note:
         rule_id = baseline.get("id")
@@ -921,7 +943,7 @@ _RULE_TITLE_OVERRIDES = {
     "device_nodes-0018": "普通用户不可访问虚拟化与数据面设备",
     "device_nodes-0024": "专用硬件设备不可被普通用户写入",
     "udev-0003": "udev 外部程序不可被普通用户替换",
-    "udev-0004": "udev 外部程序与属性输入不可控",
+    "udev-0004": "udev 导入属性时外部程序不可被普通用户替换",
     "polkit-0017": "udisks2 SMART 与磁盘电源控制需认证",
     "polkit-0018": "udisks2 系统盘与外部卷管理需认证",
     "polkit-0043": "polkit 规则文件必须经过审批",

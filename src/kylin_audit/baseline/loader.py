@@ -632,6 +632,10 @@ def _content_params(
     params: dict[str, Any],
     context: str,
 ) -> None:
+    params = dict(params)
+    impact = params.pop("impact", None)
+    if impact is not None:
+        _string(impact, f"{context}.impact")
     if checker == "systemd_service":
         _check_keys(params, set(), context, optional={"excluded_services"})
         excluded = params.get("excluded_services", [])

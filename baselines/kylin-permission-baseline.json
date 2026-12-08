@@ -5076,7 +5076,7 @@
       "group": null,
       "modes": [],
       "capabilities": [],
-      "description": "程序可控或输出可注入属性时可改变后续规则匹配和权限决策，间接造成设备越权或 root 代码执行。",
+      "description": "程序或其依赖可被普通用户替换时，处理设备事件即可执行任意 root 代码，直接提权；导入属性本身通常不是独立提权路径。",
       "directives": [
         "IMPORT{program}=external"
       ],
@@ -7756,6 +7756,7 @@
       },
       "params": {
         "component": "全量 action 盘点",
+        "impact": "未审批 action 若默认免认证授权，普通用户可直接调用该组件提供的特权操作，可能造成配置篡改、服务中断或权限边界被绕过。",
         "known_actions": [
           "com.redhat.tuned.active_profile",
           "com.redhat.tuned.get_instances",

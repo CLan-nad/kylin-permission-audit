@@ -722,6 +722,8 @@ def test_polkit_content_rules_are_loaded() -> None:
     action_inventory = next(rule for rule in rules if rule.id == "polkit-0044")
     assert "org.libvirt.api.connect.read" in action_inventory.params["known_actions"]
     assert "org.kylin.uninstaller.action" not in action_inventory.params["known_actions"]
+    assert action_inventory.params["impact"]
+    assert "仅计数" not in action_inventory.params["impact"]
 
 
 @pytest.mark.parametrize(

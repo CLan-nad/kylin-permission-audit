@@ -664,6 +664,26 @@ def test_baseline_text_shows_content_requirement_not_impact() -> None:
     assert "检查项" not in text
 
 
+def test_baseline_text_explains_udev_directives() -> None:
+    run_text = _baseline_text(
+        {"checker": "udev", "directives": ["RUN+=external"]}
+    )
+    import_text = _baseline_text(
+        {"checker": "udev", "directives": ["IMPORT{program}=external"]}
+    )
+
+    assert run_text == "外部程序及其依赖必须仅 root 可写（RUN+=external）"
+    assert import_text == (
+        "外部程序及其依赖必须仅 root 可写"
+        "（IMPORT{program}=external）"
+    )
+    assert "指令：" not in run_text
+    assert "指令：" not in import_text
+    assert _rule_title(
+        {"baseline": {"id": "udev-0004", "checker": "udev"}}
+    ) == "udev 导入属性时外部程序不可被普通用户替换"
+
+
 def test_baseline_text_shows_cron_scope() -> None:
     text = _baseline_text(
         {
@@ -990,6 +1010,37 @@ def test_unbaselined_device_finding_does_not_claim_baseline_deviation() -> None:
 
     assert display["baseline_text"] == "未纳入基线"
     assert "偏离基线" not in display["impact_text"]
+
+
+def test_content_rule_impact_overrides_judgement_description() -> None:
+    impact = (
+        "未审批 action 若默认免认证授权，普通用户可直接调用该组件提供的特权操作，"
+        "可能造成配置篡改、服务中断或权限边界被绕过。"
+    )
+    finding = {
+        "checker": "polkit",
+        "reference": "common",
+        "resource": "polkit action inventory",
+        "baseline": {
+            "id": "polkit-0044",
+            "checker": "polkit",
+            "check": "polkit_action_inventory",
+            "description": (
+                "盘点 pkaction 输出的全部 action；"
+                "auth_self/auth_self_keep 仅计数，其他认证要求或默认拒绝不报。"
+            ),
+            "params": {"impact": impact},
+        },
+        "actual": {},
+        "status": "NEED_REVIEW",
+        "message": "发现未审批 action",
+    }
+
+    display = _display_finding(finding)
+
+    assert display["impact_text"] == impact
+    assert "仅计数" not in display["impact_text"]
+    assert display["impact_label"] == "影响（基线规则）"
 
 
 def test_risk_group_labels_for_unbaselined_and_collect_error_findings() -> None:
