@@ -1,7 +1,13 @@
 from pathlib import Path
 
 from kylin_audit.models import ContentRule
-from kylin_audit.report.html_report import _account_summary, _actual_text, _baseline_text, write_html
+from kylin_audit.report.html_report import (
+    _account_summary,
+    _actual_text,
+    _baseline_text,
+    _display_finding,
+    write_html,
+)
 
 
 def make_result() -> dict:
@@ -913,3 +919,20 @@ def test_account_summary_excludes_nologin_from_interactive_users() -> None:
     assert summary["counts"]["interactive_unprivileged"] == 1
     assert summary["counts"]["service"] == 1
     assert summary["unprivileged_users"] == ["alice"]
+
+
+def test_unbaselined_device_finding_does_not_claim_baseline_deviation() -> None:
+    finding = {
+        "checker": "device_nodes",
+        "reference": "common",
+        "resource": "/dev/vendor-debug",
+        "baseline": {},
+        "actual": {"owner": "root", "group": "root", "mode": "0666", "kind": "char"},
+        "status": "NEED_REVIEW",
+        "message": "未纳入设备节点基线；当前权限允许非 root 写入。",
+    }
+
+    display = _display_finding(finding)
+
+    assert display["baseline_text"] == "未纳入基线"
+    assert "偏离基线" not in display["impact_text"]

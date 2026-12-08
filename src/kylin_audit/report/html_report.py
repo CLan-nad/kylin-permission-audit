@@ -655,6 +655,16 @@ def _impact_text(
         source = f"影响（基线 {rule_id}）" if rule_id else "影响（基线表）"
         return note, source
 
+    if (
+        status == "NEED_REVIEW"
+        and not baseline
+        and finding.get("checker") == "device_nodes"
+    ):
+        return (
+            "权限允许非 root 写入，设备可被非特权用户直接操作；需确认用途并补充基线。",
+            "影响（本次判定）",
+        )
+
     fallback = _IMPACT_FALLBACKS.get(str(finding.get("checker") or ""))
     if fallback:
         return fallback, "影响（通用规则）"
@@ -673,6 +683,16 @@ def _display_finding(
     account_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     impact_text, impact_label = _impact_text(finding, account_context)
+    baseline_text = _baseline_text(
+        finding.get("baseline") or {},
+        finding.get("actual") or {},
+    )
+    if (
+        baseline_text in {"", "-"}
+        and finding.get("checker") == "device_nodes"
+        and finding.get("status") == "NEED_REVIEW"
+    ):
+        baseline_text = "未纳入基线"
     return {
         **finding,
         "checker_label": CHECKER_LABELS.get(
@@ -681,10 +701,7 @@ def _display_finding(
         "status_label": STATUS_LABELS.get(
             finding.get("status", ""), finding.get("status", "")
         ),
-        "baseline_text": _baseline_text(
-            finding.get("baseline") or {},
-            finding.get("actual") or {},
-        ),
+        "baseline_text": baseline_text,
         "actual_text": _actual_text(finding.get("actual") or {}),
         "message_text": _normalised_message(finding.get("message")),
         "impact_text": impact_text,

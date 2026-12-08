@@ -100,6 +100,30 @@ def _group_bits_within_baseline(
     )
 
 
+def _explicitly_excluded(
+    resource: ActualResource,
+    rules: list[BaselineRule],
+) -> bool:
+    for rule in rules:
+        excludes = (rule.selector or {}).get("exclude_paths")
+        if isinstance(excludes, list) and path_matches(
+            resource.path, tuple(excludes)
+        ):
+            return True
+    return False
+
+
+def _writable_by_non_root(resource: ActualResource) -> bool:
+    """Return True when the device node is writable by a non-root subject."""
+    if resource.mode & 0o002:  # other write
+        return True
+    if resource.mode & 0o020 and resource.group != "root":  # group write
+        return True
+    if resource.mode & 0o200 and resource.owner != "root":  # owner write
+        return True
+    return False
+
+
 def check_device_nodes(
     rules: list[BaselineRule],
     actual_resources: list[ActualResource],
@@ -108,6 +132,14 @@ def check_device_nodes(
     for resource in actual_resources:
         rule = _select_rule(resource, rules)
         if rule is None:
+            # A node outside the baseline has nothing to deviate from.
+            # Explicit exclude_paths entries (for example /dev/fuse 0666) are
+            # intentional and stay silent; other unmatched nodes are only
+            # reported when non-root users can already write them.
+            if _explicitly_excluded(resource, rules):
+                continue
+            if not _writable_by_non_root(resource):
+                continue
             findings.append(
                 Finding(
                     checker="device_nodes",
@@ -116,11 +148,7 @@ def check_device_nodes(
                     baseline={},
                     actual=actual_dict(resource),
                     status=Status.NEED_REVIEW,
-                    message=(
-                        "未匹配到设备节点基线规则，需人工确认设备用途与权限。"
-                        if resource.attributes.get("subsystem")
-                        else "缺少 udev 设备元数据，无法按基线判定，需人工确认。"
-                    ),
+                    message="未纳入设备节点基线；当前权限允许非 root 写入。",
                 )
             )
             continue

@@ -868,7 +868,7 @@ def test_specific_device_rule_wins_before_fallback() -> None:
     assert findings[0].baseline["id"] == "device-specific"
 
 
-def test_device_fallback_can_exclude_path() -> None:
+def test_device_outside_baseline_produces_no_finding() -> None:
     fallback = _device_rule(
         id="device-fallback",
         owner="root",
@@ -891,8 +891,62 @@ def test_device_fallback_can_exclude_path() -> None:
 
     findings = check_device_nodes([fallback], [resource])
 
-    assert findings[0].status is Status.NEED_REVIEW
-    assert findings[0].baseline == {}
+    # A node outside every baseline rule has no baseline to deviate from, so
+    # it must not be reported as a potential risk.
+    assert findings == []
+
+
+def test_device_unmatched_root_only_node_produces_no_finding() -> None:
+    rule = _device_rule()
+    resource = ActualResource(
+        "/dev/cuse",
+        "root",
+        "root",
+        0o600,
+        "char",
+        attributes={"subsystem": "cuse", "kernel": "cuse"},
+    )
+
+    assert check_device_nodes([rule], [resource]) == []
+
+
+def test_device_unmatched_writable_node_is_reported() -> None:
+    rule = _device_rule()
+    world_writable = ActualResource(
+        "/dev/vendor-debug",
+        "root",
+        "root",
+        0o666,
+        "char",
+        attributes={"subsystem": "vendor", "kernel": "vendor-debug"},
+    )
+    group_writable = ActualResource(
+        "/dev/vendor-ctl",
+        "root",
+        "dialout",
+        0o620,
+        "char",
+        attributes={"subsystem": "vendor", "kernel": "vendor-ctl"},
+    )
+    root_group = ActualResource(
+        "/dev/vendor-ctl2",
+        "root",
+        "root",
+        0o620,
+        "char",
+        attributes={"subsystem": "vendor", "kernel": "vendor-ctl2"},
+    )
+
+    findings = check_device_nodes(
+        [rule], [world_writable, group_writable, root_group]
+    )
+
+    assert [finding.resource for finding in findings] == [
+        "/dev/vendor-debug",
+        "/dev/vendor-ctl",
+    ]
+    assert all(finding.status is Status.NEED_REVIEW for finding in findings)
+    assert all(finding.baseline == {} for finding in findings)
 
 
 def test_device_checker_checks_owner_group_and_mode() -> None:
