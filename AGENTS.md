@@ -6,6 +6,7 @@
 - 项目目标：审计 Linux 权限、SUID/SGID、capabilities、设备节点、systemd、cron、polkit 基线，生成 JSON/HTML 报告。
 - 只做工具开发、只读采集和测试；不整改目标服务器。服务器变更须经用户明确同意。
 - 当前阶段：八类基线、跨发行版兼容修复、四机回归均已完成；没有新需求时不要重复扫描或重做历史验证。
+- 最简入口：`sudo python3 main.py` 在当前目录执行本地自动扫描，报告默认写到 `/root/kylin-audit-run`；依赖由 `vendor/runtime-deps.zip` 提供，目标机（Python 3.8+）不需要 pip 或联网。
 
 ## 上下文硬约束
 
@@ -20,7 +21,8 @@
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe -m kylin_audit.cli validate-baseline
+.\.venv\Scripts\python.exe main.py --help
+.\.venv\Scripts\python.exe main.py validate-baseline
 .\.venv\Scripts\python.exe scripts\sync_baseline_workbook.py --check
 .\.venv\Scripts\python.exe -m kylin_audit.cli query --result outputs\<run>\result.json --stats
 .\.venv\Scripts\python.exe -m kylin_audit.cli scan --host <ip> --user root --profile auto --output-dir outputs\<name>
@@ -59,8 +61,9 @@
 - 报告标题使用 `/etc/os-release` 的 `VERSION` 字段生成版本段；报告顶部显示二值门禁（PASS 绿 / FAIL 红），阻断项使用与风险明细一致的 `Rxx-xx` 索引；头部仅保留扫描时间；统计图展示通过、门禁阻断、风险提示、其他核查记录和采集异常；风险项聚合为 Rxx 组：SUID/SGID 与 capabilities 按检查类别聚合（白名单按文件逐条，按规则分组只会碎片化），其余按规则聚合，组标题显示“检查器分类 · 规则编号 一句话说明”；规则编号继续保留用于内部映射，无规则 ID 的组显示“未纳入基线”或“采集异常”；采集异常栏目即使为 0 也固定显示。
 - 账号上下文：仅将 UID≥1000 且可登录的账号判为普通交互用户；nologin 系统账号归入服务账号，供 DAC/systemd 门禁判断属主、属组。
 - 报告状态标签：`NEED_REVIEW` 显示为“潜在风险”（原名“需复核”），`NOT_APPLICABLE` 显示为“未涉及”（原名“不适用”）；采集/判定文案统一用“需确认来源”，报告里不再出现“需复核”字样。
-- 验证：`pytest` 464 passed，`validate-baseline` 通过；systemd 降噪提交 `f7ad6f8`，能力口径与报告文案提交 `af08797`。2026-12-08 修正 systemd 问题归属：`0001/0002` 只检查执行路径与权限，`shell_interpolation`/`dynamic_script`/`dynamic_interpreter` 统一由 `0003` 判定；桌面复扫确认 `display-manager.service`、`lightdm.service` 的 `ExecStartPre` 仅出现在 `systemd-0003`。
-- bundle：`dist\kylin-audit.tar.gz`，330064 bytes，SHA256 `62040a8e31b0f76b40cffdaffab0ec352810fb37da9e259b27fea3ede5ca1e2b`。
+- 验证：`pytest` 467 passed，`validate-baseline` 通过；systemd 降噪提交 `f7ad6f8`，能力口径与报告文案提交 `af08797`。2026-12-08 修正 systemd 问题归属：`0001/0002` 只检查执行路径与权限，`shell_interpolation`/`dynamic_script`/`dynamic_interpreter` 统一由 `0003` 判定；桌面复扫确认 `display-manager.service`、`lightdm.service` 的 `ExecStartPre` 仅出现在 `systemd-0003`。
+- 入口与运行时：根目录 `main.py` 同时服务源码 clone 和 bundle；无参数即扫描，有参数透传给原 CLI；`vendor/runtime-deps.zip` 固定 click 8.1.7、Jinja2 3.1.4、MarkupSafe 2.1.5，均为纯 Python。`scripts/build_runtime_vendor.py` 重新生成该包，`scripts/build_bundle.py` 只复用同一入口和依赖。
+- bundle：运行 `python scripts\build_bundle.py` 生成 `dist\kylin-audit.tar.gz`；体积和 SHA256 以实际构建产物为准，不在文档中固化。
 - 上一轮四机回归（PASS/STRICTER/FAIL/N/A/NEED_REVIEW/COLLECT_ERROR）：Ubuntu `3652/8/5/11/27/0`；CentOS `2457/28/2/19/21/0`；Kylin V11 `5897/84/8/17/53/0`；Kylin 桌面 `7932/92/36/31/48/0`。
 - 本轮 Kylin 双机门禁（`direct-privilege-v6`）：Kylin 服务器 `FAIL`（`device_nodes-0018`，`/dev/vhost-net` 实际 `0666 root:kvm`，other 可写）；Kylin 桌面 `FAIL`（`polkit-0018` + `polkit-0045`；`/dev/vhost-net` 实际 `0600`，不触发设备门禁）。最终报告：`outputs/kylin-server-gate-r7/report.html`、`outputs/kylin-desktop-gate-r7/report.html`。
 - 2026-12-08 降噪回归（r4）：Kylin 桌面 `PASS=6693/STRICTER=90/FAIL=2/N/A=31/NEED_REVIEW=24/COLLECT_ERROR=1`，FAIL `20 -> 2`，18 个共享库改列潜在风险；Kylin 服务器 `PASS=4713/STRICTER=36/FAIL=1/N/A=18/NEED_REVIEW=4/COLLECT_ERROR=0`。两台 `systemd-0007` 未审批聚合项清零；门禁结论未变（桌面 `polkit-0018`+`polkit-0045`，服务器 `device_nodes-0018`）。报告：`outputs/kylin-desktop-report-cleanup-r4/report.html`、`outputs/kylin-server-report-cleanup-r4/report.html`。

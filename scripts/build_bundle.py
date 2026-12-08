@@ -1,28 +1,24 @@
-"""Build a self-contained copy of the auditor for use inside the target system.
+"""Build a self-contained copy of the auditor for offline distribution.
 
-Output layout:
+Output layout::
 
     dist/kylin-audit/
         main.py
         kylin_audit/
-        click/ jinja2/ ...             (vendored pure-Python dependencies)
+        vendor/runtime-deps.zip
+        vendor/THIRD_PARTY_LICENSES.txt
     dist/kylin-audit.tar.gz
 
-The target host only needs python3 (>= 3.8); nothing is installed and no
-network access is required.
-
-Usage:
-    python scripts/build_bundle.py
+The target host only needs ``python3``; no pip install or network access is
+required.  ``main.py`` is shared by the source checkout and this bundle.
 """
 
 from __future__ import annotations
 
 import shutil
-import subprocess
-import sys
 import tarfile
-import tempfile
 from pathlib import Path
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
@@ -30,81 +26,47 @@ PACKAGE_DIR = DIST / "kylin-audit"
 ARCHIVE = DIST / "kylin-audit.tar.gz"
 LEGACY_BUNDLE = DIST / "kylin-audit.pyz"
 BASELINE = ROOT / "baselines" / "kylin-permission-baseline.json"
-
-VENDORED = (
-    "click==8.1.7",
-    "Jinja2==3.1.4",
-    "MarkupSafe==2.1.5",
-)
-PACKAGES = ("click", "jinja2", "markupsafe")
-
-MAIN_PY = '''"""Entry point for running the auditor inside the target system."""
-
-from kylin_audit.cli import cli
-
-if __name__ == "__main__":
-    cli(prog_name="kylin-audit")
-'''
+MAIN_PY = ROOT / "main.py"
+RUNTIME_ZIP = ROOT / "vendor" / "runtime-deps.zip"
+LICENSES = ROOT / "vendor" / "THIRD_PARTY_LICENSES.txt"
 
 
 def main() -> None:
-    with tempfile.TemporaryDirectory() as workspace:
-        workspace_path = Path(workspace)
-        vendor = workspace_path / "vendor"
-        subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "pip",
-                "install",
-                "--quiet",
-                "--disable-pip-version-check",
-                "--no-compile",
-                "--target",
-                str(vendor),
-                *VENDORED,
-            ],
-            check=True,
-        )
+    missing = [path for path in (MAIN_PY, RUNTIME_ZIP, LICENSES, BASELINE) if not path.is_file()]
+    if missing:
+        joined = ", ".join(str(path) for path in missing)
+        raise SystemExit(f"missing bundle input: {joined}")
 
-        DIST.mkdir(exist_ok=True)
-        if LEGACY_BUNDLE.exists():
-            LEGACY_BUNDLE.unlink()
-        if PACKAGE_DIR.exists():
-            shutil.rmtree(PACKAGE_DIR)
-        PACKAGE_DIR.mkdir()
+    DIST.mkdir(exist_ok=True)
+    if LEGACY_BUNDLE.exists():
+        LEGACY_BUNDLE.unlink()
+    if PACKAGE_DIR.exists():
+        shutil.rmtree(PACKAGE_DIR)
+    PACKAGE_DIR.mkdir()
 
-        shutil.copytree(
-            ROOT / "src" / "kylin_audit",
-            PACKAGE_DIR / "kylin_audit",
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-        )
-        baseline_dir = PACKAGE_DIR / "kylin_audit" / "baselines"
-        baseline_dir.mkdir()
-        shutil.copy2(BASELINE, baseline_dir / BASELINE.name)
+    shutil.copytree(
+        ROOT / "src" / "kylin_audit",
+        PACKAGE_DIR / "kylin_audit",
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    baseline_dir = PACKAGE_DIR / "kylin_audit" / "baselines"
+    baseline_dir.mkdir()
+    shutil.copy2(BASELINE, baseline_dir / BASELINE.name)
 
-        for package in PACKAGES:
-            source = vendor / package
-            if not source.is_dir():
-                raise SystemExit(f"missing dependency directory: {package}")
-            shutil.copytree(
-                source,
-                PACKAGE_DIR / package,
-                ignore=shutil.ignore_patterns(
-                    "__pycache__", "*.pyc", "*.pyd", "*.so", "*.so.*", "*.dll"
-                ),
-            )
+    shutil.copy2(MAIN_PY, PACKAGE_DIR / "main.py")
+    vendor_dir = PACKAGE_DIR / "vendor"
+    vendor_dir.mkdir()
+    shutil.copy2(RUNTIME_ZIP, vendor_dir / RUNTIME_ZIP.name)
+    shutil.copy2(LICENSES, vendor_dir / LICENSES.name)
 
-        (PACKAGE_DIR / "main.py").write_text(MAIN_PY, encoding="utf-8")
-
-        if ARCHIVE.exists():
-            ARCHIVE.unlink()
-        with tarfile.open(ARCHIVE, "w:gz") as archive:
-            archive.add(PACKAGE_DIR, arcname="kylin-audit")
+    if ARCHIVE.exists():
+        ARCHIVE.unlink()
+    with tarfile.open(ARCHIVE, "w:gz") as archive:
+        archive.add(PACKAGE_DIR, arcname="kylin-audit")
 
     print(f"Directory: {PACKAGE_DIR}")
     print(f"Archive:   {ARCHIVE} ({ARCHIVE.stat().st_size} bytes)")
-    print("Target usage: python3 main.py scan --local --output-dir /root/kylin-audit-run")
+    print("Target usage: python3 main.py")
 
 
 if __name__ == "__main__":

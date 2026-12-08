@@ -37,74 +37,57 @@ Excel 修改后不会在运行时自动转换。需要人工对照修改 JSON，
 
 SUID/SGID、capability、systemd 和 cron 的白名单表示“已审批清单”，不是安全结论：未收录的自研组件、新增服务和新增 root 任务进入 `NEED_REVIEW`；明确危险配置仍判 `FAIL`。
 
-## 在目标系统内执行（推荐）
+## 最简使用（推荐）
 
-目标系统只需要 Python 3.8 及以上，不需要 pip，也不会联网安装依赖。Kylin V10 SP1 自带的 Python 3.8 可以直接运行 bundle。
+目标系统只需要 Python 3.8 及以上，不需要 pip，也不需要联网安装依赖。运行时依赖已经包含在仓库的 `vendor/runtime-deps.zip` 中：
 
-在开发机打包：
+```bash
+git clone https://github.com/CLan-nad/kylin-permission-audit.git
+cd kylin-permission-audit
+sudo python3 main.py
+```
+
+不带参数时会自动执行本地扫描、自动识别桌面版/服务器版，并输出到：
+
+```text
+/root/kylin-audit-run/
+```
+
+报告文件：
+
+- `report.html`：供人工查看的报告
+- `result.json`：主结果，默认只保留非 PASS 明细
+- `result.full.json.gz`：含完整 PASS 明细的压缩结果
+- `evidence.json.gz`：原始采集输出
+
+后续需要查询结果时，继续使用同一个入口，不需要安装包：
+
+```bash
+python3 main.py query --result /root/kylin-audit-run/result.json --stats
+python3 main.py query --result /root/kylin-audit-run/result.json \
+  --status FAIL --checker dac --limit 20
+python3 main.py validate-baseline
+```
+
+也可以指定输出目录或显式系统类型：
+
+```bash
+sudo python3 main.py scan --local --output-dir /root/kylin-audit-run
+sudo python3 main.py scan --local --profile server --output-dir /root/kylin-audit-run
+```
+
+如果目标机不能直接访问 GitHub，可以在开发机生成离线包：
 
 ```bash
 python scripts/build_bundle.py
 ```
 
-产物为 `dist/kylin-audit/` 和 `dist/kylin-audit.tar.gz`。将压缩包拷入目标系统后，以 root 执行：
+将 `dist/kylin-audit.tar.gz` 拷入目标机后执行：
 
 ```bash
 tar xzf kylin-audit.tar.gz
 cd kylin-audit
-python3 main.py scan --local --output-dir /root/kylin-audit-run
-```
-
-报告位于 `/root/kylin-audit-run/`：
-
-- `result.json`：主结果，包含非 PASS 明细（FAIL/STRICTER/NEED_REVIEW/COLLECT_ERROR/NOT_APPLICABLE）、采集证据索引（命令、退出码、耗时、输出字符数与 sha256），以及 PASS 的计数和按 checker/基线规则的分布（`aggregates`）；默认不落盘逐条 PASS 明细，需要完整留痕时加 `--keep-pass`
-- `evidence.json.gz`：原始采集输出（stdout/stderr）单独 gzip 存放，sha256 记录在 `result.json`；需要内联到 `result.json` 时加 `--inline-evidence`
-- `result.full.json.gz`：含逐条 PASS 明细的完整结果（gzip），只作为 `report` 重建 HTML 的输入，不用于人工阅读
-- `report.html`：供人工查看的分状态报告
-
-不再单独生成 `summary.json`：计数与分布已在 `result.json` 的 `summary` / `aggregates` 中，概览用 `query --stats` 按需生成。
-
-日常复核先用 `query` 取有界视图，不要整文件读取 `result.json`：
-
-```bash
-# 总量、按 checker 分布、高频非 PASS 消息
-python3 main.py query --result /root/kylin-audit-run/result.json --stats
-
-# 只列 FAIL，按 checker 过滤，最多 20 行
-python3 main.py query --result /root/kylin-audit-run/result.json \
-  --status FAIL --checker dac --limit 20
-
-# 按路径/消息/基线 ID 模糊定位
-python3 main.py query --result /root/kylin-audit-run/result.json \
-  --match liblogviewlib
-
-# 需要结构化字段时输出 JSON（仍受 --limit 约束）
-python3 main.py query --result /root/kylin-audit-run/result.json \
-  --status NEED_REVIEW --limit 5 --json
-```
-
-每行包含状态、checker、资源、实际值（mode/属主/能力/unit）和基线 ID。需要原始命令输出时用 `zcat evidence.json.gz | jq`，避免直接加载完整结果。
-
-指定外部 JSON 基线：
-
-```bash
-python3 main.py scan --local \
-  --baseline /root/kylin-permission-baseline.json \
-  --output-dir /root/kylin-audit-run
-```
-
-手动覆盖系统类型：
-
-```bash
-python3 main.py scan --local \
-  --profile server \
-  --output-dir /root/kylin-audit-run
-```
-
-单独校验 JSON 基线：
-
-```bash
-python3 main.py validate-baseline
+sudo python3 main.py
 ```
 
 ## 从运维机远程扫描（可选）

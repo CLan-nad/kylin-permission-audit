@@ -64,8 +64,9 @@ def _resolve_baseline(baseline: str | None) -> tuple[Path, str]:
         return path, str(path)
 
     project_candidate = Path(__file__).resolve().parents[2] / "baselines" / EMBEDDED_BASELINE
+    package_candidate = Path(__file__).resolve().parent / "baselines" / EMBEDDED_BASELINE
     cwd_candidate = Path.cwd() / "baselines" / EMBEDDED_BASELINE
-    for candidate in (cwd_candidate, project_candidate):
+    for candidate in (cwd_candidate, project_candidate, package_candidate):
         if candidate.is_file():
             return candidate, str(candidate)
 
