@@ -20,7 +20,8 @@ from kylin_audit.collector.scripts import (
 from kylin_audit.checkers.utils import parse_capabilities
 from kylin_audit.models import ActualResource, BaselineRule, ContentRule, Evidence
 
-_PROGRESS_HEARTBEAT_SECONDS = 10.0
+ProgressCallback = Callable[[str, bool], None]
+_PROGRESS_HEARTBEAT_SECONDS = 1.0
 
 
 SYSTEM_COMMAND = (
@@ -553,7 +554,7 @@ def collect(
     applicable_rules: Sequence[BaselineRule],
     system_evidence: Evidence | None = None,
     content_rules: Sequence[ContentRule] = (),
-    progress: Callable[[str], None] | None = None,
+    progress: ProgressCallback | None = None,
 ) -> tuple[dict[str, object], dict[str, object], list[Evidence]]:
     evidence: list[Evidence] = []
     if system_evidence is None:
@@ -582,9 +583,9 @@ def collect(
     )
     current_step = 0
 
-    def report(message: str) -> None:
+    def report(message: str, heartbeat: bool = False) -> None:
         if progress is not None:
-            progress(message)
+            progress(message, heartbeat)
 
     def run_step(
         command: str,
@@ -601,12 +602,15 @@ def collect(
         stopped = threading.Event()
 
         def heartbeat() -> None:
-            # Some full-disk scans can stay quiet for a long time.  A periodic
-            # line keeps the terminal from looking frozen without changing the
-            # collected data or the runner's timeout behaviour.
+            # Update one transient status line while a long scan is running.
+            # The CLI writes heartbeat messages in place instead of appending
+            # a new line every second.
             while not stopped.wait(_PROGRESS_HEARTBEAT_SECONDS):
                 elapsed = time.monotonic() - started
-                report(f"{prefix} {label}，仍在进行，已用 {elapsed:.0f} 秒...")
+                report(
+                    f"{prefix} {label}... 处理中 {elapsed:.0f} 秒",
+                    heartbeat=True,
+                )
 
         heartbeat_thread = threading.Thread(
             target=heartbeat,
@@ -616,10 +620,15 @@ def collect(
         heartbeat_thread.start()
         try:
             item = runner.run(command, input_text=input_text)
-        finally:
+        except Exception:
             stopped.set()
             heartbeat_thread.join(timeout=1.0)
+            elapsed = time.monotonic() - started
+            report(f"{prefix} {label}失败，耗时 {elapsed:.1f} 秒")
+            raise
 
+        stopped.set()
+        heartbeat_thread.join(timeout=1.0)
         elapsed = time.monotonic() - started
         report(f"{prefix} {label}完成，耗时 {elapsed:.1f} 秒")
         return item

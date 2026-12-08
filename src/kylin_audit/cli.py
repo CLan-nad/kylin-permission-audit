@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import pkgutil
+import sys
 import tempfile
 import time
 from datetime import datetime, timezone
@@ -211,6 +212,21 @@ def _format_duration(seconds: float) -> str:
     return f"{minutes} 分 {remainder} 秒"
 
 
+def _emit_scan_progress(message: str, heartbeat: bool = False) -> None:
+    """Render scan progress without filling the terminal with heartbeat lines."""
+    prefix = "      "
+    stream = sys.stdout
+    if heartbeat:
+        if not stream.isatty():
+            return
+        click.echo(f"\r\033[2K{prefix}{message}", nl=False, color=True)
+        return
+    if stream.isatty():
+        click.echo(f"\r\033[2K{prefix}{message}", color=True)
+    else:
+        click.echo(f"{prefix}{message}")
+
+
 @click.group()
 def cli() -> None:
     """Kylin permission baseline audit toolkit."""
@@ -344,7 +360,7 @@ def scan(
             applicable_rules,
             system_evidence=system_evidence,
             content_rules=content_rules,
-            progress=lambda message: click.echo(f"      {message}"),
+            progress=_emit_scan_progress,
         )
     except Exception as exc:
         raise click.ClickException(f"采集系统资源失败：{exc}") from exc
