@@ -84,7 +84,8 @@ def test_html_skips_passed_findings(tmp_path: Path) -> None:
     assert "<th>影响</th>" in html
     assert "影响（基线表）：判定：" not in html
     assert "影响（基线规则）" in html
-    assert "文件属主与权限位 · dac-0010 口令散列可被读取" in html
+    assert '<span class="risk-rule">文件属主与权限位</span>' in html
+    assert "文件属主与权限位 · dac-0010" not in html
     assert "口令散列可被读取时" in html
     assert "/usr/bin/passwd" not in html
     assert "V11权限基线检查报告" in html
@@ -103,6 +104,7 @@ def test_html_skips_passed_findings(tmp_path: Path) -> None:
     assert "共 2 项" in html
     assert "通过率 50%" in html
     assert "风险提示" in html
+    assert '<h3 class="risk-section-title">风险提示 <span>1 项 · 1 类</span></h3>' in html
     assert "不合规" not in html
     assert '<details class="risk-group notice" data-risk-type="notice">' in html
     assert "R01-01" in html
@@ -223,6 +225,7 @@ def test_html_numbers_gate_reasons_without_exposing_policy_id(tmp_path: Path) ->
     assert '<td><code>R01-01</code></td>' in html
     assert "阻断项：1 条" in html
     assert "门禁阻断" in html
+    assert '<h3 class="risk-section-title">门禁阻断 <span>1 项</span></h3>' in html
     assert '<details class="risk-group gate" data-risk-type="gate" open>' in html
     assert '<span class="row-badge gate">门禁阻断</span>' in html
     assert "direct-privilege-v2" not in html
@@ -1084,7 +1087,9 @@ def test_unbaselined_device_group_uses_evaluable_label() -> None:
     )
 
     assert len(groups) == 1
-    assert groups[0]["rule_label"] == "待评估的可写设备节点"
+    assert groups[0]["checker_label"] == "设备节点权限"
+    assert groups[0]["rule_label"] == ""
+    assert groups[0]["baseline_id"] == ""
 
 
 def test_unbaselined_generic_group_uses_neutral_label() -> None:
@@ -1102,8 +1107,9 @@ def test_unbaselined_generic_group_uses_neutral_label() -> None:
     )
 
     assert len(groups) == 1
-    assert groups[0]["rule_label"] == "基线外核查项"
-    assert "未纳入基线" not in groups[0]["rule_label"]
+    assert groups[0]["checker_label"] == "udev 规则"
+    assert groups[0]["rule_label"] == ""
+    assert groups[0]["baseline_id"] == ""
 
 
 def test_content_rule_impact_overrides_judgement_description() -> None:
@@ -1183,13 +1189,14 @@ def test_risk_group_labels_for_unbaselined_and_collect_error_findings() -> None:
     assert labels == {
         "suid_sgid": "",
         "polkit": "采集异常",
-        "dac": "系统账户文件可被普通用户篡改",
+        "dac": "",
     }
     suid_groups = [group for group in groups if group["checker"] == "suid_sgid"]
     assert len(suid_groups) == 1
     assert suid_groups[0]["count"] == 2
     dac_group = next(group for group in groups if group["checker"] == "dac")
-    assert dac_group["baseline_id"] == "dac-0001"
+    assert dac_group["baseline_id"] == ""
+    assert dac_group["count"] == 1
 
 
 def test_rule_title_uses_concise_baseline_text() -> None:
@@ -1283,7 +1290,7 @@ def _asset_finding(
     }
 
 
-def test_asset_findings_collapse_by_storage_scope_and_keep_samples() -> None:
+def test_notice_assets_collapse_inside_one_checker_group() -> None:
     findings = [
         _asset_finding(f"/var/lib/docker/overlay2/{index}/merged/usr/bin/demo")
         for index in range(22)
@@ -1299,31 +1306,24 @@ def test_asset_findings_collapse_by_storage_scope_and_keep_samples() -> None:
     findings.append(_asset_finding("/usr/local/bin/host-tool"))
 
     groups = _build_risk_groups(findings)
-    by_scope = {
-        group["asset_scope"]: group
-        for group in groups
-        if group["asset_scope"]
-    }
 
-    assert set(by_scope) == {"container_image", "component_layer", "backup_asset"}
-    assert by_scope["container_image"]["count"] == 22
-    assert by_scope["component_layer"]["count"] == 13
-    assert by_scope["backup_asset"]["count"] == 2
-    assert len(by_scope["container_image"]["findings"]) == 1
-    assert by_scope["container_image"]["rule_label"] == "容器镜像层资产聚合"
-    summary = by_scope["container_image"]["findings"][0]
-    assert summary["resource"] == "容器镜像层资产（22 项）"
+    assert len(groups) == 1
+    group = groups[0]
+    assert group["checker"] == "suid_sgid"
+    assert group["is_gate"] is False
+    assert group["rule_label"] == ""
+    assert group["count"] == 38
+    assert len(group["findings"]) == 4
+    by_resource = {finding["resource"]: finding for finding in group["findings"]}
+    assert "容器镜像层资产（22 项）" in by_resource
+    assert "自研组件层资产（13 项）" in by_resource
+    assert "备份资产（2 项）" in by_resource
+    assert "/usr/local/bin/host-tool" in by_resource
+    summary = by_resource["容器镜像层资产（22 项）"]
     assert "命中：22 项" in summary["actual_text"]
     assert "样本：" in summary["actual_text"]
     assert "另有 17 项" in summary["actual_text"]
     assert summary["actual_text"].count("/var/lib/docker/overlay2/") == 5
-    backup_summary = by_scope["backup_asset"]["findings"][0]
-    assert by_scope["backup_asset"]["rule_label"] == "备份资产聚合"
-    assert backup_summary["resource"] == "备份资产（2 项）"
-    host_group = next(group for group in groups if group["checker"] == "suid_sgid" and not group["asset_scope"])
-    assert host_group["count"] == 1
-    assert host_group["findings"][0]["resource"] == "/usr/local/bin/host-tool"
-
 
 def test_asset_aggregation_does_not_hide_gate_items() -> None:
     findings = [

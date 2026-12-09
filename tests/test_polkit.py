@@ -449,7 +449,7 @@ def test_rule_file_read_error_becomes_local_review_finding() -> None:
     assert "局部采集告警" in finding.message
 
 
-def test_policy_parse_error_becomes_local_review_finding() -> None:
+def test_policy_parse_error_becomes_collection_error() -> None:
     path = "/usr/share/polkit-1/actions/broken.policy"
     rule = _action_rule({"any": "auth_admin"})
 
@@ -466,10 +466,10 @@ def test_policy_parse_error_becomes_local_review_finding() -> None:
         ),
     )[0]
 
-    assert finding.status is Status.NEED_REVIEW
+    assert finding.status is Status.COLLECT_ERROR
     assert finding.actual["kind"] == "policy_parse"
     assert finding.actual["path"] == path
-    assert "局部采集告警" in finding.message
+    assert "polkit 采集错误" in finding.message
 
 
 def test_ignores_non_polkit_rules() -> None:

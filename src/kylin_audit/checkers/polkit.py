@@ -173,7 +173,7 @@ def _inventory_errors(inventory: dict[str, object]) -> list[dict[str, str]]:
     return unique
 
 
-_LOCAL_ERROR_KINDS = frozenset({"policy_parse", "file_read"})
+_LOCAL_ERROR_KINDS = frozenset({"file_read"})
 
 
 def _error_findings(

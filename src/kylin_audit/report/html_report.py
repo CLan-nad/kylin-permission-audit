@@ -1159,43 +1159,66 @@ def _asset_summary_finding(
     return summary
 
 
+def _collapse_notice_assets(
+    checker: str,
+    findings: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Collapse noisy NEED_REVIEW asset layers inside one checker group."""
+    if checker not in _MERGE_BY_CHECKER:
+        return findings
+    by_scope: dict[str, list[dict[str, Any]]] = {}
+    ordered_scopes: list[str] = []
+    visible: list[dict[str, Any]] = []
+    for finding in findings:
+        scope = _asset_scope(finding.get("resource"))
+        if (
+            finding.get("status") == "NEED_REVIEW"
+            and not finding.get("gate_blocked")
+            and scope in _ASSET_AGGREGATE_SCOPES
+        ):
+            if scope not in by_scope:
+                by_scope[scope] = []
+                ordered_scopes.append(scope)
+            by_scope[scope].append(finding)
+            continue
+        visible.append(finding)
+    for scope in ordered_scopes:
+        visible.append(_asset_summary_finding(checker, scope, by_scope[scope]))
+    return visible
+
+
 def _build_risk_groups(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep gate findings separate and aggregate risk notices by checker type."""
     groups: dict[str, dict[str, Any]] = {}
     for finding in findings:
         checker = str(finding.get("checker") or "")
         baseline = finding.get("baseline") or {}
         baseline_id = str(baseline.get("id") or "")
+        is_gate = bool(finding.get("gate_blocked"))
         merged = checker in _MERGE_BY_CHECKER
-        asset_scope = _asset_scope(finding.get("resource")) if merged else "host"
-        collapsed = bool(
-            merged
-            and finding.get("status") == "NEED_REVIEW"
-            and not finding.get("gate_blocked")
-            and asset_scope in _ASSET_AGGREGATE_SCOPES
-        )
-        if collapsed:
-            group_key = f"{checker}|asset|{asset_scope}"
-        elif merged and finding.get("gate_blocked"):
-            group_key = f"{checker}|gate"
-        elif merged:
-            group_key = f"{checker}|detail"
+        if is_gate:
+            group_key = (
+                f"{checker}|gate"
+                if merged
+                else f"{checker}|gate|{baseline_id}"
+            )
         else:
-            group_key = checker + "|" + baseline_id
+            group_key = f"{checker}|notice"
         group = groups.setdefault(
             group_key,
             {
                 "checker": checker,
                 "checker_label": CHECKER_LABELS.get(checker, checker),
-                "baseline_id": "" if merged else baseline_id,
+                "baseline_id": baseline_id if is_gate and not merged else "",
                 "findings": [],
                 "gate_count": 0,
                 "notice_count": 0,
-                "asset_scope": asset_scope if collapsed else "",
-                "collapsed": collapsed,
+                "asset_scope": "",
+                "collapsed": False,
             },
         )
         group["findings"].append(finding)
-        if finding.get("gate_blocked"):
+        if is_gate:
             group["gate_count"] += 1
         else:
             group["notice_count"] += 1
@@ -1205,7 +1228,6 @@ def _build_risk_groups(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
         key=lambda group: (
             0 if group["gate_count"] else 1,
             group["checker"],
-            group["asset_scope"],
             group["baseline_id"],
         ),
     )
@@ -1215,32 +1237,25 @@ def _build_risk_groups(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
         group["label"] = "门禁阻断" if group["is_gate"] else "风险提示"
         group["badge_class"] = "gate" if group["is_gate"] else "notice"
         group["count"] = len(group["findings"])
-        if group["checker"] in _MERGE_BY_CHECKER:
-            group["rule_label"] = ""
-        elif group["baseline_id"]:
-            group["rule_label"] = _rule_title(group["findings"][0])
-        elif all(
+        if group["is_gate"]:
+            if group["checker"] in _MERGE_BY_CHECKER:
+                group["rule_label"] = ""
+            elif group["baseline_id"]:
+                group["rule_label"] = _rule_title(group["findings"][0])
+            else:
+                group["rule_label"] = "基线外核查项"
+            continue
+        if all(
             finding.get("status") == "COLLECT_ERROR"
             for finding in group["findings"]
         ):
             group["rule_label"] = "采集异常"
-        elif group["checker"] == "device_nodes":
-            group["rule_label"] = "待评估的可写设备节点"
         else:
-            group["rule_label"] = "基线外核查项"
-        if group["collapsed"]:
-            group["count"] = len(group["findings"])
-            group["findings"] = [
-                _asset_summary_finding(
-                    group["checker"],
-                    group["asset_scope"],
-                    group["findings"],
-                )
-            ]
-            label = _ASSET_SCOPE_LABELS.get(group["asset_scope"], group["asset_scope"])
-            group["rule_label"] = f"{label}聚合"
+            group["rule_label"] = ""
+        group["findings"] = _collapse_notice_assets(
+            group["checker"], group["findings"]
+        )
     return ordered
-
 
 def _gate_reason_refs(
     reasons: list[dict[str, Any]],
@@ -1431,6 +1446,8 @@ def write_html(
     other_summary_groups = _other_summary_groups(display_other_records)
 
     risk_groups = _build_risk_groups(display_risk)
+    gate_risk_groups = [group for group in risk_groups if group["is_gate"]]
+    notice_risk_groups = [group for group in risk_groups if not group["is_gate"]]
     risk_count = len(display_risk)
     risk_notice_count = max(0, risk_count - gate_blocked_count)
     error_count = len(display_errors)
@@ -1453,6 +1470,8 @@ def write_html(
             result=result,
             report_title=_report_title(result),
             risk_groups=risk_groups,
+            gate_risk_groups=gate_risk_groups,
+            notice_risk_groups=notice_risk_groups,
             risk_count=risk_count,
             risk_notice_count=risk_notice_count,
             gate_blocked_count=gate_blocked_count,

@@ -60,6 +60,8 @@
     .legend-swatch.risk { background: var(--risk); }
     .legend-swatch.other { background: var(--other); }
     .legend-swatch.error { background: var(--error); }
+    .risk-section-title { font-size: 15px; margin: 18px 0 8px; display: flex; align-items: baseline; gap: 9px; }
+    .risk-section-title span { color: var(--muted); font-size: 13px; font-weight: 400; }
     .risk-group { margin: 12px 0 16px; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; background: #fff; }
     .risk-group.gate { border-left: 5px solid var(--gate); }
     .risk-group.notice { border-left: 5px solid var(--risk); }
@@ -206,54 +208,64 @@
     </div>
   </section>
 
+  {% macro render_risk_group(group) -%}
+  <details class="risk-group {{ group.badge_class }}" data-risk-type="{{ group.badge_class }}"{% if group.is_gate %} open{% endif %}>
+    <summary>
+      <span class="risk-id">{{ group.group_id }}</span>
+      <span class="risk-badge {{ group.badge_class }}">{{ group.label }}</span>
+      <span class="risk-rule">{{ group.checker_label }}{% if group.rule_label %} · {% if group.baseline_id %}{{ group.baseline_id }} {% endif %}{{ group.rule_label }}{% endif %}</span>
+      <span class="risk-count">{{ group.count }} 项</span>
+    </summary>
+    <div class="group-body">
+      <table class="risk-table">
+        <thead>
+          <tr><th>序号</th><th>分类</th><th>资源</th><th>基线</th><th>实测</th><th>影响</th></tr>
+        </thead>
+        <colgroup>
+          <col style="width: 8%"><col style="width: 9%"><col style="width: 23%">
+          <col style="width: 18%"><col style="width: 16%"><col style="width: 26%">
+        </colgroup>
+        <tbody>
+          {% for finding in group.findings %}
+          <tr>
+            <td><code>{{ group.group_id }}-{{ "%02d" | format(loop.index) }}</code></td>
+            <td><span class="row-badge {{ 'gate' if finding.gate_blocked else 'notice' }}">{{ finding.risk_label }}</span></td>
+            <td><code>{{ finding.resource }}</code></td>
+            <td class="baseline-cell">{{ finding.baseline_text }}</td>
+            <td class="actual-cell">{{ finding.actual_text }}</td>
+            <td>
+              <div class="finding-impact">
+                <span class="cell-label">{{ finding.impact_label }}：</span>{{ finding.impact_text }}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {%- endmacro %}
+
   <section id="risks">
     <h2>风险项</h2>
-    <p class="meta">门禁阻断 {{ gate_blocked_count }} 项，风险提示 {{ risk_notice_count }} 项。仅门禁阻断项直接拦截出厂流程。</p>
+    <p class="meta">门禁阻断 {{ gate_blocked_count }} 项，风险提示 {{ risk_notice_count }} 项。仅门禁阻断项直接拦截出厂流程；风险提示按检查类别聚合，展开后查看明细。</p>
     {% if risk_groups %}
     <div class="toolbar">
       <button type="button" id="risk-expand-all">全部展开</button>
       <button type="button" id="risk-collapse-all">全部收起</button>
     </div>
-    {% for group in risk_groups %}
-    <details class="risk-group {{ group.badge_class }}" data-risk-type="{{ group.badge_class }}"{% if group.is_gate %} open{% endif %}>
-      <summary>
-        <span class="risk-id">{{ group.group_id }}</span>
-        <span class="risk-badge {{ group.badge_class }}">{{ group.label }}</span>
-        <span class="risk-rule">{{ group.checker_label }}{% if group.rule_label %} · {% if group.baseline_id %}{{ group.baseline_id }} {% endif %}{{ group.rule_label }}{% endif %}</span>
-        <span class="risk-count">{{ group.count }} 项</span>
-        {% if group.gate_count and group.notice_count %}
-        <span class="risk-mixed">其中阻断 {{ group.gate_count }} 项 / 提示 {{ group.notice_count }} 项</span>
-        {% endif %}
-      </summary>
-      <div class="group-body">
-        <table class="risk-table">
-          <thead>
-            <tr><th>序号</th><th>分类</th><th>资源</th><th>基线</th><th>实测</th><th>影响</th></tr>
-          </thead>
-          <colgroup>
-            <col style="width: 8%"><col style="width: 9%"><col style="width: 23%">
-            <col style="width: 18%"><col style="width: 16%"><col style="width: 26%">
-          </colgroup>
-          <tbody>
-            {% for finding in group.findings %}
-            <tr>
-              <td><code>{{ group.group_id }}-{{ "%02d" | format(loop.index) }}</code></td>
-              <td><span class="row-badge {{ 'gate' if finding.gate_blocked else 'notice' }}">{{ finding.risk_label }}</span></td>
-              <td><code>{{ finding.resource }}</code></td>
-              <td class="baseline-cell">{{ finding.baseline_text }}</td>
-              <td class="actual-cell">{{ finding.actual_text }}</td>
-              <td>
-                <div class="finding-impact">
-                  <span class="cell-label">{{ finding.impact_label }}：</span>{{ finding.impact_text }}
-                </div>
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </details>
+    {% if gate_risk_groups %}
+    <h3 class="risk-section-title">门禁阻断 <span>{{ gate_blocked_count }} 项</span></h3>
+    {% for group in gate_risk_groups %}
+    {{ render_risk_group(group) }}
     {% endfor %}
+    {% endif %}
+    {% if notice_risk_groups %}
+    <h3 class="risk-section-title">风险提示 <span>{{ risk_notice_count }} 项 · {{ notice_risk_groups | length }} 类</span></h3>
+    {% for group in notice_risk_groups %}
+    {{ render_risk_group(group) }}
+    {% endfor %}
+    {% endif %}
     {% else %}
     <p class="empty">未发现风险项。</p>
     {% endif %}
