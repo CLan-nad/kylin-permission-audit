@@ -1658,7 +1658,7 @@ def test_device_group_context_reports_empty_and_interactive_members() -> None:
     assert "cl" in interactive.actual["group_context"]
 
 
-def test_unbaselined_group_writable_device_carries_group_context() -> None:
+def test_unbaselined_group_writable_device_ignores_service_only_group() -> None:
     rule = _device_rule()
     resource = ActualResource(
         "/dev/vendor-ctl",
@@ -1673,11 +1673,89 @@ def test_unbaselined_group_writable_device_carries_group_context() -> None:
         "groups": {"vendor": {"members": ["vendor-svc"]}},
     }
 
+    assert check_device_nodes([rule], [resource], account_context) == []
+
+
+def test_unbaselined_group_writable_device_reports_ordinary_member() -> None:
+    rule = _device_rule()
+    resource = ActualResource(
+        "/dev/vendor-ctl",
+        "root",
+        "vendor",
+        0o620,
+        "char",
+        attributes={"subsystem": "vendor", "kernel": "vendor-ctl"},
+    )
+    account_context = {
+        "users": {"cl": {"class": "admin", "groups": ["vendor"]}},
+        "groups": {"vendor": {"members": ["cl"]}},
+    }
+
     finding = check_device_nodes([rule], [resource], account_context)[0]
 
     assert finding.status is Status.NEED_REVIEW
-    assert "仅含系统服务账号" in finding.actual["group_context"]
-    assert "仅含系统服务账号" in finding.message
+    assert "待评估设备节点" in finding.message
+    assert "含普通登录账号" in finding.actual["group_context"]
+
+
+def test_unbaselined_group_writable_device_reports_unknown_membership() -> None:
+    rule = _device_rule()
+    resource = ActualResource(
+        "/dev/vendor-ctl",
+        "root",
+        "vendor",
+        0o620,
+        "char",
+        attributes={"subsystem": "vendor", "kernel": "vendor-ctl"},
+    )
+
+    finding = check_device_nodes(
+        [rule],
+        [resource],
+        {"users": {}, "groups": {}},
+    )[0]
+
+    assert finding.status is Status.NEED_REVIEW
+    assert "成员信息未采集" in finding.message
+
+
+def test_unbaselined_world_writable_device_is_reported_without_account_data() -> None:
+    rule = _device_rule()
+    resource = ActualResource(
+        "/dev/vendor-debug",
+        "root",
+        "root",
+        0o666,
+        "char",
+        attributes={"subsystem": "vendor", "kernel": "vendor-debug"},
+    )
+
+    finding = check_device_nodes([rule], [resource])[0]
+
+    assert finding.status is Status.NEED_REVIEW
+    assert finding.message == "待评估设备节点：当前权限允许普通用户写入。"
+
+
+def test_unbaselined_owner_writable_device_reports_ordinary_owner() -> None:
+    rule = _device_rule()
+    resource = ActualResource(
+        "/dev/vendor-ctl",
+        "cl",
+        "root",
+        0o600,
+        "char",
+        attributes={"subsystem": "vendor", "kernel": "vendor-ctl"},
+    )
+    account_context = {
+        "users": {"cl": {"class": "interactive_unprivileged", "groups": []}},
+        "groups": {},
+    }
+
+    finding = check_device_nodes([rule], [resource], account_context)[0]
+
+    assert finding.status is Status.NEED_REVIEW
+    assert "属主 cl 为普通登录账号" in finding.message
+
 
 def test_dac_ignores_group_mismatch_when_stricter_mode_hides_group() -> None:
     rule = make_rule(

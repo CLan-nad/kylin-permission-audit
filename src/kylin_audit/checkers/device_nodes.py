@@ -113,15 +113,27 @@ def _explicitly_excluded(
     return False
 
 
-def _writable_by_non_root(resource: ActualResource) -> bool:
-    """Return True when the device node is writable by a non-root subject."""
-    if resource.mode & 0o002:  # other write
-        return True
-    if resource.mode & 0o020 and resource.group != "root":  # group write
-        return True
-    if resource.mode & 0o200 and resource.owner != "root":  # owner write
-        return True
-    return False
+def _owner_context_note(
+    resource: ActualResource,
+    account_context: dict[str, object] | None,
+) -> str:
+    owner = str(resource.owner or "")
+    if not owner or owner == "root" or not resource.mode & 0o200:
+        return ""
+    if not isinstance(account_context, dict):
+        return f"属主 {owner} 的账号信息未采集，无法确认是否为普通用户。"
+    users = account_context.get("users")
+    if not isinstance(users, dict):
+        return f"属主 {owner} 的账号信息未采集，无法确认是否为普通用户。"
+    info = users.get(owner)
+    if not isinstance(info, dict):
+        return f"属主 {owner} 的账号类型未识别，无法确认是否为普通用户。"
+    role = str(info.get("class") or "")
+    if role in {"admin", "interactive_unprivileged"}:
+        return f"属主 {owner} 为普通登录账号。"
+    if role in {"root", "service"}:
+        return f"属主 {owner} 为系统账号。"
+    return f"属主 {owner} 的账号类型未识别，无法确认是否为普通用户。"
 
 
 def _group_context_note(
@@ -132,11 +144,11 @@ def _group_context_note(
     if not group_name or group_name == "root" or not resource.mode & 0o020:
         return ""
     if not isinstance(account_context, dict):
-        return ""
+        return f"属组 {group_name} 的成员信息未采集，无法确认是否含普通用户。"
     users = account_context.get("users")
     groups = account_context.get("groups")
     if not isinstance(users, dict) or not isinstance(groups, dict):
-        return ""
+        return f"属组 {group_name} 的成员信息未采集，无法确认是否含普通用户。"
 
     group_info = groups.get(group_name)
     known = isinstance(group_info, dict)
@@ -186,6 +198,39 @@ def _group_has_no_ordinary_members(
     return "当前无成员" in note or "仅含系统服务账号" in note
 
 
+def _writable_by_ordinary_user(
+    resource: ActualResource,
+    account_context: dict[str, object] | None,
+) -> tuple[bool, str, str]:
+    """Return whether an ordinary user has a writable path, plus context notes."""
+    if resource.mode & 0o002:  # other write
+        return True, "", ""
+
+    confirmed = False
+    unknown = False
+
+    group_note = ""
+    if resource.mode & 0o020 and resource.group != "root":  # group write
+        group_note = _group_context_note(resource, account_context)
+        if "含普通登录账号" in group_note:
+            confirmed = True
+        elif (
+            "仅含系统服务账号" not in group_note
+            and "当前无成员" not in group_note
+        ):
+            unknown = True
+
+    owner_note = ""
+    if resource.mode & 0o200 and resource.owner != "root":  # owner write
+        owner_note = _owner_context_note(resource, account_context)
+        if "为普通登录账号" in owner_note:
+            confirmed = True
+        elif "为系统账号" not in owner_note:
+            unknown = True
+
+    return confirmed or unknown, group_note, owner_note
+
+
 def check_device_nodes(
     rules: list[BaselineRule],
     actual_resources: list[ActualResource],
@@ -201,15 +246,21 @@ def check_device_nodes(
             # reported when non-root users can already write them.
             if _explicitly_excluded(resource, rules):
                 continue
-            if not _writable_by_non_root(resource):
+            reportable, group_context, owner_context = _writable_by_ordinary_user(
+                resource, account_context
+            )
+            if not reportable:
                 continue
             actual = actual_dict(resource)
-            group_context = _group_context_note(resource, account_context)
             if group_context:
                 actual["group_context"] = group_context
-            message = "未纳入设备节点基线；当前权限允许非 root 写入。"
+            if owner_context:
+                actual["owner_context"] = owner_context
+            message = "待评估设备节点：当前权限允许普通用户写入。"
             if group_context:
                 message += " " + group_context
+            if owner_context:
+                message += " " + owner_context
             findings.append(
                 Finding(
                     checker="device_nodes",

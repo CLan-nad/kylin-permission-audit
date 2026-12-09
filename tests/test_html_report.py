@@ -1059,13 +1059,51 @@ def test_unbaselined_device_finding_does_not_claim_baseline_deviation() -> None:
         "baseline": {},
         "actual": {"owner": "root", "group": "root", "mode": "0666", "kind": "char"},
         "status": "NEED_REVIEW",
-        "message": "未纳入设备节点基线；当前权限允许非 root 写入。",
+        "message": "待评估设备节点：当前权限允许普通用户写入。",
     }
 
     display = _display_finding(finding)
 
-    assert display["baseline_text"] == "未纳入基线"
+    assert display["baseline_text"] == "待评估设备节点"
     assert "偏离基线" not in display["impact_text"]
+    assert "补充基线" not in display["impact_text"]
+
+
+def test_unbaselined_device_group_uses_evaluable_label() -> None:
+    groups = _build_risk_groups(
+        [
+            {
+                "checker": "device_nodes",
+                "status": "NEED_REVIEW",
+                "baseline": {},
+                "resource": "/dev/nvidiactl",
+                "actual": {},
+                "message": "待评估设备节点：当前权限允许普通用户写入。",
+            }
+        ]
+    )
+
+    assert len(groups) == 1
+    assert groups[0]["rule_label"] == "待评估的可写设备节点"
+
+
+def test_unbaselined_generic_group_uses_neutral_label() -> None:
+    groups = _build_risk_groups(
+        [
+            {
+                "checker": "udev",
+                "status": "NEED_REVIEW",
+                "baseline": {},
+                "resource": "/etc/udev/rules.d/99-vendor.rules",
+                "actual": {},
+                "message": "基线外规则文件需确认来源。",
+            }
+        ]
+    )
+
+    assert len(groups) == 1
+    assert groups[0]["rule_label"] == "基线外核查项"
+    assert "未纳入基线" not in groups[0]["rule_label"]
 
 
 def test_content_rule_impact_overrides_judgement_description() -> None:
@@ -1197,7 +1235,7 @@ def test_html_hides_polkit_inventory_notice_but_keeps_permission_failure(
             },
             "actual": {"additional_count": 3},
             "status": "NEED_REVIEW",
-            "message": "发现未纳入基线的规则文件。",
+            "message": "发现基线范围外的规则文件。",
             "evidence": None,
         },
         {
@@ -1233,7 +1271,7 @@ def _asset_finding(
         "checker": checker,
         "status": status,
         "baseline": {},
-        "baseline_text": "未纳入基线",
+        "baseline_text": "基线外核查项",
         "resource": path,
         "actual": {},
         "actual_text": "",

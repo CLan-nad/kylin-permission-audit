@@ -684,7 +684,7 @@ def _check_inventory(
             resource,
             actual,
             Status.NEED_REVIEW,
-            "发现 %d 个未纳入基线的 polkit 规则文件，需确认来源和内容。"
+            "发现 %d 个基线范围外的 polkit 规则文件，需确认来源和内容。"
             % len(additional),
         )
     message = "系统内 polkit 规则文件均已纳入基线清单。"

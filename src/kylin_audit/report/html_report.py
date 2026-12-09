@@ -575,6 +575,9 @@ def _actual_text(actual: dict[str, Any]) -> str:
             group_context = str(actual.get("group_context") or "").strip()
             if group_context:
                 lines.append(group_context)
+            owner_context = str(actual.get("owner_context") or "").strip()
+            if owner_context:
+                lines.append(owner_context)
             return chr(10).join(lines)
         if field:
             return f"{field}：{issue or value or '-'}"
@@ -790,7 +793,7 @@ def _impact_text(
         and finding.get("checker") == "device_nodes"
     ):
         return (
-            "权限允许非 root 写入，设备可被非特权用户直接操作；需确认用途并补充基线。",
+            "权限允许普通用户写入该设备；具体影响取决于设备接口和驱动，需结合实际用途与访问控制评估。",
             "影响（本次判定）",
         )
 
@@ -821,7 +824,7 @@ def _display_finding(
         and finding.get("checker") == "device_nodes"
         and finding.get("status") == "NEED_REVIEW"
     ):
-        baseline_text = "未纳入基线"
+        baseline_text = "待评估设备节点"
     return {
         **finding,
         "checker_label": CHECKER_LABELS.get(
@@ -1136,7 +1139,7 @@ def _asset_summary_finding(
     summary.update(
         {
             "resource": f"{label}（{len(findings)} 项）",
-            "baseline_text": summary.get("baseline_text") or "未纳入基线",
+            "baseline_text": summary.get("baseline_text") or "基线外核查项",
             "actual_text": _actual_text(
                 {
                     "asset_scope": scope,
@@ -1221,8 +1224,10 @@ def _build_risk_groups(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
             for finding in group["findings"]
         ):
             group["rule_label"] = "采集异常"
+        elif group["checker"] == "device_nodes":
+            group["rule_label"] = "待评估的可写设备节点"
         else:
-            group["rule_label"] = "未纳入基线"
+            group["rule_label"] = "基线外核查项"
         if group["collapsed"]:
             group["count"] = len(group["findings"])
             group["findings"] = [
