@@ -173,6 +173,9 @@ def _inventory_errors(inventory: dict[str, object]) -> list[dict[str, str]]:
     return unique
 
 
+_LOCAL_ERROR_KINDS = frozenset({"policy_parse", "file_read"})
+
+
 def _error_findings(
     rules: list[ContentRule],
     errors: list[dict[str, str]],
@@ -181,6 +184,7 @@ def _error_findings(
     findings: list[Finding] = []
     for error in errors:
         message = error["message"] or "polkit 采集失败但未提供错误详情。"
+        local = error["kind"] in _LOCAL_ERROR_KINDS
         findings.append(
             Finding(
                 checker="polkit",
@@ -192,8 +196,10 @@ def _error_findings(
                     "path": error["path"] or None,
                     "issue": message,
                 },
-                status=Status.COLLECT_ERROR,
-                message="polkit 采集错误：%s" % message,
+                status=Status.NEED_REVIEW if local else Status.COLLECT_ERROR,
+                message=(
+                    "polkit 局部采集告警：%s" if local else "polkit 采集错误：%s"
+                ) % message,
             )
         )
     return findings
@@ -701,7 +707,11 @@ def check_polkit(
     if not applicable:
         return []
 
-    findings = _error_findings(applicable, _inventory_errors(inventory))
+    inventory_errors = _inventory_errors(inventory)
+    findings = _error_findings(applicable, inventory_errors)
+    collection_failed = any(
+        error["kind"] not in _LOCAL_ERROR_KINDS for error in inventory_errors
+    )
     actions = _actions(inventory)
     index = _rule_index(inventory)
     inventory_paths = list(index)
@@ -762,7 +772,7 @@ def check_polkit(
                     rule,
                     actions,
                     known_actions,
-                    collection_failed=bool(_inventory_errors(inventory)),
+                    collection_failed=collection_failed,
                     excluded_actions=duplicate_exec_actions,
                 )
             )

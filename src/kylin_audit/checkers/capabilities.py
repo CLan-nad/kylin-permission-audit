@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from kylin_audit.checkers.polkit import DANGEROUS_EXEC_BASENAMES
 from kylin_audit.checkers.utils import (
     actual_dict,
     baseline_dict,
@@ -78,7 +79,21 @@ def check_capabilities(
             actual_names = _capability_names(resource.capabilities)
             high_risk = sorted(actual_names & _HIGH_RISK_CAPABILITIES)
             actual = actual_dict(resource)
-            if high_risk:
+            basename = resource.path.rstrip("/").rsplit("/", 1)[-1].lower()
+            status = Status.NEED_REVIEW
+            if (
+                resource.kind == "file"
+                and resource.mode & 0o111
+                and actual_names
+                and basename in DANGEROUS_EXEC_BASENAMES
+            ):
+                status = Status.FAIL
+                actual["review_priority"] = "high"
+                message = (
+                    "通用命令 %s 带白名单外文件权能 %s；本地用户执行即获得该权能。"
+                    % (resource.path, ", ".join(sorted(actual_names)))
+                )
+            elif high_risk:
                 actual["review_priority"] = "high"
                 message = (
                     "【高优先级】文件权能不在白名单内且包含高风险权能："
@@ -96,7 +111,7 @@ def check_capabilities(
                     resource=resource.path,
                     baseline={},
                     actual=actual,
-                    status=Status.NEED_REVIEW,
+                    status=status,
                     message=message,
                 )
             )

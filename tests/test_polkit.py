@@ -431,7 +431,7 @@ def test_collect_error_becomes_collect_error_finding() -> None:
     assert "permission denied" in finding.message
 
 
-def test_rule_file_read_error_becomes_collect_error_finding() -> None:
+def test_rule_file_read_error_becomes_local_review_finding() -> None:
     path = "/etc/polkit-1/rules.d/50-test.rules"
     rule = _rule(
         "polkit_rule_files",
@@ -443,8 +443,33 @@ def test_rule_file_read_error_becomes_collect_error_finding() -> None:
         _inventory(rules=[_rule_entry(path, error="permission denied")]),
     )[0]
 
-    assert finding.status is Status.COLLECT_ERROR
+    assert finding.status is Status.NEED_REVIEW
+    assert finding.actual["kind"] == "file_read"
     assert finding.actual["path"] == path
+    assert "局部采集告警" in finding.message
+
+
+def test_policy_parse_error_becomes_local_review_finding() -> None:
+    path = "/usr/share/polkit-1/actions/broken.policy"
+    rule = _action_rule({"any": "auth_admin"})
+
+    finding = check_polkit(
+        [rule],
+        _inventory(
+            errors=[
+                {
+                    "kind": "policy_parse",
+                    "path": path,
+                    "message": "malformed XML",
+                }
+            ]
+        ),
+    )[0]
+
+    assert finding.status is Status.NEED_REVIEW
+    assert finding.actual["kind"] == "policy_parse"
+    assert finding.actual["path"] == path
+    assert "局部采集告警" in finding.message
 
 
 def test_ignores_non_polkit_rules() -> None:
@@ -582,6 +607,23 @@ def test_action_inventory_reports_collection_failure() -> None:
 
     assert finding.status is Status.NOT_APPLICABLE
     assert "COLLECT_ERROR" in finding.message
+
+
+def test_action_inventory_does_not_inherit_local_read_failure() -> None:
+    path = "/etc/polkit-1/rules.d/50-test.rules"
+    inventory = _inventory(
+        rules=[_rule_entry(path, error="permission denied")],
+    )
+
+    findings = check_polkit([_action_inventory_rule()], inventory)
+    finding = [
+        item for item in findings
+        if item.baseline.get("check") == "polkit_action_inventory"
+    ][0]
+
+    assert finding.status is Status.NOT_APPLICABLE
+    assert "COLLECT_ERROR" not in finding.message
+    assert "系统未提供任何 polkit action" in finding.message
 
 
 def _permissive_exec_rule(**params: object) -> ContentRule:

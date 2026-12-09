@@ -448,6 +448,7 @@ import sys
 SKIP_PATHS = {"/proc", "/sys", "/dev", "/run", "/sysroot"}
 BATCH_SIZE = 256
 failed = False
+emitted = 0
 
 
 def name_for_uid(uid):
@@ -471,7 +472,7 @@ def walk_errors(error):
 
 
 def emit_batch(paths):
-    global failed
+    global failed, emitted
     if not paths:
         return
     try:
@@ -520,6 +521,7 @@ def emit_batch(paths):
                 capabilities,
             )
         )
+        emitted += 1
 
 
 batch = []
@@ -544,7 +546,7 @@ for root, dirs, files in os.walk("/", topdown=True, onerror=walk_errors):
             emit_batch(batch)
             batch = []
 emit_batch(batch)
-sys.exit(1 if failed else 0)
+sys.exit(0 if emitted else (1 if failed else 0))
 """
 
 

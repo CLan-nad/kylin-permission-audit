@@ -5,6 +5,7 @@ import posixpath
 from kylin_audit.checkers.utils import (
     actual_dict,
     baseline_dict,
+    extra_bits_owner_only,
     join_messages,
     mode_specs_result,
     path_matches,
@@ -167,6 +168,17 @@ def check_dac(
                 elif _only_root_group_write(resource, expected_group, rule):
                     status = Status.PASS
                     messages.append("仅 root 属组拥有写权限，不构成普通用户新增写路径。")
+                elif (
+                    resource.owner == "root"
+                    and (not expected_owner or expected_owner == "root")
+                    and any(
+                        extra_bits_owner_only(resource.mode, spec.mode)
+                        for spec in rule.modes
+                        if spec.kind in {"any", resource.kind}
+                    )
+                ):
+                    status = Status.PASS
+                    messages.append("仅属主 root 多出权限位，不构成普通用户访问路径。")
                 else:
                     messages.append("权限位比基线宽松。")
                 if expected_owner and resource.owner != expected_owner:
@@ -175,6 +187,11 @@ def check_dac(
                 if expected_group and resource.group != expected_group:
                     if group_policy == "no_write" and (resource.mode & 0o022) == 0:
                         messages.append("属组不同于基线，但属组和其他用户均不可写。")
+                    elif (
+                        (resource.mode & 0o070) == 0
+                        and status in {Status.PASS, Status.STRICTER}
+                    ):
+                        messages.append("属组不同于基线，但属组无任何权限。")
                     else:
                         status = Status.FAIL
                         if group_policy == "no_write":

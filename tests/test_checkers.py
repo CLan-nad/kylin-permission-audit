@@ -1596,3 +1596,179 @@ def test_collect_ignores_non_systemd_content_rules() -> None:
     collect(RecordingRunner(), [], content_rules=[rule])
 
     assert SYSTEMD_COMMAND not in commands
+def test_device_group_context_identifies_service_only_group() -> None:
+    rule = _device_rule(
+        patterns=("/dev/dmmidi",),
+        group="audio",
+        modes=(ModeSpec("char", 0o660),),
+        selector={"paths": ["/dev/dmmidi"]},
+    )
+    resource = ActualResource(
+        "/dev/dmmidi",
+        "root",
+        "audio",
+        0o660,
+        "char",
+        attributes={"subsystem": "sound", "kernel": "dmmidi"},
+    )
+    account_context = {
+        "users": {"pulse": {"class": "service", "groups": ["audio"]}},
+        "groups": {"audio": {"members": ["pulse"]}},
+    }
+
+    finding = check_device_nodes([rule], [resource], account_context)[0]
+
+    assert finding.status is Status.PASS
+    assert "仅含系统服务账号" in finding.actual["group_context"]
+    assert "pulse" in finding.actual["group_context"]
+
+
+def test_device_group_context_reports_empty_and_interactive_members() -> None:
+    rule = _device_rule(
+        patterns=("/dev/btrfs-control",),
+        group="disk",
+        modes=(ModeSpec("char", 0o660),),
+        selector={"paths": ["/dev/btrfs-control"]},
+    )
+    resource = ActualResource(
+        "/dev/btrfs-control",
+        "root",
+        "disk",
+        0o660,
+        "char",
+        attributes={"subsystem": "misc", "kernel": "btrfs-control"},
+    )
+
+    empty = check_device_nodes(
+        [rule],
+        [resource],
+        {"users": {}, "groups": {"disk": {"members": []}}},
+    )[0]
+    interactive = check_device_nodes(
+        [rule],
+        [resource],
+        {
+            "users": {"cl": {"class": "admin", "groups": ["disk"]}},
+            "groups": {"disk": {"members": []}},
+        },
+    )[0]
+
+    assert "当前无成员" in empty.actual["group_context"]
+    assert "含普通登录账号" in interactive.actual["group_context"]
+    assert "cl" in interactive.actual["group_context"]
+
+
+def test_unbaselined_group_writable_device_carries_group_context() -> None:
+    rule = _device_rule()
+    resource = ActualResource(
+        "/dev/vendor-ctl",
+        "root",
+        "vendor",
+        0o620,
+        "char",
+        attributes={"subsystem": "vendor", "kernel": "vendor-ctl"},
+    )
+    account_context = {
+        "users": {"vendor-svc": {"class": "service", "groups": ["vendor"]}},
+        "groups": {"vendor": {"members": ["vendor-svc"]}},
+    }
+
+    finding = check_device_nodes([rule], [resource], account_context)[0]
+
+    assert finding.status is Status.NEED_REVIEW
+    assert "仅含系统服务账号" in finding.actual["group_context"]
+    assert "仅含系统服务账号" in finding.message
+
+def test_dac_ignores_group_mismatch_when_stricter_mode_hides_group() -> None:
+    rule = make_rule(
+        patterns=("/etc/ssl/private",),
+        group="ssl-cert",
+        modes=(ModeSpec("dir", 0o710),),
+    )
+    actual = [ActualResource("/etc/ssl/private", "root", "root", 0o700, "dir")]
+
+    finding = check_dac([rule], actual)[0]
+
+    assert finding.status is Status.STRICTER
+    assert "属组无任何权限" in finding.message
+
+
+def test_dac_owner_only_extra_bits_on_root_file_are_pass() -> None:
+    rule = make_rule(modes=(ModeSpec("file", 0o555),))
+    actual = [ActualResource("/usr/bin/test", "root", "root", 0o755, "file")]
+
+    finding = check_dac([rule], actual)[0]
+
+    assert finding.status is Status.PASS
+    assert "仅属主 root 多出权限位" in finding.message
+
+
+def test_suid_owner_only_extra_bits_on_root_binary_are_pass() -> None:
+    rule = make_rule(
+        id="suid-wall",
+        checker="suid_sgid",
+        sheet="SUID-SGID白名单",
+        patterns=("/usr/bin/wall",),
+        group="tty",
+        modes=(ModeSpec("file", 0o2555),),
+    )
+    actual = [ActualResource("/usr/bin/wall", "root", "tty", 0o2755, "file")]
+
+    finding = check_suid([rule], actual, "kylin")[0]
+
+    assert finding.status is Status.PASS
+    assert "仅属主 root 多出权限位" in finding.message
+
+
+def test_capability_general_purpose_command_outside_whitelist_is_fail() -> None:
+    actual = [
+        ActualResource(
+            "/usr/bin/find",
+            "root",
+            "root",
+            0o755,
+            "file",
+            ("cap_dac_override+ep",),
+        )
+    ]
+
+    finding = check_capabilities([], actual, "kylin")[0]
+
+    assert finding.status is Status.FAIL
+    assert "通用命令" in finding.message
+    assert finding.actual["review_priority"] == "high"
+
+
+def test_capability_non_general_binary_outside_whitelist_stays_review() -> None:
+    actual = [
+        ActualResource(
+            "/opt/vendor/helper",
+            "root",
+            "root",
+            0o755,
+            "file",
+            ("cap_net_admin+ep",),
+        )
+    ]
+
+    finding = check_capabilities([], actual, "kylin")[0]
+
+    assert finding.status is Status.NEED_REVIEW
+
+
+def test_device_active_virtual_terminal_owner_is_pass() -> None:
+    rule = _device_rule(
+        id="device_nodes-0001b",
+        patterns=("/dev/tty[0-9]*",),
+        selector={"paths": ["/dev/tty[0-9]*"]},
+        owner="root",
+        group="tty",
+        modes=(ModeSpec("char", 0o620),),
+    )
+    resource = ActualResource("/dev/tty7", "cl", "tty", 0o620, "char")
+    account_context = {"users": {}, "groups": {"tty": {"members": []}}}
+
+    finding = check_device_nodes([rule], [resource], account_context)[0]
+
+    assert finding.status is Status.PASS
+    assert "正常终端分配" in finding.message

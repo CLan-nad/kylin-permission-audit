@@ -1222,3 +1222,108 @@ def test_html_hides_polkit_inventory_notice_but_keeps_permission_failure(
 
     assert "inventory-notice-resource" not in html
     assert "permission-failure-resource" in html
+def _asset_finding(
+    path: str,
+    *,
+    checker: str = "suid_sgid",
+    status: str = "NEED_REVIEW",
+    gate_blocked: bool = False,
+) -> dict:
+    return {
+        "checker": checker,
+        "status": status,
+        "baseline": {},
+        "baseline_text": "未纳入基线",
+        "resource": path,
+        "actual": {},
+        "actual_text": "",
+        "message": "",
+        "message_text": "",
+        "impact_text": "",
+        "impact_label": "影响（本次判定）",
+        "gate_blocked": gate_blocked,
+    }
+
+
+def test_asset_findings_collapse_by_storage_scope_and_keep_samples() -> None:
+    findings = [
+        _asset_finding(f"/var/lib/docker/overlay2/{index}/merged/usr/bin/demo")
+        for index in range(22)
+    ]
+    findings.extend(
+        _asset_finding(f"/var/opt/kaiming/layers/{index}/bin/demo")
+        for index in range(13)
+    )
+    findings.extend(
+        _asset_finding(f"/home/cl/.backup/{index}/bin/demo")
+        for index in range(2)
+    )
+    findings.append(_asset_finding("/usr/local/bin/host-tool"))
+
+    groups = _build_risk_groups(findings)
+    by_scope = {
+        group["asset_scope"]: group
+        for group in groups
+        if group["asset_scope"]
+    }
+
+    assert set(by_scope) == {"container_image", "component_layer", "backup_asset"}
+    assert by_scope["container_image"]["count"] == 22
+    assert by_scope["component_layer"]["count"] == 13
+    assert by_scope["backup_asset"]["count"] == 2
+    assert len(by_scope["container_image"]["findings"]) == 1
+    assert by_scope["container_image"]["rule_label"] == "容器镜像层资产聚合"
+    summary = by_scope["container_image"]["findings"][0]
+    assert summary["resource"] == "容器镜像层资产（22 项）"
+    assert "命中：22 项" in summary["actual_text"]
+    assert "样本：" in summary["actual_text"]
+    assert "另有 17 项" in summary["actual_text"]
+    assert summary["actual_text"].count("/var/lib/docker/overlay2/") == 5
+    backup_summary = by_scope["backup_asset"]["findings"][0]
+    assert by_scope["backup_asset"]["rule_label"] == "备份资产聚合"
+    assert backup_summary["resource"] == "备份资产（2 项）"
+    host_group = next(group for group in groups if group["checker"] == "suid_sgid" and not group["asset_scope"])
+    assert host_group["count"] == 1
+    assert host_group["findings"][0]["resource"] == "/usr/local/bin/host-tool"
+
+
+def test_asset_aggregation_does_not_hide_gate_items() -> None:
+    findings = [
+        _asset_finding("/var/lib/docker/overlay2/demo/merged/usr/bin/demo"),
+        _asset_finding("/usr/bin/at", status="FAIL", gate_blocked=True),
+    ]
+
+    groups = _build_risk_groups(findings)
+    suid_groups = [group for group in groups if group["checker"] == "suid_sgid"]
+
+    assert len(suid_groups) == 2
+    assert {group["is_gate"] for group in suid_groups} == {True, False}
+    assert sum(group["count"] for group in suid_groups) == 2
+
+
+def test_actual_text_renders_cron_root_jobs_and_reviews() -> None:
+    text = _actual_text(
+        {
+            "root_jobs": 9,
+            "review_count": 1,
+            "reviews": ["/etc/cron.d/vhlg-pwn: /usr/bin/gcc -shared -o /tmp/x.so"],
+        }
+    )
+
+    assert "Root 任务：9" in text
+    assert "潜在风险：1 条" in text
+    assert "/etc/cron.d/vhlg-pwn" in text
+    assert "/usr/bin/gcc" in text
+
+
+def test_actual_text_renders_polkit_local_error_path_and_issue() -> None:
+    text = _actual_text(
+        {
+            "kind": "file_read",
+            "path": "/etc/polkit-1/rules.d/50-demo.rules",
+            "issue": "permission denied",
+        }
+    )
+
+    assert "路径：/etc/polkit-1/rules.d/50-demo.rules" in text
+    assert "问题：permission denied" in text

@@ -303,9 +303,46 @@ def _baseline_text(
     return "\n".join(lines) or "-"
 
 
+_ASSET_SCOPE_LABELS = {
+    "container_image": "容器镜像层资产",
+    "component_layer": "自研组件层资产",
+    "backup_asset": "备份资产",
+    "host": "当前宿主",
+}
+
+_ASSET_AGGREGATE_SCOPES = {"container_image", "component_layer", "backup_asset"}
+
+
+def _asset_scope(path: Any) -> str:
+    value = str(path or "")
+    if "/docker/overlay2/" in value:
+        return "container_image"
+    if "/var/opt/kaiming/layers/" in value:
+        return "component_layer"
+    if "/.backup/" in value:
+        return "backup_asset"
+    return "host"
+
+
 def _actual_text(actual: dict[str, Any]) -> str:
     if not actual:
         return "不存在"
+    if actual.get("asset_scope"):
+        scope = str(actual.get("asset_scope") or "host")
+        label = _ASSET_SCOPE_LABELS.get(scope, scope)
+        count = int(actual.get("count") or 0)
+        samples = [
+            str(item)
+            for item in (actual.get("samples") or [])
+            if str(item)
+        ][:5]
+        lines = [f"资产范围：{label}", f"命中：{count} 项"]
+        if samples:
+            lines.append("样本：")
+            lines.extend(samples)
+        if count > len(samples):
+            lines.append(f"...另有 {count - len(samples)} 项，完整证据保留在 result.json")
+        return chr(10).join(lines)
     if "action" in actual and "any" in actual:
         lines = []
         for field in ("any", "inactive", "active"):
@@ -386,6 +423,26 @@ def _actual_text(actual: dict[str, Any]) -> str:
         sc = actual.get("stricter_count", 0)
         if sc:
             lines.append(f"更严格：{sc} 个（权限比基线紧，不构成风险）")
+        return chr(10).join(lines)
+    if actual.get("kind") and actual.get("path") and actual.get("issue"):
+        return chr(10).join([
+            f"路径：{actual['path']}",
+            f"问题：{actual['issue']}",
+        ])
+    if "root_jobs" in actual and (
+        "reviews" in actual or "review_count" in actual or "problem_count" in actual
+    ):
+        reviews = [str(item) for item in (actual.get("reviews") or []) if str(item)]
+        problem_count = int(actual.get("problem_count") or 0)
+        review_count = int(actual.get("review_count") or len(reviews))
+        lines = [f"Root 任务：{int(actual.get('root_jobs') or 0)}"]
+        if problem_count:
+            lines.append(f"可判定问题：{problem_count} 条")
+        if review_count:
+            lines.append(f"潜在风险：{review_count} 条")
+        lines.extend(reviews[:5])
+        if review_count > 5:
+            lines.append(f"...另有 {review_count - 5} 条")
         return chr(10).join(lines)
     if "exists" in actual and "path" in actual:
         status = "存在" if actual.get("exists") else "不存在"
@@ -515,6 +572,9 @@ def _actual_text(actual: dict[str, Any]) -> str:
                 lines.append(f"属主：{owner}:{group}")
             if issue:
                 lines.append(f"问题：{issue}")
+            group_context = str(actual.get("group_context") or "").strip()
+            if group_context:
+                lines.append(group_context)
             return chr(10).join(lines)
         if field:
             return f"{field}：{issue or value or '-'}"
@@ -1061,6 +1121,41 @@ def _is_inventory_only_notice(finding: dict[str, Any]) -> bool:
     return key in _INVENTORY_ONLY_RULES
 
 
+def _asset_summary_finding(
+    checker: str,
+    scope: str,
+    findings: list[dict[str, Any]],
+) -> dict[str, Any]:
+    label = _ASSET_SCOPE_LABELS.get(scope, scope)
+    samples = [
+        str(finding.get("resource") or "")
+        for finding in findings
+        if finding.get("resource")
+    ][:5]
+    summary = dict(findings[0])
+    summary.update(
+        {
+            "resource": f"{label}（{len(findings)} 项）",
+            "baseline_text": summary.get("baseline_text") or "未纳入基线",
+            "actual_text": _actual_text(
+                {
+                    "asset_scope": scope,
+                    "count": len(findings),
+                    "samples": samples,
+                }
+            ),
+            "impact_text": (
+                "聚合展示同层资产，原始证据与门禁判定不变；"
+                "相关文件仍可能可执行，需确认所在层是否可达。"
+            ),
+            "impact_label": "影响（本次判定）",
+            "message_text": "同一资产范围内的未审批项已聚合展示。",
+            "gate_blocked": False,
+        }
+    )
+    return summary
+
+
 def _build_risk_groups(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     groups: dict[str, dict[str, Any]] = {}
     for finding in findings:
@@ -1068,7 +1163,21 @@ def _build_risk_groups(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
         baseline = finding.get("baseline") or {}
         baseline_id = str(baseline.get("id") or "")
         merged = checker in _MERGE_BY_CHECKER
-        group_key = checker if merged else checker + "|" + baseline_id
+        asset_scope = _asset_scope(finding.get("resource")) if merged else "host"
+        collapsed = bool(
+            merged
+            and finding.get("status") == "NEED_REVIEW"
+            and not finding.get("gate_blocked")
+            and asset_scope in _ASSET_AGGREGATE_SCOPES
+        )
+        if collapsed:
+            group_key = f"{checker}|asset|{asset_scope}"
+        elif merged and finding.get("gate_blocked"):
+            group_key = f"{checker}|gate"
+        elif merged:
+            group_key = f"{checker}|detail"
+        else:
+            group_key = checker + "|" + baseline_id
         group = groups.setdefault(
             group_key,
             {
@@ -1078,6 +1187,8 @@ def _build_risk_groups(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "findings": [],
                 "gate_count": 0,
                 "notice_count": 0,
+                "asset_scope": asset_scope if collapsed else "",
+                "collapsed": collapsed,
             },
         )
         group["findings"].append(finding)
@@ -1091,6 +1202,7 @@ def _build_risk_groups(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
         key=lambda group: (
             0 if group["gate_count"] else 1,
             group["checker"],
+            group["asset_scope"],
             group["baseline_id"],
         ),
     )
@@ -1111,6 +1223,17 @@ def _build_risk_groups(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
             group["rule_label"] = "采集异常"
         else:
             group["rule_label"] = "未纳入基线"
+        if group["collapsed"]:
+            group["count"] = len(group["findings"])
+            group["findings"] = [
+                _asset_summary_finding(
+                    group["checker"],
+                    group["asset_scope"],
+                    group["findings"],
+                )
+            ]
+            label = _ASSET_SCOPE_LABELS.get(group["asset_scope"], group["asset_scope"])
+            group["rule_label"] = f"{label}聚合"
     return ordered
 
 

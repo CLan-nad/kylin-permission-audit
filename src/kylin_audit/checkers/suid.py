@@ -3,6 +3,7 @@ from __future__ import annotations
 from kylin_audit.checkers.utils import (
     actual_dict,
     baseline_dict,
+    extra_bits_owner_only,
     join_messages,
     mode_specs_result,
     path_matches,
@@ -51,6 +52,16 @@ def _evaluate_candidate(
                 messages.append("符合 SUID/SGID 白名单。")
             elif status is Status.STRICTER:
                 messages.append("访问位比白名单更严格。")
+            elif (
+                resource.owner == "root"
+                and (not rule.owner or rule.owner == "root")
+                and any(
+                    extra_bits_owner_only(resource.mode, spec.mode)
+                    for spec in mode_specs
+                )
+            ):
+                status = Status.PASS
+                messages.append("仅属主 root 多出权限位，不构成普通用户提权路径。")
             else:
                 messages.append("访问位比白名单宽松。")
         else:

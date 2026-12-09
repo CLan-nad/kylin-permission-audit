@@ -291,8 +291,22 @@ def canonical_name(name):
     return name
 
 
+SAFE_DYNAMIC_FRAGMENTS = (
+    "$(basename $(cat /etc/X11/default-display-manager 2>/dev/null))",
+    "$(cat /etc/X11/default-display-manager 2>/dev/null)",
+    "$(id -u)",
+    "$(id -g)",
+)
+
+
 def has_dynamic(value):
-    return any(marker in value for marker in ("$", "%", "`"))
+    # These fixed, read-only probes are common in distribution units and
+    # cannot be influenced by a non-root user.  Strip only exact known-safe
+    # fragments; any remaining shell/variable/specifier syntax stays dynamic.
+    normalized = str(value)
+    for fragment in SAFE_DYNAMIC_FRAGMENTS:
+        normalized = normalized.replace(fragment, "")
+    return any(marker in normalized for marker in ("$", "%", "`"))
 
 
 def has_glob(value):

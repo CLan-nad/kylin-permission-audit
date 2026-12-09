@@ -1,31 +1,40 @@
 from kylin_audit.cli import _collection_finding, _command_checker
 from kylin_audit.collector.collect import (
+    CAPABILITY_COMMAND,
     CRON_COMMAND,
     POLKIT_COMMAND,
+    SUID_COMMAND,
     SYSTEMD_COMMAND,
 )
 from kylin_audit.models import Evidence, Status
 
 
-def test_collection_finding_marks_nonzero_output_as_error() -> None:
+def test_collection_finding_accepts_partial_suid_output() -> None:
     item = Evidence(
-        "find /",
+        SUID_COMMAND,
         1,
         "/usr/bin/sudo\troot\troot\t4755\n",
         "find: '/etc/kyexectl': Operation not permitted\n",
         10,
     )
 
-    finding = _collection_finding(item, "ubuntu")
+    assert _collection_finding(item, "ubuntu") is None
 
-    assert finding is not None
-    assert finding.status is Status.COLLECT_ERROR
-    assert "采集失败" in finding.message
-    assert "/etc/kyexectl" in finding.message
+
+def test_collection_finding_accepts_partial_capability_output() -> None:
+    item = Evidence(
+        CAPABILITY_COMMAND,
+        1,
+        "/usr/bin/find\troot\troot\t0755\tcap_dac_override+ep\n",
+        "getcap: permission denied\n",
+        10,
+    )
+
+    assert _collection_finding(item, "ubuntu") is None
 
 
 def test_collection_finding_marks_empty_output_as_error() -> None:
-    item = Evidence("find /", 2, "", "find failed\n", 10)
+    item = Evidence(SUID_COMMAND, 2, "", "find failed\n", 10)
 
     finding = _collection_finding(item, "ubuntu")
 
@@ -89,3 +98,18 @@ def test_collection_finding_labels_polkit_failure() -> None:
     assert finding.checker == "polkit"
     assert finding.resource == "polkit 策略与规则文件采集"
     assert finding.status is Status.COLLECT_ERROR
+
+def test_collection_finding_keeps_fatal_suid_error() -> None:
+    item = Evidence(
+        SUID_COMMAND,
+        2,
+        "/usr/bin/sudo\troot\troot\t4755\n",
+        "find: filesystem loop detected\n",
+        10,
+    )
+
+    finding = _collection_finding(item, "ubuntu")
+
+    assert finding is not None
+    assert finding.status is Status.COLLECT_ERROR
+    assert "退出码 2" in finding.message

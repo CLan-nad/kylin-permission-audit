@@ -112,6 +112,12 @@ def mode_specs_result(
     return Status.STRICTER
 
 
+def extra_bits_owner_only(actual: int, expected: int) -> bool:
+    """Return True when actual exceeds expected only in owner permission bits."""
+    extra = (actual & 0o7777) & ~(expected & 0o7777)
+    return bool(extra) and (extra & ~0o700) == 0
+
+
 def actual_dict(resource: ActualResource) -> dict[str, object]:
     return {
         "path": resource.path,

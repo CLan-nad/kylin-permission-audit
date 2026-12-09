@@ -124,9 +124,72 @@ def _writable_by_non_root(resource: ActualResource) -> bool:
     return False
 
 
+def _group_context_note(
+    resource: ActualResource,
+    account_context: dict[str, object] | None,
+) -> str:
+    group_name = str(resource.group or "")
+    if not group_name or group_name == "root" or not resource.mode & 0o020:
+        return ""
+    if not isinstance(account_context, dict):
+        return ""
+    users = account_context.get("users")
+    groups = account_context.get("groups")
+    if not isinstance(users, dict) or not isinstance(groups, dict):
+        return ""
+
+    group_info = groups.get(group_name)
+    known = isinstance(group_info, dict)
+    members: set[str] = set()
+    if known:
+        raw_members = group_info.get("members") or []
+        if isinstance(raw_members, list):
+            members.update(str(member) for member in raw_members)
+    for member, user_info in users.items():
+        if not isinstance(user_info, dict):
+            continue
+        user_groups = user_info.get("groups") or []
+        if isinstance(user_groups, list) and group_name in user_groups:
+            members.add(str(member))
+
+    if not known and not members:
+        return f"属组 {group_name} 的成员信息未采集，无法确认是否含普通用户。"
+    if not members:
+        return f"属组 {group_name} 当前无成员。"
+
+    ordinary: list[str] = []
+    service: list[str] = []
+    unknown: list[str] = []
+    for member in sorted(members):
+        info = users.get(member)
+        role = str(info.get("class") or "") if isinstance(info, dict) else ""
+        if role in {"admin", "interactive_unprivileged"}:
+            ordinary.append(member)
+        elif role in {"root", "service"}:
+            service.append(member)
+        else:
+            unknown.append(member)
+
+    if ordinary:
+        extra = f"；另有服务账号 {'、'.join(service[:3])}" if service else ""
+        return f"属组 {group_name} 含普通登录账号：{'、'.join(ordinary[:3])}{extra}。"
+    if service:
+        return f"属组 {group_name} 仅含系统服务账号：{'、'.join(service[:3])}。"
+    return f"属组 {group_name} 含未识别账号：{'、'.join(unknown[:3])}。"
+
+
+def _group_has_no_ordinary_members(
+    resource: ActualResource,
+    account_context: dict[str, object] | None,
+) -> bool:
+    note = _group_context_note(resource, account_context)
+    return "当前无成员" in note or "仅含系统服务账号" in note
+
+
 def check_device_nodes(
     rules: list[BaselineRule],
     actual_resources: list[ActualResource],
+    account_context: dict[str, object] | None = None,
 ) -> list[Finding]:
     findings: list[Finding] = []
     for resource in actual_resources:
@@ -140,15 +203,22 @@ def check_device_nodes(
                 continue
             if not _writable_by_non_root(resource):
                 continue
+            actual = actual_dict(resource)
+            group_context = _group_context_note(resource, account_context)
+            if group_context:
+                actual["group_context"] = group_context
+            message = "未纳入设备节点基线；当前权限允许非 root 写入。"
+            if group_context:
+                message += " " + group_context
             findings.append(
                 Finding(
                     checker="device_nodes",
                     reference="common",
                     resource=resource.path,
                     baseline={},
-                    actual=actual_dict(resource),
+                    actual=actual,
                     status=Status.NEED_REVIEW,
-                    message="未纳入设备节点基线；当前权限允许非 root 写入。",
+                    message=message,
                 )
             )
             continue
@@ -164,12 +234,31 @@ def check_device_nodes(
         else:
             messages.append("权限位比基线宽松。")
 
+        active_vt_owner = (
+            path_matches(resource.path, ("/dev/tty[0-9]*",))
+            and resource.kind == "char"
+            and resource.mode == 0o620
+            and resource.group == "tty"
+            and resource.owner != "root"
+            and any(
+                spec.kind in {"any", "char"}
+                and (spec.mode & 0o7777) == 0o620
+                for spec in rule.modes
+            )
+            and _group_has_no_ordinary_members(resource, account_context)
+        )
+        if active_vt_owner:
+            status = Status.PASS
+            messages = [
+                "虚拟终端属主为当前登录会话用户，属组 tty 无普通成员，属正常终端分配。"
+            ]
+
         owner_matches = not rule.owner or resource.owner == rule.owner
         group_matches = not rule.group or resource.group == rule.group
-        if not owner_matches:
+        if not owner_matches and not active_vt_owner:
             status = Status.FAIL
             messages.append("属主不符合基线。")
-        if rule.group and not group_matches:
+        if rule.group and not group_matches and not active_vt_owner:
             if (
                 owner_matches
                 and resource.group == "root"
@@ -218,13 +307,18 @@ def check_device_nodes(
             )
         if status is not Status.PASS:
             messages = [message for message in messages if message != "符合基线。"]
+        actual = actual_dict(resource)
+        group_context = _group_context_note(resource, account_context)
+        if group_context:
+            messages.append(group_context)
+            actual["group_context"] = group_context
         findings.append(
             Finding(
                 checker="device_nodes",
                 reference=rule.reference,
                 resource=resource.path,
                 baseline=baseline_dict(rule),
-                actual=actual_dict(resource),
+                actual=actual,
                 status=status,
                 message=join_messages(messages),
             )

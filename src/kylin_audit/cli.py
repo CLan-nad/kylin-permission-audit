@@ -160,6 +160,18 @@ def _command_checker(command: str) -> str:
     return command.split(None, 1)[0] if command else "unknown"
 
 
+_PARTIAL_ASSET_CHECKERS = {"suid_sgid", "capabilities"}
+
+
+def _has_usable_asset_output(checker: str, stdout: str) -> bool:
+    """Recognize valid partial output from whole-filesystem asset scans."""
+    field_count = 4 if checker == "suid_sgid" else 5
+    for line in stdout.splitlines():
+        if line.count("\t") + 1 >= field_count:
+            return True
+    return False
+
+
 _COLLECTION_RESOURCE_LABELS = {
     "system": "系统信息采集",
     "dac": "文件属主与权限位采集",
@@ -177,6 +189,15 @@ def _collection_finding(item, reference: str) -> Finding | None:
     if item.exit_code == 0:
         return None
     checker = _command_checker(item.command)
+    if (
+        checker in _PARTIAL_ASSET_CHECKERS
+        and item.exit_code == 1
+        and _has_usable_asset_output(checker, item.stdout)
+    ):
+        # Whole-filesystem find/getcap runs can hit isolated unreadable paths
+        # while returning otherwise complete evidence.  The stderr remains in
+        # evidence.json.gz, but this is not a global collection failure.
+        return None
     detail = item.stderr.strip() or "命令未提供错误详情。"
     status = Status.COLLECT_ERROR
     message = f"采集失败（退出码 {item.exit_code}）：{detail}"
@@ -386,7 +407,11 @@ def scan(
         )
     )
     findings.extend(
-        check_device_nodes(grouped_rules["device_nodes"], actual["device_nodes"])
+        check_device_nodes(
+            grouped_rules["device_nodes"],
+            actual["device_nodes"],
+            account_context,
+        )
     )
     findings.extend(check_udev(grouped_rules["udev"], actual["udev"]))
     findings.extend(
