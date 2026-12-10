@@ -24,10 +24,13 @@ def _hop(
     kind: str = "file",
     uid: int | None = 0,
     mode: int | None = 0o755,
+    gid: int | None = None,
 ) -> dict:
     result = {"path": path, "type": kind}
     if uid is not None:
         result["uid"] = uid
+    if gid is not None:
+        result["gid"] = gid
     if mode is not None:
         result["mode"] = mode
     return result
@@ -225,6 +228,82 @@ def test_cron_environment_flags_writable_path_directory() -> None:
 
     assert findings[0].status is Status.FAIL
     assert any("PATH 目录" in problem for problem in findings[0].actual["problems"])
+
+
+def test_cron_exec_chain_ignores_user_crontab() -> None:
+    entry = _entry(
+        "/var/spool/cron/crontabs/alice",
+        kind="user_crontab",
+        chain=[
+            _hop(
+                "/var/spool/cron/crontabs/alice",
+                uid=1000,
+                mode=0o600,
+            )
+        ],
+        jobs=[
+            {
+                "user": "alice",
+                "identifier": "/home/alice/bin/job",
+                "command": "/home/alice/bin/job",
+                "kind": "user_crontab",
+            }
+        ],
+    )
+
+    findings = check_cron(
+        [_rule("cron_exec_chain")],
+        {"files": [entry], "path_dirs": [], "errors": []},
+    )
+
+    assert findings[0].status is Status.NOT_APPLICABLE
+
+
+def test_cron_environment_ignores_user_crontab_path() -> None:
+    entry = _entry(
+        "/var/spool/cron/crontabs/alice",
+        kind="user_crontab",
+        chain=[
+            _hop(
+                "/var/spool/cron/crontabs/alice",
+                uid=1000,
+                mode=0o600,
+            )
+        ],
+        env={"PATH": "/home/alice/bin"},
+    )
+
+    findings = check_cron(
+        [_rule("cron_environment")],
+        {"files": [entry], "path_dirs": [], "errors": []},
+    )
+
+    assert findings[0].status is Status.NOT_APPLICABLE
+
+
+def test_cron_root_group_write_is_not_a_root_escalation_path() -> None:
+    entry = _entry(
+        "/etc/cron.d/job",
+        chain=[
+            _hop("/etc/cron.d/job", uid=0, mode=0o664, gid=0),
+        ],
+        jobs=[
+            {
+                "user": "root",
+                "identifier": "/bin/true",
+                "command": "/bin/true",
+                "kind": "cron_d",
+            }
+        ],
+    )
+
+    findings = check_cron(
+        [_rule("cron_exec_chain")],
+        {"files": [entry], "path_dirs": [], "errors": []},
+    )
+
+    assert findings[0].status is Status.PASS
+    assert findings[0].actual["problems"] == []
 
 
 def test_cron_environment_flags_dynamic_loader_variable() -> None:

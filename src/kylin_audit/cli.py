@@ -359,6 +359,12 @@ def scan(
         )
 
     system_info = parse_system_info(system_evidence.stdout)
+    uid = system_info.get("uid")
+    if uid is not None and str(uid) != "0":
+        click.echo(
+            "警告：当前采集进程不是 root，部分路径可能无法读取，"
+            "报告可能不完整；门禁结论仍按已采集证据判断。"
+        )
     try:
         resolved = resolve_profile(profile, system_info, loaded.profiles)
     except (ProfileDetectionError, ValueError) as exc:
@@ -516,11 +522,17 @@ def gate(result: str) -> None:
 def report(result: str, output_format: str, output: str | None) -> None:
     """Regenerate a report from an existing JSON result."""
     source = Path(result)
+    payload = read_json(source)
     full_source = source.with_name("result.full.json.gz")
     if full_source.exists() and full_source != source:
-        click.echo(f"Using full result: {full_source}")
-        source = full_source
-    payload = read_json(source)
+        full_payload = read_json(full_source)
+        if full_payload.get("scan_time") == payload.get("scan_time"):
+            click.echo(f"Using full result: {full_source}")
+            payload = full_payload
+        else:
+            click.echo(
+                "忽略旧的 result.full.json.gz：scan_time 与 result.json 不一致。"
+            )
     # Re-evaluate the gate so regenerated reports never show a stale policy
     # decision after gate rules change.
     findings = payload.get("findings")

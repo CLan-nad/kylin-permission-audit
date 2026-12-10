@@ -7,7 +7,7 @@ blocking only when the audited object exists, its actual permission is known,
 and a confirmed non-root login subject can access it (or every local account
 can through other-write).
 
-Policy ``direct-privilege-v6``:
+Policy ``direct-privilege-v7``:
 
 * DAC and systemd findings must involve a path/field writable by a non-root
   login account (including sudo/wheel accounts) or by every local account
@@ -30,6 +30,11 @@ Policy ``direct-privilege-v6``:
   Dedicated helpers and non-executable repository objects are not blocked.
 * shared object files (``*.so`` and versioned variants) are not gate blockers:
   writability alone does not prove that a privileged process loads the library.
+  Loader configuration such as ``ld.so.preload`` is not a shared object and
+  remains gate-relevant.
+* SUID/SGID files block when an ordinary user controls the file through
+  ownership or write permission.  An unapproved but root-owned, non-writable
+  SUID/SGID binary remains a review signal, not an automatic blocker.
 * Other FAIL findings remain valuable review signals and are intentionally not
   promoted to the binary gate.
 """
@@ -37,23 +42,35 @@ Policy ``direct-privilege-v6``:
 from typing import Any
 
 from kylin_audit.checkers.polkit import DANGEROUS_EXEC_BASENAMES as GENERAL_PURPOSE_COMMANDS
+from kylin_audit.checkers.utils import is_shared_object_path
 
 DIRECT_PRIVILEGE_ALLOWLIST = {
     # DAC: writable privileged paths
+    ("dac", "dac-0004"),
+    ("dac", "dac-0005"),
     ("dac", "dac-0006"),
     ("dac", "dac-0007"),
+    ("dac", "dac-0010"),
     ("dac", "dac-0011"),
+    ("dac", "dac-0012"),
     ("dac", "dac-0014"),
     ("dac", "dac-0015"),
     ("dac", "dac-0016"),
     ("dac", "dac-0018"),
+    ("dac", "dac-0021"),
     ("dac", "dac-0024"),
     ("dac", "dac-0025"),
     ("dac", "dac-0026"),
     ("dac", "dac-0027"),
     ("dac", "dac-0028"),
+    ("dac", "dac-0029"),
+    ("dac", "dac-0031"),
+    ("dac", "dac-0032"),
     ("dac", "dac-0033"),
+    ("dac", "dac-0034"),
+    ("dac", "dac-0036"),
     ("dac", "dac-0060"),
+    ("dac", "dac-0065"),
     # systemd: root service Exec*/EnvironmentFile writable
     ("systemd_service", "systemd-0001"),
     ("systemd_service", "systemd-0002"),
@@ -63,7 +80,8 @@ DIRECT_PRIVILEGE_ALLOWLIST = {
     ("cron", "cron-0002"),
     ("cron", "cron-0003"),
     # udev: external program replaceable
-    ("udev", "udev-0001"),
+    ("udev", "udev-0003"),
+    ("udev", "udev-0004"),
 }
 
 # systemd-0004 covers EnvironmentFile and WorkingDirectory.  WorkingDirectory
@@ -157,6 +175,22 @@ def _group_contains_unprivileged(
         if _is_interactive_unprivileged(user_info):
             return True
     return False
+
+
+def _suid_has_direct_write_path(
+    actual: dict[str, Any],
+    account_context: dict[str, Any] | None,
+) -> bool:
+    """Return True when a SUID/SGID object is controlled by an ordinary user."""
+    try:
+        mode = int(str(actual.get("mode") or ""), 8)
+    except (TypeError, ValueError):
+        return False
+    if not mode & 0o6000:
+        return False
+    if _owner_is_nonroot_login(actual.get("owner"), account_context):
+        return True
+    return _is_sensitive_write(actual, account_context)
 
 
 def _is_sensitive_write(
@@ -275,7 +309,7 @@ def evaluate_gate(
         if isinstance(f, dict) and (
             f.get("status") == "FAIL"
             or (
-                f.get("checker") == "capabilities"
+                f.get("checker") in {"capabilities", "suid_sgid"}
                 and f.get("status") == "NEED_REVIEW"
             )
         )
@@ -292,7 +326,17 @@ def evaluate_gate(
         audited_path = str(
             actual.get("path") or finding.get("resource") or ""
         )
-        if _is_shared_library_path(audited_path):
+        if is_shared_object_path(audited_path):
+            continue
+
+        if checker == "suid_sgid":
+            if _suid_has_direct_write_path(actual, account_context):
+                reasons.append({
+                    "checker": checker,
+                    "rule": baseline_id,
+                    "resource": str(finding.get("resource") or ""),
+                    "explanation": "SUID/SGID 文件可被普通用户控制，存在直接替换后以特权身份执行的路径。",
+                })
             continue
 
         # polkit action defaults are judged by the actual authorization value,
@@ -373,7 +417,7 @@ def evaluate_gate(
 
     return {
         "decision": "FAIL" if reasons else "PASS",
-        "policy_version": "direct-privilege-v6",
+        "policy_version": "direct-privilege-v7",
         "reason_count": len(reasons),
         "reasons": reasons[:50],
         "truncated": len(reasons) > 50,

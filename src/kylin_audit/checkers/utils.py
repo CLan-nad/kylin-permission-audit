@@ -1,11 +1,24 @@
 from __future__ import annotations
 
+import posixpath
 import re
 
 from collections.abc import Iterable
 from fnmatch import fnmatchcase
 
 from kylin_audit.models import ActualResource, BaselineRule, ModeSpec, Status
+
+
+_SHARED_OBJECT_NAME = re.compile(r"\.so(?:\.\d+)*$")
+
+
+def is_shared_object_path(path: str) -> bool:
+    """Return True only for real shared-library filenames.
+
+    ``ld.so.preload`` and ``ld.so.conf`` contain ``.so.`` but are loader
+    configuration files, not shared objects.  They must remain gate-relevant.
+    """
+    return bool(_SHARED_OBJECT_NAME.search(posixpath.basename(path)))
 
 
 def path_matches(path: str, patterns: tuple[str, ...]) -> bool:

@@ -100,6 +100,83 @@ def test_dac_writable_shared_library_is_not_gated() -> None:
     assert result["decision"] == "PASS"
 
 
+def test_loader_configuration_is_gated() -> None:
+    finding = _finding("dac", "dac-0007", {
+        "path": "/etc/ld.so.preload",
+        "owner": "root", "group": "root", "mode": "0666",
+    })
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+    assert result["decision"] == "FAIL"
+    assert result["reasons"][0]["rule"] == "dac-0007"
+
+
+def test_udev_external_program_rules_are_gated() -> None:
+    for rule in ("udev-0003", "udev-0004"):
+        finding = _finding("udev", rule, {
+            "path": "/etc/udev/rules.d/99-vendor.rules",
+            "owner": "root", "group": "root", "mode": "0666",
+        })
+        result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+        assert result["decision"] == "FAIL"
+        assert result["reasons"][0]["rule"] == rule
+
+
+def test_udev_uaccess_rule_is_not_gated() -> None:
+    finding = _finding("udev", "udev-0001", {
+        "path": "/etc/udev/rules.d/99-vendor.rules",
+        "owner": "root", "group": "root", "mode": "0666",
+    })
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+    assert result["decision"] == "PASS"
+
+
+def test_high_value_dac_rules_are_gated() -> None:
+    for rule in (
+        "dac-0004", "dac-0005", "dac-0010", "dac-0012", "dac-0021",
+        "dac-0029", "dac-0031", "dac-0032", "dac-0034", "dac-0036",
+        "dac-0065",
+    ):
+        finding = _finding("dac", rule, {
+            "owner": "root", "group": "root", "mode": "0666",
+        })
+        result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+        assert result["decision"] == "FAIL", rule
+        assert result["reasons"][0]["rule"] == rule
+
+
+def test_suid_writable_by_ordinary_user_is_gated() -> None:
+    finding = _finding("suid_sgid", "suid_sgid-0024", {
+        "path": "/usr/bin/passwd",
+        "owner": "alice", "group": "root", "mode": "4755",
+    })
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+    assert result["decision"] == "FAIL"
+
+
+def test_suid_world_writable_is_gated() -> None:
+    finding = _finding("suid_sgid", "suid_sgid-0024", {
+        "path": "/usr/bin/passwd",
+        "owner": "root", "group": "root", "mode": "4777",
+    })
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+    assert result["decision"] == "FAIL"
+
+
+def test_unapproved_suid_without_write_path_is_not_gated() -> None:
+    finding = _finding("suid_sgid", "suid_sgid-0024", {
+        "path": "/opt/vendor/helper",
+        "owner": "root", "group": "root", "mode": "4755",
+    }, status="NEED_REVIEW")
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+    assert result["decision"] == "PASS"
+
+
+def test_collection_error_does_not_fail_gate() -> None:
+    finding = _finding("polkit", "polkit-0001", {"kind": "pkaction"}, "COLLECT_ERROR")
+    result = evaluate_gate([finding], ACCOUNT_CONTEXT)
+    assert result["decision"] == "PASS"
+
+
 def test_systemd_non_root_service_is_not_gated() -> None:
     finding = _finding("systemd_service", "systemd-0001", {
         "root": False,
@@ -237,7 +314,7 @@ def test_polkit_rule_file_failure_without_action_defaults_is_not_gated() -> None
 def test_gate_reports_policy_version() -> None:
     result = evaluate_gate([], ACCOUNT_CONTEXT)
     assert result["decision"] == "PASS"
-    assert result["policy_version"] == "direct-privilege-v6"
+    assert result["policy_version"] == "direct-privilege-v7"
 
 
 def test_dac_owner_nologin_user_is_not_gated() -> None:

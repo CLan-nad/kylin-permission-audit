@@ -7,7 +7,12 @@ from kylin_audit.checkers.dac import check_dac
 from kylin_audit.checkers.device_nodes import check_device_nodes, selector_matches
 from kylin_audit.checkers.suid import check_suid
 from kylin_audit.checkers.udev import check_udev
-from kylin_audit.checkers.utils import mode_result, mode_specs_result, path_matches
+from kylin_audit.checkers.utils import (
+    is_shared_object_path,
+    mode_result,
+    mode_specs_result,
+    path_matches,
+)
 from kylin_audit.models import (
     ActualResource,
     BaselineRule,
@@ -593,6 +598,27 @@ def test_dac_link_alias_kept_when_target_is_outside_rule() -> None:
     assert findings[0].resource == "/usr/lib/libdemo.so.1"
     assert findings[0].status is Status.NEED_REVIEW
     assert "共享库可能被特权进程加载" in findings[0].message
+
+
+def test_shared_object_detection_excludes_loader_configuration() -> None:
+    assert is_shared_object_path("/usr/lib/libdemo.so")
+    assert is_shared_object_path("/usr/lib/libdemo.so.1")
+    assert is_shared_object_path("/usr/lib/libdemo.so.1.2.3")
+    assert not is_shared_object_path("/etc/ld.so.preload")
+    assert not is_shared_object_path("/etc/ld.so.conf")
+    assert not is_shared_object_path("/etc/ld.so.cache")
+
+
+def test_dac_loader_configuration_is_not_downgraded_to_shared_object_review() -> None:
+    rule = make_rule(patterns=("/etc/ld.so.preload",))
+    actual = [
+        ActualResource("/etc/ld.so.preload", "root", "root", 0o666, "file")
+    ]
+
+    finding = check_dac([rule], actual)[0]
+
+    assert finding.status is Status.FAIL
+    assert "共享库可能被特权进程加载" not in finding.message
 
 
 def test_dac_non_shared_object_deviation_remains_fail() -> None:

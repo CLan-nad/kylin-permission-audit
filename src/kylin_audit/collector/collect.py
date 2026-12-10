@@ -620,12 +620,18 @@ def collect(
         heartbeat_thread.start()
         try:
             item = runner.run(command, input_text=input_text)
-        except Exception:
+        except Exception as exc:
             stopped.set()
             heartbeat_thread.join(timeout=1.0)
             elapsed = time.monotonic() - started
             report(f"{prefix} {label}失败，耗时 {elapsed:.1f} 秒")
-            raise
+            return Evidence(
+                command=command,
+                exit_code=124,
+                stdout="",
+                stderr=f"采集超时或执行失败：{exc}",
+                duration_ms=int(elapsed * 1000),
+            )
 
         stopped.set()
         heartbeat_thread.join(timeout=1.0)

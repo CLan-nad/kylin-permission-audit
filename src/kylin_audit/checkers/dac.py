@@ -6,6 +6,7 @@ from kylin_audit.checkers.utils import (
     actual_dict,
     baseline_dict,
     extra_bits_owner_only,
+    is_shared_object_path,
     join_messages,
     mode_specs_result,
     path_matches,
@@ -51,11 +52,6 @@ def _link_target_checked_by_rule(
         current_path = resolved
         current = target_resource
     return current_path != path and path_matches(current_path, rule.patterns)
-
-
-def _is_shared_object(path: str) -> bool:
-    name = posixpath.basename(path)
-    return name.endswith(".so") or ".so." in name
 
 
 def _managed_target(
@@ -202,7 +198,7 @@ def check_dac(
                             messages.append("属组不符合基线。")
             if status is Status.FAIL:
                 messages = [message for message in messages if message != "符合基线。"]
-                if _is_shared_object(path):
+                if is_shared_object_path(path):
                     status = Status.NEED_REVIEW
                     messages.append(
                         "共享库可能被特权进程加载，实际加载关系未确认，按潜在风险处理。"

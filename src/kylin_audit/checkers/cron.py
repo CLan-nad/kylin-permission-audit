@@ -84,6 +84,13 @@ def _chain(entry: dict[str, Any]) -> list[dict[str, Any]]:
     return _as_chain(entry.get("chain"))
 
 
+def _root_controlled(entry: dict[str, Any]) -> bool:
+    """Return True for cron files whose jobs execute as root."""
+    if entry.get("kind") != "user_crontab":
+        return True
+    return posixpath.basename(str(entry.get("path") or "")) == "root"
+
+
 def _exists(entry: dict[str, Any]) -> bool:
     chain = _chain(entry)
     return bool(chain) and chain[-1].get("type") == "file"
@@ -112,8 +119,10 @@ def _chain_problems(chain: list[dict[str, Any]]) -> list[str]:
         if kind not in {"file", "dir"}:
             continue
         mode = _mode(hop.get("mode"))
-        if mode & 0o022:
-            problems.append("%s 权限 %04o 组或其他用户可写" % (path, mode))
+        if mode & 0o002:
+            problems.append("%s 权限 %04o 其他用户可写" % (path, mode))
+        elif mode & 0o020 and hop.get("gid") != 0:
+            problems.append("%s 权限 %04o 属组可写" % (path, mode))
     return problems
 
 
@@ -238,7 +247,9 @@ def _error_findings(
 
 
 def _check_exec_chain(rule: ContentRule, files: list[dict[str, Any]]) -> Finding:
-    existing = [entry for entry in files if _exists(entry)]
+    existing = [
+        entry for entry in files if _exists(entry) and _root_controlled(entry)
+    ]
     if not existing:
         return _finding(
             rule,
@@ -393,7 +404,9 @@ def _check_environment(
     files: list[dict[str, Any]],
     path_dirs: list[dict[str, Any]],
 ) -> Finding:
-    existing = [entry for entry in files if _exists(entry)]
+    existing = [
+        entry for entry in files if _exists(entry) and _root_controlled(entry)
+    ]
     if not existing:
         return _finding(
             rule,
