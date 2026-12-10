@@ -47,8 +47,8 @@ _KIND_LABELS = {
 _UDEV_DIRECTIVE_REQUIREMENTS = {
     "TAG+=uaccess": "仅授权设备可应用 uaccess 标签",
     "RUN{builtin}+=uaccess": "uaccess 内建项不得被替换或放宽",
-    "RUN+=external": "外部程序及其依赖必须仅 root 可写",
-    "IMPORT{program}=external": "外部程序及其依赖必须仅 root 可写",
+    "RUN+=external": "RUN+= 引用的外部程序及其依赖必须仅 root 可写",
+    "IMPORT{program}=external": "IMPORT{program} 引用的外部程序及其依赖必须仅 root 可写",
 }
 
 _STATUS_ORDER = {
@@ -241,7 +241,7 @@ def _baseline_text(
             for directive in directive_items:
                 requirement = _UDEV_DIRECTIVE_REQUIREMENTS.get(directive)
                 if requirement:
-                    lines.append(f"{requirement}（{directive}）")
+                    lines.append(requirement)
                 else:
                     lines.append(f"指令：{directive}")
         else:
@@ -338,6 +338,29 @@ def _actual_text(actual: dict[str, Any]) -> str:
             lines.extend(samples)
         if count > len(samples):
             lines.append(f"...另有 {count - len(samples)} 项，完整证据保留在 result.json")
+        return chr(10).join(lines)
+    if "issues" in actual and (
+        actual.get("path") or "checked_count" in actual
+    ):
+        issues = actual.get("issues") or []
+        if not issues:
+            checked = int(actual.get("checked_count") or 0)
+            files = int(actual.get("file_count") or 0)
+            return f"已核查 {checked} 条 udev 指令，涉及 {files} 个规则文件，未发现可替换的外部程序。"
+        lines: list[str] = []
+        for item in issues[:30]:
+            if not isinstance(item, dict):
+                continue
+            line = str(item.get("line") or "").strip()
+            directive = str(item.get("directive") or "").strip()
+            problem = str(item.get("problem") or "").strip()
+            if directive:
+                prefix = f"第 {line} 行：" if line else ""
+                lines.append(prefix + directive)
+            if problem:
+                lines.append("问题：" + problem)
+        if len(issues) > 30:
+            lines.append(f"...另有 {len(issues) - 30} 条，完整证据保留在 result.json")
         return chr(10).join(lines)
     if "action" in actual and "any" in actual:
         lines = []
@@ -1283,7 +1306,7 @@ def _build_risk_groups(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
         ),
     )
     for index, group in enumerate(ordered, start=1):
-        group["group_id"] = f"R{index:02d}"
+        group["group_id"] = f"R{index:02d}" if group["gate_count"] else ""
         group["is_gate"] = group["gate_count"] > 0
         group["label"] = "门禁阻断" if group["is_gate"] else "风险提示"
         group["badge_class"] = "gate" if group["is_gate"] else "notice"

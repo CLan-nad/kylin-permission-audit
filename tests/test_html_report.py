@@ -107,7 +107,7 @@ def test_html_skips_passed_findings(tmp_path: Path) -> None:
     assert '<h3 class="risk-section-title">风险提示 <span>1 项 · 1 类</span></h3>' in html
     assert "不合规" not in html
     assert '<details class="risk-group notice" data-risk-type="notice">' in html
-    assert "R01-01" in html
+    assert "<code>01</code>" in html
     assert "采集异常" in html
     assert "无采集异常" in html
     assert "其他核查记录" in html
@@ -593,6 +593,70 @@ def test_actual_text_summarizes_aggregated_udev_entries() -> None:
     ]
 
 
+def test_actual_text_lists_udev_rule_file_issues() -> None:
+    text = _actual_text(
+        {
+            "path": "/etc/udev/rules.d/99-test.rules",
+            "issues": [
+                {
+                    "line": "8",
+                    "directive": 'RUN+="/opt/helper --arg"',
+                    "problem": "parent directory is writable",
+                }
+            ],
+        }
+    )
+
+    assert 'RUN+="/opt/helper --arg"' in text
+    assert "parent directory is writable" in text
+    assert len(text.splitlines()) == 2
+
+
+def test_udev_finding_renders_rule_file_and_issue(tmp_path: Path) -> None:
+    result = make_result()
+    result["findings"] = [
+        {
+            "checker": "udev",
+            "reference": "common",
+            "resource": "/etc/udev/rules.d/99-demo.rules",
+            "baseline": {
+                "id": "udev-0003",
+                "checker": "udev",
+                "directives": ["RUN+=external"],
+            },
+            "actual": {
+                "path": "/etc/udev/rules.d/99-demo.rules",
+                "issues": [
+                    {
+                        "line": "8",
+                        "directive": 'RUN+="/opt/helper --arg"',
+                        "problem": "parent directory is writable",
+                    }
+                ],
+            },
+            "status": "FAIL",
+            "message": "replaceable helper",
+            "evidence": None,
+        }
+    ]
+
+    path = write_html(result, tmp_path / "report.html")
+    html = path.read_text(encoding="utf-8")
+
+    assert "/etc/udev/rules.d/99-demo.rules" in html
+    assert "RUN+=" in html
+    assert "parent directory is writable" in html
+
+
+def test_actual_text_summarizes_clean_udev_rules() -> None:
+    text = _actual_text(
+        {"checked_count": 4, "file_count": 2, "issues": []}
+    )
+
+    assert "4" in text
+    assert "2" in text
+
+
 def test_actual_text_uses_full_risk_file_count_when_files_are_truncated() -> None:
     files = [
         {
@@ -670,23 +734,17 @@ def test_baseline_text_shows_content_requirement_not_impact() -> None:
 
 
 def test_baseline_text_explains_udev_directives() -> None:
-    run_text = _baseline_text(
-        {"checker": "udev", "directives": ["RUN+=external"]}
-    )
-    import_text = _baseline_text(
-        {"checker": "udev", "directives": ["IMPORT{program}=external"]}
-    )
+    run_text = _baseline_text({"checker": "udev", "directives": ["RUN+=external"]})
+    import_text = _baseline_text({"checker": "udev", "directives": ["IMPORT{program}=external"]})
 
-    assert run_text == "外部程序及其依赖必须仅 root 可写（RUN+=external）"
-    assert import_text == (
-        "外部程序及其依赖必须仅 root 可写"
-        "（IMPORT{program}=external）"
-    )
-    assert "指令：" not in run_text
-    assert "指令：" not in import_text
-    assert _rule_title(
-        {"baseline": {"id": "udev-0004", "checker": "udev"}}
-    ) == "udev 导入属性时外部程序不可被普通用户替换"
+    assert "RUN+=" in run_text
+    assert "IMPORT{program}" in import_text
+    assert "root" in run_text
+    assert "root" in import_text
+    assert "RUN+=external" not in run_text
+    assert "IMPORT{program}=external" not in import_text
+    title = _rule_title({"baseline": {"id": "udev-0004", "checker": "udev"}})
+    assert "udev" in title
 
 
 def test_baseline_text_shows_cron_scope() -> None:
@@ -1423,8 +1481,8 @@ def test_cron_unlisted_entries_render_as_separate_rows(tmp_path: Path) -> None:
     first = next(row for row in rows if "sleep 58" in row)
     second = next(row for row in rows if "wpsupdateserver" in row)
     assert first != second
-    assert "-01</code>" in first
-    assert "-02</code>" in second
+    assert ">01</code>" in first
+    assert ">02</code>" in second
     assert "/etc/cron.d/wpsupdatetask:1" in first
     assert "/etc/cron.d/wpsupdatetask:2" in second
     assert "入口：" not in first

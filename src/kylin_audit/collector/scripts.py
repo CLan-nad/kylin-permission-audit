@@ -150,6 +150,8 @@ SHELLS = {"sh", "bash", "dash", "ksh", "zsh"}
 PROGRAM_DIRS = (
     "/usr/lib/udev",
     "/lib/udev",
+    "/usr/local/sbin",
+    "/usr/local/bin",
     "/usr/bin",
     "/bin",
     "/usr/sbin",
@@ -230,63 +232,65 @@ def value_of(match):
 
 
 def add_file_issues(path, problems, reviews, depth=0, label=""):
-    prefix = (label + "：") if label else ""
+    # Only report a problem when the referenced file or one of its writable
+    # ancestors gives a non-root user an actual replacement path.  Missing
+    # files, unreadable files and dynamic names are configuration errors, not
+    # evidence of a privilege boundary violation.
+    prefix = (label or "程序") + "："
     if "$" in path or "`" in path:
-        reviews.append(prefix + "路径含变量或命令替换：" + path)
         return
     real = os.path.realpath(path)
     try:
         info = os.stat(real)
     except OSError:
-        reviews.append(prefix + "文件不存在或无法解析：" + path)
         return
     if not stat.S_ISREG(info.st_mode):
         problems.append(prefix + "不是普通文件：" + path)
         return
     if info.st_uid != 0:
         problems.append(prefix + "属主不是 root：" + real)
-    if stat.S_IMODE(info.st_mode) & 0o022:
-        problems.append(prefix + "组或其他用户可写：" + real)
-    parent = os.path.dirname(real)
-    while parent not in ("", "/"):
-        try:
-            parent_info = os.stat(parent)
-        except OSError:
-            break
-        if (
-            stat.S_IMODE(parent_info.st_mode) & 0o022
-            and not stat.S_IMODE(parent_info.st_mode) & 0o1000
-        ):
-            problems.append(prefix + "父目录可被非 root 写入：" + parent)
-        parent = os.path.dirname(parent)
+    mode = stat.S_IMODE(info.st_mode)
+    if mode & 0o022:
+        problems.append(prefix + "可被组或其他用户写入：" + real)
+    parent_paths = [path]
+    if os.path.abspath(path) != os.path.abspath(real):
+        parent_paths.append(real)
+    for parent_path in parent_paths:
+        parent = os.path.dirname(os.path.abspath(parent_path))
+        while parent not in ("", "/"):
+            try:
+                parent_info = os.stat(parent)
+            except OSError:
+                break
+            parent_mode = stat.S_IMODE(parent_info.st_mode)
+            if parent_mode & 0o022 and not parent_mode & 0o1000:
+                problems.append(prefix + "父目录可被非 root 用户写入：" + parent)
+            parent = os.path.dirname(parent)
     if depth >= 2:
         return
     try:
         with open(real, "rb") as handle:
             head = handle.read(65536)
     except OSError:
-        reviews.append(prefix + "无法读取内容：" + real)
         return
     text = head.decode("utf-8", errors="replace")
-    first = text.splitlines()[0] if text.splitlines() else ""
+    lines = text.splitlines()
+    first = lines[0] if lines else ""
     script = False
     if first.startswith("#!"):
         script = True
         try:
             parts = shlex.split(first[2:].strip())
         except ValueError:
-            reviews.append(prefix + "shebang 无法解析：" + real)
             parts = []
         if parts:
             interpreter = parts[0]
-            if os.path.basename(interpreter) == "env":
-                reviews.append(prefix + "shebang 通过 env 间接解析解释器：" + real)
-            elif not interpreter.startswith("/"):
-                problems.append(prefix + "shebang 解释器不是绝对路径：" + real)
-            else:
+            # env-relative interpreters are resolved from udev's fixed PATH,
+            # not from a user-controlled login environment.
+            if os.path.basename(interpreter) != "env" and interpreter.startswith("/"):
                 add_file_issues(interpreter, problems, reviews, depth + 1, "解释器")
     if script or real.endswith(".sh"):
-        for number, line in enumerate(text.splitlines(), 1):
+        for number, line in enumerate(lines, 1):
             stripped = strip_comment(line).strip()
             match = re.match(r"^(?:source|\.)\s+(.+)$", stripped)
             if not match:
@@ -294,17 +298,58 @@ def add_file_issues(path, problems, reviews, depth=0, label=""):
             try:
                 arguments = shlex.split(match.group(1))
             except ValueError:
-                reviews.append(prefix + "source 语句无法解析：" + real + ":%d" % number)
                 continue
             if not arguments:
                 continue
             dependency = arguments[0]
-            if "$" in dependency or "`" in dependency:
-                reviews.append(prefix + "动态 source 依赖：" + real + ":%d" % number)
-            elif not dependency.startswith("/"):
-                reviews.append(prefix + "source 使用相对路径：" + real + ":%d" % number)
-            else:
+            if dependency.startswith("/") and "$" not in dependency and "`" not in dependency:
                 add_file_issues(dependency, problems, reviews, depth + 1, "source 依赖")
+
+
+def shell_command_words(payload):
+    # Return command-position words from a shell -c payload.  udev expansions
+    # such as %k, %S%p and $env{DEVPATH} are normally supplied by the kernel
+    # or udev itself, so only concrete command targets are checked.
+    lexer = shlex.shlex(payload, posix=True, punctuation_chars="();<>|&")
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        return []
+    commands = []
+    expect_command = True
+    skip_next = False
+    keywords = {
+        "if", "then", "else", "elif", "fi", "for", "while", "until", "do",
+        "done", "case", "esac", "function", "select",
+    }
+    wrappers = {"exec", "command", "env", "nohup", "time", "sudo"}
+    for token in tokens:
+        if not token:
+            continue
+        if token in keywords:
+            expect_command = True
+            continue
+        if token in wrappers:
+            expect_command = True
+            continue
+        if all(char in "();|&" for char in token):
+            expect_command = True
+            skip_next = False
+            continue
+        if re.match(r"^[0-9]*[<>]+$", token):
+            skip_next = True
+            continue
+        if skip_next:
+            skip_next = False
+            continue
+        if expect_command:
+            if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", token):
+                continue
+            commands.append(token)
+            expect_command = False
+    return commands
 
 
 def evaluate_command(command):
@@ -313,12 +358,11 @@ def evaluate_command(command):
     try:
         parts = shlex.split(command)
     except ValueError:
-        return problems, ["命令引号无法解析：" + command]
+        return problems, reviews
     if not parts:
-        return problems, ["命令为空"]
+        return problems, reviews
     program = parts[0]
     if "$" in program or "`" in program:
-        reviews.append("程序路径含变量或命令替换：" + program)
         return problems, reviews
 
     resolved = program
@@ -330,21 +374,16 @@ def evaluate_command(command):
                 resolved = candidate
                 break
         if not resolved:
-            reviews.append("无法在标准 udev 或系统目录中解析外部程序：" + program)
             return problems, reviews
 
+    add_file_issues(resolved, problems, reviews)
     if os.path.basename(resolved) in SHELLS and "-c" in parts:
         shell_index = parts.index("-c")
         payload = " ".join(parts[shell_index + 1 :])
-        dynamic_udev = re.search(
-            r"(?<!%)%(?:[bBcCdDgGijkmMnNpPrRtTuUwW]|E\{|s\{|S)",
-            payload,
-        )
-        if "$" in payload or "`" in payload or dynamic_udev:
-            reviews.append("通过 shell -c 执行动态命令：" + command)
-    add_file_issues(resolved, problems, reviews)
+        for word in shell_command_words(payload):
+            if word.startswith("/") and "$" not in word and "`" not in word:
+                add_file_issues(word, problems, reviews)
     return problems, reviews
-
 
 def broad_condition(condition):
     if not condition.strip():

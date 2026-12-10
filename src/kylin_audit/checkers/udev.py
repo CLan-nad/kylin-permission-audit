@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from kylin_audit.checkers.utils import actual_dict, baseline_dict
+from kylin_audit.checkers.utils import baseline_dict
 from kylin_audit.models import ActualResource, BaselineRule, Finding, Status
 
 
@@ -11,6 +11,16 @@ _DIRECTIVE_KINDS = {
     "RUN{builtin}+=uaccess": {"run_builtin_uaccess"},
     "RUN+=external": {"run_external"},
     "IMPORT{program}=external": {"import_program"},
+}
+
+_EMPTY_ACTUAL = {
+    "count": 0,
+    "file_count": 0,
+    "risk_file_count": 0,
+    "problem_count": 0,
+    "review_count": 0,
+    "files": [],
+    "entries": [],
 }
 
 
@@ -37,79 +47,65 @@ def _entry_issues(entry: ActualResource) -> tuple[list[str], list[str]]:
     )
 
 
-def _location(entry: ActualResource) -> str:
-    line = entry.attributes.get("line")
-    return f"{entry.path}:{line}" if line else entry.path
+def _line_number(entry: ActualResource) -> int:
+    try:
+        return int(entry.attributes.get("line") or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
-def _summarize(items: list[tuple[ActualResource, str]]) -> str:
-    shown = [f"{_location(entry)}（{message}）" for entry, message in items[:5]]
-    if len(items) > len(shown):
-        shown.append(f"另有 {len(items) - len(shown)} 条")
-    return "；".join(shown)
+def _issue_item(entry: ActualResource, level: str, messages: list[str]) -> dict[str, Any]:
+    return {
+        "line": entry.attributes.get("line"),
+        "directive": entry.attributes.get("directive"),
+        "condition": entry.attributes.get("condition"),
+        "program": entry.attributes.get("program"),
+        "level": level,
+        "problem": "；".join(dict.fromkeys(messages)),
+    }
 
 
-_SUMMARY_FILE_LIMIT = 20
-_SUMMARY_ENTRY_LIMIT = 10
-
-
-def _actual_summary(entries: list[ActualResource]) -> dict[str, Any]:
-    file_stats: dict[str, dict[str, int]] = {}
+def _path_finding(
+    rule: BaselineRule,
+    path: str,
+    entries: list[ActualResource],
+) -> Finding | None:
+    issues: list[dict[str, Any]] = []
     problem_count = 0
     review_count = 0
-    for entry in entries:
+    for entry in sorted(entries, key=_line_number):
         problems, reviews = _entry_issues(entry)
-        problem_count += len(problems)
-        review_count += len(reviews)
-        stats = file_stats.setdefault(
-            entry.path,
-            {"count": 0, "problem_count": 0, "review_count": 0},
-        )
-        stats["count"] += 1
-        stats["problem_count"] += len(problems)
-        stats["review_count"] += len(reviews)
+        if problems:
+            problem_count += len(problems)
+            issues.append(_issue_item(entry, "problem", problems))
+        elif reviews:
+            review_count += len(reviews)
+            issues.append(_issue_item(entry, "review", reviews))
+    if not issues:
+        return None
 
-    files = [{"path": path, **stats} for path, stats in file_stats.items()]
-    files.sort(
-        key=lambda item: (
-            -(item["problem_count"] + item["review_count"]),
-            -item["problem_count"],
-            -item["count"],
-            item["path"],
-        )
+    if problem_count:
+        status = Status.FAIL
+        message = "规则文件引用的外部程序或依赖可被普通用户替换，设备事件触发时可执行被篡改的程序。"
+    else:
+        status = Status.NEED_REVIEW
+        message = "规则文件的匹配条件可能覆盖范围过宽，需要结合设备暴露面复核。"
+
+    return Finding(
+        checker="udev",
+        reference=rule.reference,
+        resource=path,
+        baseline=baseline_dict(rule),
+        actual={
+            "path": path,
+            "checked_count": len(entries),
+            "problem_count": problem_count,
+            "review_count": review_count,
+            "issues": issues,
+        },
+        status=status,
+        message=message,
     )
-    risk_file_count = sum(
-        1
-        for item in files
-        if item["problem_count"] + item["review_count"] > 0
-    )
-    ranked_entries = sorted(
-        entries,
-        key=lambda entry: (
-            -(len(_entry_issues(entry)[0]) + len(_entry_issues(entry)[1])),
-            -len(_entry_issues(entry)[0]),
-            entry.path,
-            str(entry.attributes.get("line") or ""),
-        ),
-    )
-    return {
-        "count": len(entries),
-        "file_count": len(files),
-        "risk_file_count": risk_file_count,
-        "problem_count": problem_count,
-        "review_count": review_count,
-        "files": files[:_SUMMARY_FILE_LIMIT],
-        "entries": [
-            {
-                "path": entry.path,
-                "line": entry.attributes.get("line"),
-                "condition": entry.attributes.get("condition"),
-                "directive": entry.attributes.get("directive"),
-                "program": entry.attributes.get("program"),
-            }
-            for entry in ranked_entries[:_SUMMARY_ENTRY_LIMIT]
-        ],
-    }
 
 
 def check_udev(
@@ -119,54 +115,51 @@ def check_udev(
     findings: list[Finding] = []
     for rule in rules:
         entries = _matching_entries(rule, actual_resources)
-        resource = "、".join(rule.directives)
         if not entries:
             findings.append(
                 Finding(
                     checker="udev",
                     reference=rule.reference,
-                    resource=resource,
+                    resource="、".join(rule.directives),
                     baseline=baseline_dict(rule),
-                    actual={
-                        "count": 0,
-                        "file_count": 0,
-                        "risk_file_count": 0,
-                        "problem_count": 0,
-                        "review_count": 0,
-                        "files": [],
-                        "entries": [],
-                    },
+                    actual=dict(_EMPTY_ACTUAL),
                     status=Status.NOT_APPLICABLE,
                     message="系统未发现该类 udev 指令。",
                 )
             )
             continue
 
-        problems: list[tuple[ActualResource, str]] = []
-        reviews: list[tuple[ActualResource, str]] = []
+        by_path: dict[str, list[ActualResource]] = {}
         for entry in entries:
-            entry_problems, entry_reviews = _entry_issues(entry)
-            problems.extend((entry, message) for message in entry_problems)
-            reviews.extend((entry, message) for message in entry_reviews)
+            by_path.setdefault(entry.path, []).append(entry)
 
-        if problems:
-            status = Status.FAIL
-            message = "指令执行的外部程序可被非 root 用户替换：" + _summarize(problems)
-        elif reviews:
-            status = Status.NEED_REVIEW
-            message = "指令存在动态解析或匹配过宽，需人工确认：" + _summarize(reviews)
-        else:
-            status = Status.PASS
-            message = f"检测到 {len(entries)} 条指令，未发现执行程序可被非 root 用户替换。"
+        risk_findings = [
+            finding
+            for finding in (
+                _path_finding(rule, path, path_entries)
+                for path, path_entries in sorted(by_path.items())
+            )
+            if finding is not None
+        ]
+        if risk_findings:
+            findings.extend(risk_findings)
+            continue
+
         findings.append(
             Finding(
                 checker="udev",
                 reference=rule.reference,
-                resource=resource,
+                resource=f"{len(by_path)} 个 udev 规则文件",
                 baseline=baseline_dict(rule),
-                actual=_actual_summary(entries),
-                status=status,
-                message=message,
+                actual={
+                    "checked_count": len(entries),
+                    "file_count": len(by_path),
+                    "problem_count": 0,
+                    "review_count": 0,
+                    "issues": [],
+                },
+                status=Status.PASS,
+                message="已核查 udev 指令，未发现引用的外部程序或依赖可被非 root 用户替换。",
             )
         )
     return findings

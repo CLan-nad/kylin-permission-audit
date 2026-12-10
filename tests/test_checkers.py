@@ -1320,7 +1320,7 @@ def _udev_rule() -> BaselineRule:
     )
 
 
-def test_udev_checker_reports_external_program_problem() -> None:
+def test_udev_checker_reports_external_program_problem_per_file() -> None:
     resource = ActualResource(
         "/etc/udev/rules.d/99-test.rules",
         "",
@@ -1330,7 +1330,9 @@ def test_udev_checker_reports_external_program_problem() -> None:
         attributes={
             "kind": "run_external",
             "line": "8",
-            "problems": ["程序未使用绝对路径：helper"],
+            "directive": 'RUN+="/opt/helper --arg"',
+            "condition": 'KERNEL=="demo"',
+            "problems": ["程序：父目录可被非 root 用户写入：/opt"],
             "reviews": [],
         },
     )
@@ -1338,8 +1340,18 @@ def test_udev_checker_reports_external_program_problem() -> None:
     finding = check_udev([_udev_rule()], [resource])[0]
 
     assert finding.status is Status.FAIL
-    assert "可被非 root 用户替换" in finding.message
-    assert "99-test.rules:8" in finding.message
+    assert finding.resource == "/etc/udev/rules.d/99-test.rules"
+    assert finding.actual["issues"] == [
+        {
+            "line": "8",
+            "directive": 'RUN+="/opt/helper --arg"',
+            "condition": 'KERNEL=="demo"',
+            "program": None,
+            "level": "problem",
+            "problem": "程序：父目录可被非 root 用户写入：/opt",
+        }
+    ]
+    assert "外部程序或依赖可被普通用户替换" in finding.message
 
 
 def test_udev_checker_applies_same_program_checks_to_import_program() -> None:
@@ -1362,7 +1374,8 @@ def test_udev_checker_applies_same_program_checks_to_import_program() -> None:
         attributes={
             "kind": "import_program",
             "line": "4",
-            "problems": ["程序或其依赖可被普通用户替换：/usr/local/bin/helper"],
+            "directive": 'IMPORT{program}="/usr/local/bin/helper"',
+            "problems": ["程序：可被组或其他用户写入：/usr/local/bin/helper"],
             "reviews": [],
         },
     )
@@ -1370,11 +1383,22 @@ def test_udev_checker_applies_same_program_checks_to_import_program() -> None:
     finding = check_udev([rule], [resource])[0]
 
     assert finding.status is Status.FAIL
-    assert "外部程序可被非 root 用户替换" in finding.message
-    assert "99-import.rules:4" in finding.message
+    assert finding.resource == "/etc/udev/rules.d/99-import.rules"
+    assert finding.actual["issues"][0]["line"] == "4"
+    assert "外部程序或依赖可被普通用户替换" in finding.message
 
 
-def test_udev_checker_reports_dynamic_rule_for_review() -> None:
+def test_udev_checker_reports_broad_uaccess_condition_per_file() -> None:
+    rule = make_rule(
+        id="udev-uaccess-test",
+        checker="udev",
+        sheet="设备节点权限基线",
+        patterns=("TAG+=uaccess",),
+        owner=None,
+        group=None,
+        modes=(),
+        directives=("TAG+=uaccess",),
+    )
     resource = ActualResource(
         "/etc/udev/rules.d/50-test.rules",
         "",
@@ -1382,35 +1406,51 @@ def test_udev_checker_reports_dynamic_rule_for_review() -> None:
         0,
         "file",
         attributes={
-            "kind": "run_external",
+            "kind": "tag_uaccess",
             "line": "3",
+            "directive": 'TAG+="uaccess"',
+            "condition": 'SUBSYSTEM!="block"',
             "problems": [],
-            "reviews": ["命令包含 shell 变量或命令替换：/bin/sh -c $CMD"],
+            "reviews": ["匹配条件仅限定子系统，可能覆盖整类设备"],
         },
     )
 
-    finding = check_udev([_udev_rule()], [resource])[0]
+    finding = check_udev([rule], [resource])[0]
 
     assert finding.status is Status.NEED_REVIEW
-    assert "需人工确认" in finding.message
+    assert finding.resource == "/etc/udev/rules.d/50-test.rules"
+    assert finding.actual["issues"][0]["level"] == "review"
+    assert "需要结合设备暴露面复核" in finding.message
 
 
-def test_udev_checker_returns_not_applicable_without_entries() -> None:
-    finding = check_udev([_udev_rule()], [])[0]
+def test_udev_checker_aggregates_multiple_issues_in_one_file() -> None:
+    resources = [
+        ActualResource(
+            "/etc/udev/rules.d/99-test.rules",
+            "",
+            "",
+            0,
+            "file",
+            attributes={
+                "kind": "run_external",
+                "line": str(line),
+                "directive": 'RUN+="/opt/helper%d"' % line,
+                "problems": ["程序：属主不是 root：/opt/helper%d" % line],
+                "reviews": [],
+            },
+        )
+        for line in (1, 2)
+    ]
 
-    assert finding.status is Status.NOT_APPLICABLE
-    assert finding.actual == {
-        "count": 0,
-        "file_count": 0,
-        "risk_file_count": 0,
-        "problem_count": 0,
-        "review_count": 0,
-        "files": [],
-        "entries": [],
-    }
+    findings = check_udev([_udev_rule()], resources)
+
+    assert len(findings) == 1
+    assert findings[0].resource == "/etc/udev/rules.d/99-test.rules"
+    assert [item["line"] for item in findings[0].actual["issues"]] == ["1", "2"]
+    assert findings[0].actual["problem_count"] == 2
 
 
-def test_udev_actual_summary_aggregates_files_and_limits_examples() -> None:
+def test_udev_checker_emits_one_finding_per_rule_file() -> None:
     resources = [
         ActualResource(
             "/etc/udev/rules.d/%02d-test.rules" % index,
@@ -1421,24 +1461,61 @@ def test_udev_actual_summary_aggregates_files_and_limits_examples() -> None:
             attributes={
                 "kind": "run_external",
                 "line": str(index),
+                "directive": 'RUN+="/opt/helper%d"' % index,
                 "problems": [],
-                "reviews": ["动态规则"],
+                "reviews": ["匹配条件仅限定子系统，可能覆盖整类设备"],
             },
         )
         for index in range(25)
     ]
 
+    findings = check_udev([_udev_rule()], resources)
+
+    assert len(findings) == 25
+    assert findings[0].resource == "/etc/udev/rules.d/00-test.rules"
+    assert all(finding.status is Status.NEED_REVIEW for finding in findings)
+    assert all(len(finding.actual["issues"]) == 1 for finding in findings)
+
+
+def test_udev_clean_entries_produce_one_pass_finding() -> None:
+    resources = [
+        ActualResource(
+            "/usr/lib/udev/rules.d/70-safe.rules",
+            "",
+            "",
+            0,
+            "file",
+            attributes={
+                "kind": "run_external",
+                "line": "6",
+                "directive": "RUN+=\"/bin/sh -c 'logger %k'\"",
+                "problems": [],
+                "reviews": [],
+            },
+        ),
+        ActualResource(
+            "/usr/lib/udev/rules.d/80-udisks2.rules",
+            "",
+            "",
+            0,
+            "file",
+            attributes={
+                "kind": "run_external",
+                "line": "20",
+                "directive": "RUN+=\"/usr/bin/logger %k\"",
+                "problems": [],
+                "reviews": [],
+            },
+        ),
+    ]
+
     finding = check_udev([_udev_rule()], resources)[0]
 
-    assert finding.status is Status.NEED_REVIEW
-    assert finding.actual["count"] == 25
-    assert finding.actual["file_count"] == 25
-    assert finding.actual["risk_file_count"] == 25
-    assert finding.actual["review_count"] == 25
-    assert len(finding.actual["files"]) == 20
-    assert len(finding.actual["entries"]) == 10
-    assert finding.actual["files"][0]["path"] == "/etc/udev/rules.d/00-test.rules"
-    assert finding.actual["entries"][0]["path"] == "/etc/udev/rules.d/00-test.rules"
+    assert finding.status is Status.PASS
+    assert "2" in finding.resource
+    assert "udev" in finding.resource
+    assert finding.actual["checked_count"] == 2
+    assert finding.actual["issues"] == []
 
 
 def test_json_resource_parser_skips_invalid_modes() -> None:

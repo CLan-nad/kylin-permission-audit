@@ -211,7 +211,7 @@
   {% macro render_risk_group(group) -%}
   <details class="risk-group {{ group.badge_class }}" data-risk-type="{{ group.badge_class }}"{% if group.is_gate %} open{% endif %}>
     <summary>
-      <span class="risk-id">{{ group.group_id }}</span>
+      {% if group.group_id %}<span class="risk-id">{{ group.group_id }}</span>{% endif %}
       <span class="risk-badge {{ group.badge_class }}">{{ group.label }}</span>
       <span class="risk-rule">{{ group.checker_label }}{% if group.rule_label %} · {% if group.baseline_id %}{{ group.baseline_id }} {% endif %}{{ group.rule_label }}{% endif %}</span>
       <span class="risk-count">{{ group.count }} 项</span>
@@ -228,7 +228,7 @@
         <tbody>
           {% for finding in group.findings %}
           <tr>
-            <td><code>{{ group.group_id }}-{{ "%02d" | format(loop.index) }}</code></td>
+            <td><code>{% if group.group_id %}{{ group.group_id }}-{% endif %}{{ "%02d" | format(loop.index) }}</code></td>
             <td><span class="row-badge {{ 'gate' if finding.gate_blocked else 'notice' }}">{{ finding.risk_label }}</span></td>
             <td><code>{{ finding.resource }}</code></td>
             <td class="baseline-cell">{{ finding.baseline_text }}</td>
