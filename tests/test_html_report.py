@@ -1365,3 +1365,71 @@ def test_actual_text_renders_polkit_local_error_path_and_issue() -> None:
 
     assert "路径：/etc/polkit-1/rules.d/50-demo.rules" in text
     assert "问题：permission denied" in text
+
+def test_cron_unlisted_entries_render_as_separate_rows(tmp_path: Path) -> None:
+    result = make_result()
+    result["summary"] = {
+        "PASS": 0,
+        "STRICTER": 0,
+        "FAIL": 0,
+        "NOT_APPLICABLE": 0,
+        "NEED_REVIEW": 1,
+        "COLLECT_ERROR": 0,
+    }
+    result["findings"] = [
+        {
+            "checker": "cron",
+            "reference": "common",
+            "resource": "root 定时任务白名单",
+            "baseline": {
+                "id": "cron-0004",
+                "checker": "cron",
+                "check": "cron_root_whitelist",
+                "description": "root 定时任务入口应纳入审批白名单。",
+            },
+            "actual": {
+                "entries": 14,
+                "unlisted_count": 2,
+                "unlisted": [
+                    {
+                        "identifier": "/bin/bash",
+                        "command": "/bin/bash -c 'sleep 58 && /opt/kingsoft/wtool/wpsupdate /from:task'",
+                        "source": "/etc/cron.d/wpsupdatetask",
+                        "line": "1",
+                    },
+                    {
+                        "identifier": "/opt/kingsoft/wtool/wpsupdateserver",
+                        "command": "/opt/kingsoft/wtool/wpsupdateserver",
+                        "source": "/etc/cron.d/wpsupdatetask",
+                        "line": "2",
+                    },
+                ],
+            },
+            "status": "NEED_REVIEW",
+            "message": "存在未纳入审批白名单的 root 定时任务。",
+            "evidence": None,
+        }
+    ]
+
+    path = write_html(result, tmp_path / "report.html")
+    html = path.read_text(encoding="utf-8")
+    rows = [
+        chunk
+        for chunk in html.split("<tr>")
+        if "sleep 58" in chunk or "wpsupdateserver" in chunk
+    ]
+
+    assert len(rows) == 2
+    first = next(row for row in rows if "sleep 58" in row)
+    second = next(row for row in rows if "wpsupdateserver" in row)
+    assert first != second
+    assert "-01</code>" in first
+    assert "-02</code>" in second
+    assert "/etc/cron.d/wpsupdatetask:1" in first
+    assert "/etc/cron.d/wpsupdatetask:2" in second
+    assert "入口：" not in first
+    assert "入口：" not in second
+    assert "来源：" not in first
+    assert "来源：" not in second
+    assert "可能存在风险，需核实" in first
+    assert "需核实命令来源" in first

@@ -123,8 +123,8 @@ _CONTENT_REQUIREMENTS = {
         "PATH 和加载器变量不得指向非特权用户可写目录、空项或相对目录",
     ),
     ("cron", "cron_root_whitelist"): (
-        "root 定时任务入口必须属于已审批白名单",
-        "未列入入口必须复核",
+        "root 定时任务入口宜纳入审批白名单",
+        "未列入的入口可能存在风险，需核实来源与用途",
     ),
     ("polkit", "polkit_action_defaults"): (
         "action 默认授权不得宽于审批值",
@@ -468,11 +468,28 @@ def _actual_text(actual: dict[str, Any]) -> str:
             parts = [f"{k}：{v}" for k, v in exposure.items()]
             lines.append(f"暴露面：{' / '.join(parts)}")
         return chr(10).join(lines)
+    entry = actual.get("focus_entry")
+    if isinstance(entry, dict):
+        command = str(entry.get("command") or entry.get("identifier") or "")
+        return f"命令：{command}" if command else "-"
     if "unlisted_count" in actual:
-        return chr(10).join([
-            f"入口：{actual.get('entries', 0)} 个",
-            f"未列入：{actual['unlisted_count']} 个",
-        ])
+        unlisted = actual.get("unlisted") or []
+        total = int(actual["unlisted_count"])
+        lines = [f"入口：{actual.get('entries', 0)} 个", f"未列入（{total} 个）："]
+        show = list(unlisted)[:10]
+        for item in show:
+            if isinstance(item, dict):
+                command = str(item.get("command") or item.get("identifier") or "")
+                source = str(item.get("source") or "")
+                line = str(item.get("line") or "")
+                location = source + (f":{line}" if line else "")
+                suffix = f"（来源：{location}）" if source else ""
+                lines.append(f"  {command}{suffix}")
+            else:
+                lines.append(f"  {item}")
+        if total > len(show):
+            lines.append(f"  ...另有 {total - len(show)} 个，完整证据保留在 result.json")
+        return chr(10).join(lines)
     if (
         "entries" in actual
         and "mode" not in actual
@@ -774,6 +791,16 @@ def _impact_text(
         )
 
     baseline = finding.get("baseline") or {}
+    if (
+        finding.get("checker") == "cron"
+        and str(baseline.get("check") or "") == "cron_root_whitelist"
+        and status == "NEED_REVIEW"
+    ):
+        return (
+            "未列入白名单的 root 定时任务可能是正常组件，也可能被用于持久化；"
+            "需核实命令来源、文件权限与实际用途。",
+            "影响（本次判定）",
+        )
     params = baseline.get("params") or {}
     impact = str(baseline.get("impact") or params.get("impact") or "").strip()
     if impact:
@@ -860,6 +887,36 @@ def _findings_with_content_metadata(
             baseline["services"] = list(rule.services)
         enriched.append({**finding, "baseline": baseline})
     return enriched
+
+
+def _split_unlisted_entries(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Render each unlisted root cron entry as its own report row."""
+    expanded: list[dict[str, Any]] = []
+    for finding in findings:
+        baseline = finding.get("baseline") or {}
+        actual = finding.get("actual") or {}
+        items = actual.get("unlisted")
+        if (
+            baseline.get("check") == "cron_root_whitelist"
+            and isinstance(items, list)
+            and len(items) > 1
+            and all(isinstance(item, dict) for item in items)
+        ):
+            for item in items:
+                copy = dict(finding)
+                copy_actual = dict(actual)
+                copy_actual["unlisted"] = [item]
+                copy_actual["unlisted_count"] = 1
+                copy_actual["focus_entry"] = item
+                copy["actual"] = copy_actual
+                source = str(item.get("source") or "")
+                line = str(item.get("line") or "")
+                if source:
+                    copy["resource"] = f"{source}:{line}" if line else source
+                expanded.append(copy)
+            continue
+        expanded.append(finding)
+    return expanded
 
 
 def _issue_groups(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1410,7 +1467,8 @@ def write_html(
     ]
     account_context = result.get("account_context") or {}
     display_risk = [
-        _display_finding(finding, account_context) for finding in risk_records
+        _display_finding(finding, account_context)
+        for finding in _split_unlisted_entries(risk_records)
     ]
     display_errors = [
         _display_finding(finding, account_context) for finding in collection_errors

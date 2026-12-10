@@ -136,6 +136,16 @@ def _root_jobs(files: list[dict[str, Any]]):
                 yield entry, job
 
 
+def _job_summary(item: dict[str, str]) -> str:
+    command = item.get("command") or item.get("identifier") or ""
+    source = item.get("source") or ""
+    line = item.get("line") or ""
+    if source:
+        location = source + ((":" + line) if line else "")
+        return "%s（来源：%s）" % (command, location)
+    return command
+
+
 def _summarize(items: list[str], limit: int = 5) -> str:
     shown = items[:limit]
     if len(items) > len(shown):
@@ -576,15 +586,27 @@ def _check_root_whitelist(rule: ContentRule, files: list[dict[str, Any]]) -> Fin
                 allowed.add(str(item["path"]))
 
     entries: list[str] = []
+    jobs: list[dict[str, str]] = []
     for entry in files:
         if not _exists(entry):
             continue
         if entry.get("kind") == "run_parts_script":
-            entries.append(str(entry.get("path")))
+            path = str(entry.get("path"))
+            entries.append(path)
+            jobs.append({"identifier": path, "command": path, "source": path, "line": ""})
         for _entry, job in _root_jobs([entry]):
             identifier = str(job.get("identifier") or "")
-            if identifier:
-                entries.append(identifier)
+            if not identifier:
+                continue
+            entries.append(identifier)
+            jobs.append(
+                {
+                    "identifier": identifier,
+                    "command": _shorten(job.get("command") or identifier, 240),
+                    "source": str(job.get("source") or entry.get("path") or ""),
+                    "line": str(job.get("line") or ""),
+                }
+            )
 
     entries = list(dict.fromkeys(entries))
     if not entries:
@@ -596,7 +618,16 @@ def _check_root_whitelist(rule: ContentRule, files: list[dict[str, Any]]) -> Fin
             "未发现 root 定时任务入口。",
         )
 
-    unlisted = [item for item in entries if item not in allowed]
+    seen: set[tuple[str, str, str, str]] = set()
+    unique_jobs: list[dict[str, str]] = []
+    for item in jobs:
+        key = (item["identifier"], item["command"], item["source"], item["line"])
+        if key in seen:
+            continue
+        seen.add(key)
+        unique_jobs.append(item)
+
+    unlisted = [item for item in unique_jobs if item["identifier"] not in allowed]
     if unlisted:
         return _finding(
             rule,
@@ -607,7 +638,8 @@ def _check_root_whitelist(rule: ContentRule, files: list[dict[str, Any]]) -> Fin
                 "unlisted": unlisted[:DETAIL_LIMIT],
             },
             Status.NEED_REVIEW,
-            "存在未纳入审批白名单的 root 定时任务，需确认来源：" + _summarize(unlisted),
+            "存在未纳入审批白名单的 root 定时任务，需确认来源："
+            + _summarize([_job_summary(item) for item in unlisted]),
         )
     return _finding(
         rule,

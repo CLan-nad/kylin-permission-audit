@@ -361,7 +361,39 @@ def test_cron_root_whitelist_needs_review_for_unlisted_entry() -> None:
     )
 
     assert findings[0].status is Status.NEED_REVIEW
-    assert entry["path"] in findings[0].actual["unlisted"]
+    unlisted = findings[0].actual["unlisted"]
+    assert any(
+        isinstance(item, dict) and item.get("identifier") == entry["path"]
+        for item in unlisted
+    )
+
+
+def test_cron_root_whitelist_reports_full_command_and_source() -> None:
+    job = {
+        "source": "/etc/cron.d/wpsupdatetask",
+        "line": 1,
+        "user": "root",
+        "command": "/bin/bash -c 'sleep 58 && /opt/kingsoft/wtool/wpsupdate /from:task'",
+        "identifier": "/bin/bash",
+        "kind": "cron_d",
+    }
+    entry = _entry("/etc/cron.d/wpsupdatetask", jobs=[job])
+    rule = _rule(
+        "cron_root_whitelist",
+        {"whitelist": [{"component": "cron", "path": "/etc/cron.daily/known", "reason": "test"}]},
+    )
+
+    findings = check_cron(
+        [rule],
+        {"files": [entry], "path_dirs": [], "errors": []},
+    )
+
+    assert findings[0].status is Status.NEED_REVIEW
+    item = findings[0].actual["unlisted"][0]
+    assert item["command"] == job["command"]
+    assert item["source"] == "/etc/cron.d/wpsupdatetask"
+    assert item["line"] == "1"
+    assert "/bin/bash -c" in findings[0].message
 
 
 def test_cron_collection_errors_are_reported_as_collect_error() -> None:
