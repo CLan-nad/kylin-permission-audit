@@ -848,10 +848,10 @@ def test_html_attaches_content_rule_baseline_scope(tmp_path: Path) -> None:
     assert "期望：\nany=auth_admin\ninactive=auth_admin\nactive=yes" in html
 
 
-def test_baseline_text_summarizes_large_service_whitelist() -> None:
+def test_baseline_text_summarizes_large_service_scope() -> None:
     text = _baseline_text(
         {
-            "check": "root_service_whitelist",
+            "check": "exec_target",
             "description": "白名单",
             "services": [f"demo-{index}.service" for index in range(10)],
         }

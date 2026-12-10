@@ -109,10 +109,6 @@ _CONTENT_REQUIREMENTS = {
         "非 root 运行的服务不得使用高风险 AmbientCapabilities",
         "其他 AmbientCapabilities 必须逐项审批",
     ),
-    ("systemd_service", "root_service_whitelist"): (
-        "仅 active、enabled_not_running、generated 的 root service 纳入审批",
-        "未列入白名单的服务入口必须人工复核",
-    ),
     ("cron", "cron_exec_chain"): (
         "cron 文件、run-parts 目录及调用脚本/解释器的执行链不得被非特权用户改写",
     ),
@@ -1071,7 +1067,6 @@ _RULE_TITLE_OVERRIDES = {
     "systemd-0004": "环境文件与工作目录不可被普通用户控制",
     "systemd-0005": "状态目录与 UMask 不得放宽为普通用户可写",
     "systemd-0006": "运行身份与能力不得过宽",
-    "systemd-0007": "root 服务必须在审批白名单内",
     "cron-0004": "root 定时任务必须在审批白名单内",
     "device_nodes-0018": "普通用户不可访问虚拟化与数据面设备",
     "device_nodes-0024": "专用硬件设备不可被普通用户写入",
@@ -1091,7 +1086,6 @@ _CHECK_TITLES = {
     "environment": "环境文件与工作目录",
     "directories_umask": "状态目录与 UMask",
     "identity_capabilities": "运行身份与能力",
-    "root_service_whitelist": "root 服务审批白名单",
     "cron_exec_chain": "cron 执行链",
     "cron_referenced_objects": "cron 引用对象",
     "cron_environment": "cron 环境变量",

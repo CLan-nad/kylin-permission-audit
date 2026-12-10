@@ -22,7 +22,6 @@ CONTENT_CHECKERS = frozenset({"systemd_service", "cron", "polkit"})
 CONTENT_CHECKS_BY_CHECKER = {
     "systemd_service": frozenset(
         {
-            "root_service_whitelist",
             "exec_target",
             "auxiliary_exec",
             "shell_interpolation",

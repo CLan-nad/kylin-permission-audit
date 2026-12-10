@@ -28,10 +28,10 @@ def test_load_real_json_baseline() -> None:
     baseline = load_baseline(BASELINE)
     assert baseline.sha256
     assert baseline.schema_version == 2
-    assert baseline.baseline_version == "2026.12.08"
+    assert baseline.baseline_version == "2026.12.10"
     assert baseline.source_workbook == "kylin-permission-baseline.xlsx"
     assert len(baseline.rules) == 201
-    assert len(baseline.content_rules) == 58
+    assert len(baseline.content_rules) == 57
     assert baseline.profiles["desktop"].reference == "ubuntu"
     assert baseline.profiles["server"].reference == "centos"
     assert "设备节点权限基线" in baseline.implemented_sheets
@@ -57,14 +57,9 @@ def test_systemd_content_rules_are_loaded() -> None:
         "environment",
         "directories_umask",
         "identity_capabilities",
-        "root_service_whitelist",
     }
     assert all(rule.checker == "systemd_service" for rule in rules)
     by_id = {rule.id: rule for rule in rules}
-    assert len(by_id["systemd-0007"].services) == 181
-    assert "ssh.service" in by_id["systemd-0007"].services
-    assert "lightdm.service" in by_id["systemd-0007"].services
-    assert "kysec-daemon.service" in by_id["systemd-0007"].services
     assert "*" in by_id["systemd-0001"].services
     assert "named.service" in by_id["systemd-0003"].params["excluded_services"]
     assert by_id["systemd-0004"].params["excluded_services"] == [
