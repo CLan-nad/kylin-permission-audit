@@ -1,0 +1,17 @@
+id: dac-0055
+checker: dac
+reference: ubuntu
+category: 四、运行时、日志与软件包状态
+resources:
+- /var/mail
+- /var/spool/mail
+owner: root
+group: mail
+modes:
+- kind: any
+  mode: '2775'
+capabilities: []
+description: 邮件 spool 被普通用户越权写入时可读取或篡改他人邮件，造成机密性和完整性破坏。
+source:
+  sheet: 文件属主与基础权限位
+  row: 55

@@ -1,0 +1,31 @@
+id: polkit-0043
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_rule_files
+description: 规则文件用于追溯授权来源和辅助研判；未在基线内的规则文件需确认其授权范围未被放宽。10-wheel-self.rules 为系统内置 UKUI
+  组管理策略，仅对 wheel 组放宽 org.ukui.groupmanager.action.edit 至 auth_self。
+services:
+- '*'
+params:
+  component: polkit
+  paths:
+  - /etc/polkit-1/rules.d/10-wheel-self.rules
+  - /etc/polkit-1/localauthority/50-local.d/com.ubuntu.enable-hibernate.pkla
+  - /etc/polkit-1/rules.d/49-polkit-pkla-compat.rules
+  - /usr/share/polkit-1/rules.d/10-shutdown.rules
+  - /usr/share/polkit-1/rules.d/11-fedora-kde-policy.rules
+  - /usr/share/polkit-1/rules.d/50-default.rules
+  - /usr/share/polkit-1/rules.d/50-libvirt.rules
+  - /usr/share/polkit-1/rules.d/com.kylin.enable-hibernate.rules
+  - /usr/share/polkit-1/rules.d/lightdm.rules
+  - /usr/share/polkit-1/rules.d/org.freedesktop.GeoClue2.rules
+  - /usr/share/polkit-1/rules.d/org.gtk.vfs.file-operations.rules
+  - /usr/share/polkit-1/rules.d/60-network-manager.rules
+  - /var/lib/polkit-1/localauthority/10-vendor.d/com.ubuntu.desktop.pkla
+  - /var/lib/polkit-1/localauthority/10-vendor.d/org.freedesktop.NetworkManager.pkla
+  - /var/lib/polkit-1/localauthority/10-vendor.d/systemd-networkd.pkla
+  inventory: true
+source:
+  sheet: polkit 策略基线
+  row: 48

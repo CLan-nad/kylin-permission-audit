@@ -1,0 +1,19 @@
+id: polkit-0020
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若放宽认证，本地活动会话可建立 Cockpit root 桥接并直接控制系统，等同于 root 权限。
+services:
+- '*'
+params:
+  component: cockpit
+  actions:
+  - id: org.cockpit-project.cockpit.root-bridge
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin
+source:
+  sheet: polkit 策略基线
+  row: 23

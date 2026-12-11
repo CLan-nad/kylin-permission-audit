@@ -1,0 +1,23 @@
+id: device_nodes-0003
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/ttyS*
+- /dev/ttyUSB*
+- /dev/ttyACM*
+owner: root
+group: dialout
+modes:
+- kind: char
+  mode: '0660'
+capabilities: []
+description: 串口可直连设备、调试口或管理控制台；普通用户可读写时可接管通信或向控制台注入输入。
+selector:
+  paths:
+  - /dev/ttyS*
+  - /dev/ttyUSB*
+  - /dev/ttyACM*
+source:
+  sheet: 设备节点权限基线
+  row: 6

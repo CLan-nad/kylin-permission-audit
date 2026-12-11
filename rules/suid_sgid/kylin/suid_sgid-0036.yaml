@@ -1,0 +1,16 @@
+id: suid_sgid-0036
+checker: suid_sgid
+reference: kylin
+category: 四、挂载与文件系统
+resources:
+- /usr/lib/eject/dmcrypt-get-device
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: eject：向 dm-crypt 设备下发密钥
+source:
+  sheet: SUID-SGID白名单
+  row: 37

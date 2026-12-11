@@ -1,0 +1,39 @@
+id: polkit-0024
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若放宽认证，用户可安装、移除或修改 snap，并调整接口授权，借高权限接口扩大攻击面，严重时可提权。
+services:
+- '*'
+params:
+  component: snapd
+  actions:
+  - id: io.snapcraft.snapd.login
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: io.snapcraft.snapd.manage
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: io.snapcraft.snapd.manage-configuration
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: io.snapcraft.snapd.manage-interfaces
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: io.snapcraft.snapd.manage-snaps
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+source:
+  sheet: polkit 策略基线
+  row: 27

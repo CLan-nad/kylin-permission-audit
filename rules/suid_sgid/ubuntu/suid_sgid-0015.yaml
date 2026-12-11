@@ -1,0 +1,16 @@
+id: suid_sgid-0015
+checker: suid_sgid
+reference: ubuntu
+category: 三、会话、远程访问与登录记录
+resources:
+- /usr/lib/openssh/ssh-keysign
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: ''
+source:
+  sheet: SUID-SGID白名单
+  row: 15

@@ -1,0 +1,16 @@
+id: suid_sgid-0012
+checker: suid_sgid
+reference: centos
+category: 二、身份切换与授权
+resources:
+- /usr/bin/sudo
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4111'
+capabilities: []
+description: ''
+source:
+  sheet: SUID-SGID白名单
+  row: 12

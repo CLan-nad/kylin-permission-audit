@@ -1,0 +1,11 @@
+id: systemd-0002
+checker: systemd_service
+reference: common
+category: systemd 服务配置基线
+check: auxiliary_exec
+description: 启停脚本可写时，普通用户可在服务生命周期内插入 root 命令，直接提权。
+services:
+- '*'
+source:
+  sheet: systemd 服务配置基线
+  row: 5

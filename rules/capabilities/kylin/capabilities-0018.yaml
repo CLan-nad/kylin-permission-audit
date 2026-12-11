@@ -1,0 +1,15 @@
+id: capabilities-0018
+checker: capabilities
+reference: kylin
+category: 二、抓包与时序同步
+resources:
+- /usr/bin/clockdiff
+owner: null
+group: null
+modes: []
+capabilities:
+- cap_net_raw+p
+description: iputils：测量主机时钟偏差
+source:
+  sheet: Capabilities白名单
+  row: 19

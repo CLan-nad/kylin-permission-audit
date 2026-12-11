@@ -1,0 +1,15 @@
+id: capabilities-0015
+checker: capabilities
+reference: kylin
+category: 二、账户、认证与凭据
+resources:
+- /usr/bin/gnome-keyring-daemon
+owner: null
+group: null
+modes: []
+capabilities:
+- cap_ipc_lock+ep
+description: gnome-keyring：锁定内存保存密钥
+source:
+  sheet: Capabilities白名单
+  row: 16

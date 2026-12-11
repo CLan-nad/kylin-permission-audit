@@ -1,0 +1,15 @@
+id: capabilities-0004
+checker: capabilities
+reference: ubuntu
+category: 一、网络探测
+resources:
+- /usr/bin/ping
+owner: null
+group: null
+modes: []
+capabilities:
+- cap_net_raw+ep
+description: ''
+source:
+  sheet: Capabilities白名单
+  row: 4

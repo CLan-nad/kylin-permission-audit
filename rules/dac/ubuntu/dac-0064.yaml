@@ -1,0 +1,16 @@
+id: dac-0064
+checker: dac
+reference: ubuntu
+category: 四、运行时、日志与软件包状态
+resources:
+- /var/crash
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '3777'
+capabilities: []
+description: 崩溃报告目录允许越权写入时可替换或伪造报告。
+source:
+  sheet: 文件属主与基础权限位
+  row: 45

@@ -1,0 +1,34 @@
+id: polkit-0011
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若将 active=yes 扩大到远程或非活动会话，用户可设置下次引导进入固件或引导菜单，绕过正常的启动保护；默认仅本地活动会话免认证。
+services:
+- '*'
+params:
+  component: systemd
+  actions:
+  - id: org.freedesktop.login1.set-reboot-parameter
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: 'yes'
+  - id: org.freedesktop.login1.set-reboot-to-firmware-setup
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: 'yes'
+  - id: org.freedesktop.login1.set-reboot-to-boot-loader-menu
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: 'yes'
+  - id: org.freedesktop.login1.set-reboot-to-boot-loader-entry
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: 'yes'
+source:
+  sheet: polkit 策略基线
+  row: 14

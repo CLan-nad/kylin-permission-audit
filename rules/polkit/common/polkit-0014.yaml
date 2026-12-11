@@ -1,0 +1,59 @@
+id: polkit-0014
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若放宽认证，本地活动会话可安装、卸载、重装或降级软件包，修改签名信任和软件源，最终以 root 执行攻击者代码，直接提权。
+services:
+- '*'
+params:
+  component: PackageKit
+  actions:
+  - id: org.freedesktop.packagekit.package-install-untrusted
+    expected:
+      any: auth_admin*
+      inactive: auth_admin*
+      active: auth_admin*
+  - id: org.freedesktop.packagekit.repair-system
+    expected:
+      any: auth_admin*
+      inactive: auth_admin*
+      active: auth_admin*
+  - id: org.freedesktop.packagekit.system-trust-signing-key
+    expected:
+      any: auth_admin*
+      inactive: auth_admin*
+      active: auth_admin*
+  - id: org.freedesktop.packagekit.trigger-offline-upgrade
+    expected:
+      any: auth_admin*
+      inactive: auth_admin*
+      active: auth_admin*
+  - id: org.freedesktop.packagekit.package-install
+    expected:
+      any: auth_admin*
+      inactive: auth_admin*
+      active: auth_admin*
+  - id: org.freedesktop.packagekit.package-reinstall
+    expected:
+      any: auth_admin*
+      inactive: auth_admin*
+      active: auth_admin*
+  - id: org.freedesktop.packagekit.system-sources-configure
+    expected:
+      any: auth_admin*
+      inactive: auth_admin*
+      active: auth_admin*
+  - id: org.freedesktop.packagekit.package-remove
+    expected:
+      any: auth_admin*
+      inactive: auth_admin*
+      active: auth_admin*
+  - id: org.freedesktop.packagekit.package-downgrade
+    expected:
+      any: auth_admin*
+      inactive: auth_admin*
+      active: auth_admin*
+source:
+  sheet: polkit 策略基线
+  row: 17

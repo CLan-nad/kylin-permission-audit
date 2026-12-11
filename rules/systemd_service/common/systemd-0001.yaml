@@ -1,0 +1,11 @@
+id: systemd-0001
+checker: systemd_service
+reference: common
+category: systemd 服务配置基线
+check: exec_target
+description: 执行目标或解释器被替换后，服务下次启动或重载即以 root 运行攻击者代码，直接提权。
+services:
+- '*'
+source:
+  sheet: systemd 服务配置基线
+  row: 4

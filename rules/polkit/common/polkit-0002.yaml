@@ -1,0 +1,19 @@
+id: polkit-0002
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若将 active=yes 扩大到远程或非活动会话，用户可触发系统认证对话框，借伪装界面骗取凭据；仅允许本地活动会话免认证。
+services:
+- '*'
+params:
+  component: systemd
+  actions:
+  - id: io.systemd.ask-password.ask
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: 'yes'
+source:
+  sheet: polkit 策略基线
+  row: 5

@@ -1,0 +1,17 @@
+id: dac-0012
+checker: dac
+reference: ubuntu
+category: 二、账户、认证与凭据
+resources:
+- /etc/shadow
+- /etc/gshadow
+owner: root
+group: shadow
+modes:
+- kind: any
+  mode: '0640'
+capabilities: []
+description: 口令散列被非授权读取可离线爆破；可被写入时可直接替换口令，导致凭据泄露或提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 12

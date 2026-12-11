@@ -1,0 +1,19 @@
+id: polkit-0025
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若放宽认证，用户可把 alternatives 链接切到可控目标，再借 root 命令执行链加载恶意程序并提权。
+services:
+- '*'
+params:
+  component: dpkg
+  actions:
+  - id: org.dpkg.pkexec.update-alternatives
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: auth_admin_keep
+source:
+  sheet: polkit 策略基线
+  row: 28

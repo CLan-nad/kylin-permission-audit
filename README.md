@@ -112,6 +112,17 @@ python -m venv .venv
 .venv/Scripts/python -m pytest
 ```
 
+### 维护 YAML 规则
+
+规则编辑源位于 `rules/`，一条规则一个 YAML 文件，按 `checker/reference/id` 分目录；`rules/manifest.yaml` 固定规则顺序。修改 YAML 后生成运行时 JSON：
+
+```bash
+python scripts/build_baseline.py --write
+python scripts/build_baseline.py --check
+```
+
+`--check` 会校验 YAML 并与 `baselines/kylin-permission-baseline.json` 做字节比较；目标机运行时仍然只读取 JSON，不需要安装 PyYAML。Excel 同步脚本继续读取生成的 JSON。
+
 扫描结束后可以从 JSON 重新生成 HTML：
 
 ```bash

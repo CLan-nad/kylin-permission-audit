@@ -1,0 +1,16 @@
+id: dac-0056
+checker: dac
+reference: common
+category: 四、运行时、日志与软件包状态
+resources:
+- /sys
+owner: root
+group: root
+modes:
+- kind: dir
+  mode: '0555'
+capabilities: []
+description: 内核接口挂载点目录可被非 root 改写时，可替换目录项或改变系统视图，导致拒绝服务或完整性破坏。
+source:
+  sheet: 文件属主与基础权限位
+  row: 56

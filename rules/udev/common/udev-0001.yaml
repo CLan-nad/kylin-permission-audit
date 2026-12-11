@@ -1,0 +1,16 @@
+id: udev-0001
+checker: udev
+reference: common
+category: 设备节点与 udev
+resources:
+- TAG+=uaccess
+owner: null
+group: null
+modes: []
+capabilities: []
+description: 匹配过宽时，本地登录用户可获得设备长期访问权，绕过 video、audio、input、kvm 等组的授权设计。
+directives:
+- TAG+=uaccess
+source:
+  sheet: 设备节点权限基线
+  row: 33

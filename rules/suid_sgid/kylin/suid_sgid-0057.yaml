@@ -1,0 +1,16 @@
+id: suid_sgid-0057
+checker: suid_sgid
+reference: kylin
+category: 四、挂载与文件系统
+resources:
+- /usr/sbin/mount.ecryptfs_private
+owner: root
+group: ecryptfs
+modes:
+- kind: any
+  mode: '4750'
+capabilities: []
+description: ecryptfs-utils：用户私有目录加密挂载
+source:
+  sheet: SUID-SGID白名单
+  row: 58

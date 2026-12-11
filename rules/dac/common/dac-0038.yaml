@@ -1,0 +1,19 @@
+id: dac-0038
+checker: dac
+reference: common
+category: 四、运行时、日志与软件包状态
+resources:
+- /run
+- /dev
+- /run/systemd
+- /var/lib/systemd
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0755'
+capabilities: []
+description: 运行时目录可被普通用户写入时，可伪造套接字、设备入口或服务状态，导致提权；设备节点另表核对。
+source:
+  sheet: 文件属主与基础权限位
+  row: 38

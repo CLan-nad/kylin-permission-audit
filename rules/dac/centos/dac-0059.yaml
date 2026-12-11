@@ -1,0 +1,24 @@
+id: dac-0059
+checker: dac
+reference: centos
+category: 五、用户数据与引导
+resources:
+- /boot
+- /boot/efi
+- /boot/grub
+- /boot/grub2
+- /etc/grub.d
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0555'
+- kind: any
+  mode: '0755'
+- kind: any
+  mode: '0700'
+capabilities: []
+description: 内核、EFI 或引导配置目录可被普通用户替换时可控制下次启动，导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 59

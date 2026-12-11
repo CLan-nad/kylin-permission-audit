@@ -1,0 +1,27 @@
+id: device_nodes-0018
+checker: device_nodes
+reference: ubuntu
+category: 设备节点与 udev
+resources:
+- /dev/kvm
+- /dev/vhost-net
+- /dev/vhost-vsock
+- /dev/udmabuf
+- /dev/vfio/vfio
+owner: root
+group: kvm
+modes:
+- kind: char
+  mode: '0660'
+capabilities: []
+description: 普通用户可访问时可创建虚拟机或承载虚拟化数据面，绕过设备隔离、读取虚拟机内存或劫持网络数据。
+selector:
+  paths:
+  - /dev/kvm
+  - /dev/vhost-net
+  - /dev/vhost-vsock
+  - /dev/udmabuf
+  - /dev/vfio/vfio
+source:
+  sheet: 设备节点权限基线
+  row: 22

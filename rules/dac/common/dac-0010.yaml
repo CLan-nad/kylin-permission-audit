@@ -1,0 +1,18 @@
+id: dac-0010
+checker: dac
+reference: common
+category: 二、账户、认证与凭据
+resources:
+- /etc
+owner: root
+group: root
+modes:
+- kind: dir
+  mode: '0755'
+- kind: file
+  mode: '0644'
+capabilities: []
+description: 配置允许普通用户写入时，可改变 root 服务、认证或授权行为，导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 10

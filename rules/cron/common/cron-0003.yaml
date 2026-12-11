@@ -1,0 +1,23 @@
+id: cron-0003
+checker: cron
+reference: common
+category: cron 定时任务基线
+check: cron_environment
+description: PATH 或加载变量可控时，root 任务会优先执行攻击者的同名程序或共享库，直接提权。
+services:
+- '*'
+params:
+  files:
+  - /etc/crontab
+  - /etc/cron.d/*
+  - /var/spool/cron/crontabs/*
+  - /var/spool/cron/*
+  - /etc/anacrontab
+  run_parts_dirs:
+  - /etc/cron.hourly
+  - /etc/cron.daily
+  - /etc/cron.weekly
+  - /etc/cron.monthly
+source:
+  sheet: cron 定时任务基线
+  row: 6

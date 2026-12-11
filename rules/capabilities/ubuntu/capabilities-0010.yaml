@@ -1,0 +1,17 @@
+id: capabilities-0010
+checker: capabilities
+reference: ubuntu
+category: 二、抓包与时序同步
+resources:
+- /usr/lib/x86_64-linux-gnu/gstreamer1.0/gstreamer-1.0/gst-ptp-helper
+owner: null
+group: null
+modes: []
+capabilities:
+- cap_net_bind_service+ep
+- cap_net_admin+ep
+- cap_sys_nice+ep
+description: ''
+source:
+  sheet: Capabilities白名单
+  row: 10

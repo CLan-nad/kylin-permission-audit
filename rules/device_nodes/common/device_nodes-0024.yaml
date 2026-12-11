@@ -1,0 +1,25 @@
+id: device_nodes-0024
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/**
+owner: root
+group: root
+modes:
+- kind: char
+  mode: '0600'
+capabilities: []
+description: 普通用户可写时可改变专用硬件状态、注入 I2C/PPP 流量或破坏系统可用性。
+selector:
+  fallback: true
+  subsystems:
+  - misc
+  - i2c-dev
+  - ppp
+  exclude_paths:
+  - /dev/fuse
+  - /dev/net/tun
+source:
+  sheet: 设备节点权限基线
+  row: 30

@@ -1,0 +1,16 @@
+id: suid_sgid-0052
+checker: suid_sgid
+reference: kylin
+category: 四、挂载与文件系统
+resources:
+- /usr/sbin/mount.nfs
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: nfs-utils：挂载 NFS 共享
+source:
+  sheet: SUID-SGID白名单
+  row: 53

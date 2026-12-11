@@ -1,0 +1,19 @@
+id: device_nodes-0029
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/i2c-0
+owner: root
+group: i2c
+modes:
+- kind: char
+  mode: '0660'
+capabilities: []
+description: 普通用户可写时可改变专用硬件状态、注入 I2C/PPP 流量或破坏系统可用性。
+selector:
+  paths:
+  - /dev/i2c-0
+source:
+  sheet: 设备节点权限基线
+  row: 30

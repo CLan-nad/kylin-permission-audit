@@ -1,0 +1,19 @@
+id: device_nodes-0020
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/tpm[0-9]*
+owner: tss
+group: root
+modes:
+- kind: char
+  mode: '0660'
+capabilities: []
+description: tss 用户可直接向 TPM 发送命令或占用会话，若账户被复用可读取或干扰密钥、度量和证明服务。
+selector:
+  paths:
+  - /dev/tpm[0-9]*
+source:
+  sheet: 设备节点权限基线
+  row: 24

@@ -1,0 +1,23 @@
+id: dac-0004
+checker: dac
+reference: common
+category: 一、系统与程序资源
+resources:
+- /usr
+- /etc
+- /var
+- /opt
+- /srv
+- /mnt
+- /media
+- /home
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0755'
+capabilities: []
+description: 系统骨架目录允许普通用户写入时，可替换配置、程序或挂载内容，导致提权或完整性破坏。
+source:
+  sheet: 文件属主与基础权限位
+  row: 4

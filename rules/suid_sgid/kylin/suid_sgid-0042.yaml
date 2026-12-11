@@ -1,0 +1,16 @@
+id: suid_sgid-0042
+checker: suid_sgid
+reference: kylin
+category: 六、系统服务、启动与桌面
+resources:
+- /usr/sbin/kysec-wlinit
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: kysec-daemon：麒麟安全白名单初始化
+source:
+  sheet: SUID-SGID白名单
+  row: 43

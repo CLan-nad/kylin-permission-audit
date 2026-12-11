@@ -1,0 +1,20 @@
+schema_version: 2
+baseline_version: 2026.12.10
+source_workbook: kylin-permission-baseline.xlsx
+profiles:
+  desktop:
+    reference: ubuntu
+    label: Ubuntu 26.04
+  server:
+    reference: centos
+    label: CentOS 8.2
+coverage:
+  implemented_sheets:
+  - 文件属主与基础权限位
+  - SUID-SGID白名单
+  - Capabilities白名单
+  - 设备节点权限基线
+  - systemd 服务配置基线
+  - cron 定时任务基线
+  - polkit 策略基线
+  deferred_sheets: []

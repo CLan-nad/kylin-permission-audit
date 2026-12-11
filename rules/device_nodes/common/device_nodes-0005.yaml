@@ -1,0 +1,19 @@
+id: device_nodes-0005
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/nvram
+owner: root
+group: root
+modes:
+- kind: char
+  mode: '0600'
+capabilities: []
+description: 普通用户可写时可篡改固件启动参数，影响安全启动或下次引导。
+selector:
+  paths:
+  - /dev/nvram
+source:
+  sheet: 设备节点权限基线
+  row: 8

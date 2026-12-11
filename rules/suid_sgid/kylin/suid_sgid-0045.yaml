@@ -1,0 +1,16 @@
+id: suid_sgid-0045
+checker: suid_sgid
+reference: kylin
+category: 三、会话、远程访问与登录记录
+resources:
+- /usr/bin/wall
+owner: root
+group: tty
+modes:
+- kind: any
+  mode: '2555'
+capabilities: []
+description: util-linux：向登录终端广播消息
+source:
+  sheet: SUID-SGID白名单
+  row: 46

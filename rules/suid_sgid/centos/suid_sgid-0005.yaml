@@ -1,0 +1,17 @@
+id: suid_sgid-0005
+checker: suid_sgid
+reference: centos
+category: 一、账户与口令
+resources:
+- /usr/bin/chfn
+- /usr/bin/chsh
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4711'
+capabilities: []
+description: ''
+source:
+  sheet: SUID-SGID白名单
+  row: 5

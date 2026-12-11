@@ -1,0 +1,16 @@
+id: dac-0043
+checker: dac
+reference: centos
+category: 四、运行时、日志与软件包状态
+resources:
+- /var/lib/sss/pipes/private/sbus-dp_implicit_files.*
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0600'
+capabilities: []
+description: SSSD私有控制端点被普通用户读写时，可干预身份与认证状态处理，造成凭据泄露、认证异常或服务拒绝；路径按进程和条件存在，不存在不直接判为偏离。
+source:
+  sheet: 文件属主与基础权限位
+  row: 43

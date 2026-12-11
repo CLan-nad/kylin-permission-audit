@@ -1,0 +1,23 @@
+id: device_nodes-0013
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/sr*
+- /dev/sg*
+owner: root
+group: cdrom
+modes:
+- kind: char
+  mode: '0660'
+- kind: block
+  mode: '0660'
+capabilities: []
+description: cdrom 组可读取光盘介质，sg 还可下发 SCSI 命令；权限过宽时可影响设备固件或存储状态。
+selector:
+  paths:
+  - /dev/sr*
+  - /dev/sg*
+source:
+  sheet: 设备节点权限基线
+  row: 17

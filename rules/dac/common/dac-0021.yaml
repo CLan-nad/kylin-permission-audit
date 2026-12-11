@@ -1,0 +1,22 @@
+id: dac-0021
+checker: dac
+reference: common
+category: 二、账户、认证与凭据
+resources:
+- /etc/nsswitch.conf
+- /etc/fstab
+- /etc/crypttab
+owner: root
+group: root
+modes:
+- kind: file
+  mode: '0644'
+- kind: any
+  mode: '0644'
+- kind: any
+  mode: '0600'
+capabilities: []
+description: 名称解析、挂载或加密卷入口被篡改时，可劫持认证、替换启动设备或泄露磁盘数据。
+source:
+  sheet: 文件属主与基础权限位
+  row: 21

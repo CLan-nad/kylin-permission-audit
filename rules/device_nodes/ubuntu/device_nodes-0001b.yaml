@@ -1,0 +1,19 @@
+id: device_nodes-0001b
+checker: device_nodes
+reference: ubuntu
+category: 设备节点与 udev
+resources:
+- /dev/tty[0-9]*
+owner: root
+group: tty
+modes:
+- kind: char
+  mode: '0620'
+capabilities: []
+description: 终端承载登录会话；组用户可写时可向其他会话注入输入，造成会话劫持或操作冒用。
+selector:
+  paths:
+  - /dev/tty[0-9]*
+source:
+  sheet: 设备节点权限基线
+  row: 4

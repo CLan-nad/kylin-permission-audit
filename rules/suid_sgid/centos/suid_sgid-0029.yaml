@@ -1,0 +1,16 @@
+id: suid_sgid-0029
+checker: suid_sgid
+reference: centos
+category: 六、系统服务、启动与桌面
+resources:
+- /usr/bin/write
+owner: root
+group: tty
+modes:
+- kind: any
+  mode: '2755'
+capabilities: []
+description: ''
+source:
+  sheet: SUID-SGID白名单
+  row: 29

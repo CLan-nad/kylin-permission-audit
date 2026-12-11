@@ -1,0 +1,19 @@
+id: device_nodes-0019
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/rfkill
+owner: root
+group: root
+modes:
+- kind: char
+  mode: '0664'
+capabilities: []
+description: 其他用户可写时可关闭管理网络、蓝牙或无线连接，造成拒绝服务。
+selector:
+  paths:
+  - /dev/rfkill
+source:
+  sheet: 设备节点权限基线
+  row: 23

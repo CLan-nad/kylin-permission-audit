@@ -1,0 +1,15 @@
+id: cron-0006
+checker: cron
+reference: centos
+category: cron 定时任务基线
+check: user_crontab_permissions
+description: 用户 crontab 文件应仅由所属用户持有且不可被其他用户改写，否则可插入未授权命令。
+services:
+- '*'
+params:
+  root: /var/spool/cron
+  group: root
+  mode: '0600'
+source:
+  sheet: 文件属主与基础权限位
+  row: 30

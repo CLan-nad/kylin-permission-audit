@@ -1,0 +1,69 @@
+id: polkit-0029
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若放宽认证，用户可替换 DNS、搜索域和 DNSSEC 策略，劫持域名解析并切断更新或管理通道。
+services:
+- '*'
+params:
+  component: systemd-resolved
+  actions:
+  - id: org.freedesktop.resolve1.register-service
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.resolve1.revert
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.resolve1.set-default-route
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.resolve1.set-dns-over-tls
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.resolve1.set-dns-servers
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.resolve1.set-dnssec
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.resolve1.set-dnssec-negative-trust-anchors
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.resolve1.set-domains
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.resolve1.set-llmnr
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.resolve1.set-mdns
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.resolve1.unregister-service
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+source:
+  sheet: polkit 策略基线
+  row: 32

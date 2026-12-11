@@ -1,0 +1,19 @@
+id: device_nodes-0017
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/snd/*
+owner: root
+group: audio
+modes:
+- kind: char
+  mode: '0660'
+capabilities: []
+description: 普通用户可读写时可录音、放音并修改混音控制，窃听麦克风或破坏音频服务。
+selector:
+  paths:
+  - /dev/snd/*
+source:
+  sheet: 设备节点权限基线
+  row: 21

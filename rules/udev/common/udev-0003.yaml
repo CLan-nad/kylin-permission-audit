@@ -1,0 +1,16 @@
+id: udev-0003
+checker: udev
+reference: common
+category: 设备节点与 udev
+resources:
+- RUN+=external
+owner: null
+group: null
+modes: []
+capabilities: []
+description: 程序或其依赖可被普通用户替换时，插拔设备即可形成 root 代码执行，直接提权。
+directives:
+- RUN+=external
+source:
+  sheet: 设备节点权限基线
+  row: 35

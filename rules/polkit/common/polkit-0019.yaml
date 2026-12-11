@@ -1,0 +1,19 @@
+id: polkit-0019
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若放宽认证，本地活动会话可借 pkexec 以 root 执行任意可调用程序，直接提权。
+services:
+- '*'
+params:
+  component: polkitd
+  actions:
+  - id: org.freedesktop.policykit.exec
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin
+source:
+  sheet: polkit 策略基线
+  row: 22

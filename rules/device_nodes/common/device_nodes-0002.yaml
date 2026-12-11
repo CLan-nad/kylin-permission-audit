@@ -1,0 +1,23 @@
+id: device_nodes-0002
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/vcs*
+- /dev/vcsa*
+- /dev/vcsu*
+owner: root
+group: tty
+modes:
+- kind: char
+  mode: '0660'
+capabilities: []
+description: 虚拟控制台快照可泄露当前屏幕中的凭据或敏感信息。
+selector:
+  paths:
+  - /dev/vcs*
+  - /dev/vcsa*
+  - /dev/vcsu*
+source:
+  sheet: 设备节点权限基线
+  row: 5

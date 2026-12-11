@@ -1,0 +1,16 @@
+id: dac-0046
+checker: dac
+reference: centos
+category: 四、运行时、日志与软件包状态
+resources:
+- /var/log
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0755'
+capabilities: []
+description: 日志目录允许越权写入时可伪造或抹除审计记录，造成完整性破坏。
+source:
+  sheet: 文件属主与基础权限位
+  row: 46

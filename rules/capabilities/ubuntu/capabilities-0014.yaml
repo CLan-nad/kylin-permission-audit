@@ -1,0 +1,24 @@
+id: capabilities-0014
+checker: capabilities
+reference: ubuntu
+category: 三、命名空间与容器
+resources:
+- /usr/lib/snapd/snap-confine
+owner: null
+group: null
+modes: []
+capabilities:
+- cap_chown
+- cap_dac_override
+- cap_dac_read_search
+- cap_fowner
+- cap_setgid
+- cap_setuid
+- cap_sys_chroot
+- cap_sys_ptrace
+- cap_sys_admin+p
+- cap_sys_resource+p
+description: ''
+source:
+  sheet: Capabilities白名单
+  row: 14

@@ -1,0 +1,16 @@
+id: suid_sgid-0034
+checker: suid_sgid
+reference: kylin
+category: 一、网络探测
+resources:
+- /usr/sbin/pppd
+owner: root
+group: dip
+modes:
+- kind: any
+  mode: '4754'
+capabilities: []
+description: ppp：PPP 拨号程序，SUID root、属组 dip 用于访问拨号设备
+source:
+  sheet: SUID-SGID白名单
+  row: 35

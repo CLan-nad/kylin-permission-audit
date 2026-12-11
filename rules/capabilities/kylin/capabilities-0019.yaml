@@ -1,0 +1,16 @@
+id: capabilities-0019
+checker: capabilities
+reference: kylin
+category: 五、用户数据与引导
+resources:
+- /usr/bin/grub2-mkrelpath
+owner: null
+group: null
+modes: []
+capabilities:
+- cap_dac_override+ep
+- cap_sys_rawio+ep
+description: grub2-tools：GRUB 设备路径规范化
+source:
+  sheet: Capabilities白名单
+  row: 20

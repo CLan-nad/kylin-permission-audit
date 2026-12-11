@@ -1,0 +1,19 @@
+id: polkit-0032
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 默认仅本地活动会话可发起系统升级且须管理员认证；若免认证，本地用户可以 root 替换系统软件包并提权。
+services:
+- '*'
+params:
+  component: PackageKit
+  actions:
+  - id: org.freedesktop.packagekit.upgrade-system
+    expected:
+      any: 'no'
+      inactive: 'no'
+      active: auth_admin
+source:
+  sheet: polkit 策略基线
+  row: 35

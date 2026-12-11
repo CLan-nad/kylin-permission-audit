@@ -1,0 +1,18 @@
+id: dac-0036
+checker: dac
+reference: centos
+category: 三、服务、调度与系统配置
+resources:
+- /etc/sysconfig
+owner: root
+group: root
+modes:
+- kind: dir
+  mode: '0755'
+- kind: file
+  mode: '0644'
+capabilities: []
+description: 服务启动参数可被篡改时可改变 root 服务行为，导致提权或服务拒绝。
+source:
+  sheet: 文件属主与基础权限位
+  row: 36

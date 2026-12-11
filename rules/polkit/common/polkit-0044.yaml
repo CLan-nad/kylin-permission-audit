@@ -1,0 +1,68 @@
+id: polkit-0044
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_inventory
+description: 盘点 pkaction 输出的全部 action：未列入基线且 allow_any=yes 的 action 判潜在风险；auth_self/auth_self_keep
+  仅计数，其他认证要求或默认拒绝不报。
+services:
+- '*'
+source:
+  sheet: polkit 策略基线
+  row: 51
+params:
+  component: 全量 action 盘点
+  impact: 未审批 action 若默认免认证授权，普通用户可直接调用该组件提供的特权操作，可能造成配置篡改、服务中断或权限边界被绕过。
+  known_actions:
+  - com.redhat.tuned.active_profile
+  - com.redhat.tuned.get_instances
+  - com.redhat.tuned.instance_get_devices
+  - com.redhat.tuned.is_running
+  - com.redhat.tuned.post_loaded_profile
+  - com.redhat.tuned.profile_info
+  - com.redhat.tuned.profile_mode
+  - com.redhat.tuned.profiles
+  - com.redhat.tuned.profiles2
+  - com.redhat.tuned.recommend_profile
+  - com.redhat.tuned.verify_profile
+  - com.redhat.tuned.verify_profile_ignore_missing
+  - org.fedoraproject.FirewallD1.info
+  - org.freedesktop.DisplayManager.AccountsService.ModifyOwn
+  - org.freedesktop.DisplayManager.AccountsService.ReadAny
+  - org.freedesktop.accounts.change-own-user-data
+  - org.freedesktop.login1.inhibit-block-idle
+  - org.freedesktop.login1.inhibit-delay-shutdown
+  - org.freedesktop.login1.inhibit-delay-sleep
+  - org.freedesktop.login1.set-self-linger
+  - org.freedesktop.realmd.discover-realm
+  - org.libvirt.api.connect.getattr
+  - org.libvirt.api.connect.read
+  - org.libvirt.api.connect.search-domains
+  - org.libvirt.api.connect.search-interfaces
+  - org.libvirt.api.connect.search-networks
+  - org.libvirt.api.connect.search-node-devices
+  - org.libvirt.api.connect.search-nwfilter-bindings
+  - org.libvirt.api.connect.search-nwfilters
+  - org.libvirt.api.connect.search-secrets
+  - org.libvirt.api.connect.search-storage-pools
+  - org.libvirt.api.domain.getattr
+  - org.libvirt.api.domain.read
+  - org.libvirt.api.interface.getattr
+  - org.libvirt.api.interface.read
+  - org.libvirt.api.network-port.getattr
+  - org.libvirt.api.network-port.read
+  - org.libvirt.api.network.getattr
+  - org.libvirt.api.network.read
+  - org.libvirt.api.node-device.getattr
+  - org.libvirt.api.node-device.read
+  - org.libvirt.api.nwfilter-binding.getattr
+  - org.libvirt.api.nwfilter-binding.read
+  - org.libvirt.api.nwfilter.getattr
+  - org.libvirt.api.nwfilter.read
+  - org.libvirt.api.secret.getattr
+  - org.libvirt.api.secret.read
+  - org.libvirt.api.storage-pool.getattr
+  - org.libvirt.api.storage-pool.read
+  - org.libvirt.api.storage-vol.getattr
+  - org.libvirt.api.storage-vol.read
+  - org.libvirt.unix.monitor

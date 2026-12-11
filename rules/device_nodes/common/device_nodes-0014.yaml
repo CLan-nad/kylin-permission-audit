@@ -1,0 +1,23 @@
+id: device_nodes-0014
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/input/event*
+- /dev/input/mouse*
+- /dev/input/mice
+owner: root
+group: input
+modes:
+- kind: char
+  mode: '0660'
+capabilities: []
+description: input 组可读取全部键盘和鼠标输入，等同记录口令与操作。
+selector:
+  paths:
+  - /dev/input/event*
+  - /dev/input/mouse*
+  - /dev/input/mice
+source:
+  sheet: 设备节点权限基线
+  row: 18

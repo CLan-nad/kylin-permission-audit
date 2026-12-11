@@ -1,0 +1,24 @@
+id: dac-0015
+checker: dac
+reference: common
+category: 二、账户、认证与凭据
+resources:
+- /etc/pam.d/*
+- /etc/security/*
+- /etc/security/opasswd
+owner: root
+group: root
+modes:
+- kind: dir
+  mode: '0755'
+- kind: file
+  mode: '0644'
+  allow_extra_exec: true
+- kind: any
+  mode: '0600'
+capabilities: []
+description: 认证栈或历史口令文件可被非授权改写时，可绕过认证、替换口令或窃取凭据。
+source:
+  sheet: 文件属主与基础权限位
+  row: 15
+group_policy: no_write

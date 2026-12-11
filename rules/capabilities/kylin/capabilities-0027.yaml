@@ -1,0 +1,16 @@
+id: capabilities-0027
+checker: capabilities
+reference: kylin
+category: 一、系统与程序资源
+resources:
+- /usr/bin/ukui-system-monitor
+owner: null
+group: null
+modes: []
+capabilities:
+- cap_net_admin+ep
+- cap_net_raw+ep
+description: ukui-system-monitor：桌面系统监视器
+source:
+  sheet: Capabilities白名单
+  row: 28

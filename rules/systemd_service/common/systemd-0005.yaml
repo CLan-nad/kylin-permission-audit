@@ -1,0 +1,14 @@
+id: systemd-0005
+checker: systemd_service
+reference: common
+category: systemd 服务配置基线
+check: directories_umask
+description: 普通用户可预创建目录、替换符号链接或改写 root 生成的文件，进而劫持服务并提权。
+services:
+- '*'
+source:
+  sheet: systemd 服务配置基线
+  row: 8
+params:
+  excluded_services:
+  - systemd-journald@.service

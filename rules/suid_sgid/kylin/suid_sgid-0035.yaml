@@ -1,0 +1,16 @@
+id: suid_sgid-0035
+checker: suid_sgid
+reference: kylin
+category: 四、挂载与文件系统
+resources:
+- /usr/sbin/mount.cifs
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: cifs-utils：挂载 CIFS/SMB 共享
+source:
+  sheet: SUID-SGID白名单
+  row: 36

@@ -1,0 +1,18 @@
+id: capabilities-0031
+checker: capabilities
+reference: kylin
+category: 四、挂载与文件系统
+resources:
+- /usr/sbin/box-manager
+owner: null
+group: null
+modes: []
+capabilities:
+- cap_dac_override+ep
+- cap_dac_read_search+ep
+- cap_fowner+ep
+- cap_sys_admin+ep
+description: box-manager：麒麟容器管理服务
+source:
+  sheet: Capabilities白名单
+  row: 32

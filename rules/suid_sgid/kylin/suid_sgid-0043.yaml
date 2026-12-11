@@ -1,0 +1,16 @@
+id: suid_sgid-0043
+checker: suid_sgid
+reference: kylin
+category: 二、账户、认证与凭据
+resources:
+- /usr/bin/kylin_activation_check
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: libkylin-activation：系统激活校验
+source:
+  sheet: SUID-SGID白名单
+  row: 44

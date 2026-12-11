@@ -1,0 +1,24 @@
+id: systemd-0003
+checker: systemd_service
+reference: common
+category: systemd 服务配置基线
+check: shell_interpolation
+description: 参数可控时可借 shell 解释执行任意命令，从服务缺陷升级为 root 提权。
+services:
+- '*'
+source:
+  sheet: systemd 服务配置基线
+  row: 6
+params:
+  excluded_services:
+  - cloud-init-hotplugd.service
+  - display-manager.service
+  - ifup@.service
+  - ifupdown-pre.service
+  - ipsec.service
+  - lightdm.service
+  - man-db-cache-update.service
+  - mdmonitor-oneshot.service
+  - named-chroot.service
+  - named.service
+  - nvmf-connect@.service

@@ -1,0 +1,16 @@
+id: suid_sgid-0047
+checker: suid_sgid
+reference: kylin
+category: 三、命名空间与容器
+resources:
+- /usr/bin/newuidmap
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: shadow：用户命名空间 UID 映射
+source:
+  sheet: SUID-SGID白名单
+  row: 48

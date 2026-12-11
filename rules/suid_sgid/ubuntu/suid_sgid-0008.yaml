@@ -1,0 +1,17 @@
+id: suid_sgid-0008
+checker: suid_sgid
+reference: ubuntu
+category: 一、账户与口令
+resources:
+- /usr/sbin/unix_chkpwd
+- /usr/sbin/pam_extrausers_chkpwd
+owner: root
+group: shadow
+modes:
+- kind: any
+  mode: '2755'
+capabilities: []
+description: ''
+source:
+  sheet: SUID-SGID白名单
+  row: 8

@@ -1,0 +1,24 @@
+id: dac-0014
+checker: dac
+reference: common
+category: 二、账户、认证与凭据
+resources:
+- /etc/sudoers
+- /etc/sudoers.d/*.conf
+- /etc/sudo.conf
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0440'
+- kind: dir
+  mode: '0750'
+- kind: any
+  mode: '0644'
+- kind: any
+  mode: '0640'
+capabilities: []
+description: sudo 授权或插件配置可被改写时，可新增提权规则或加载攻击者代码，直接取得 root 权限。
+source:
+  sheet: 文件属主与基础权限位
+  row: 14

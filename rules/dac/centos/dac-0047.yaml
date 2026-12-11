@@ -1,0 +1,16 @@
+id: dac-0047
+checker: dac
+reference: centos
+category: 四、运行时、日志与软件包状态
+resources:
+- /var/log/journal
+owner: root
+group: systemd-journal
+modes:
+- kind: any
+  mode: '2755'
+capabilities: []
+description: 持久日志目录对非日志组开放时可读取敏感审计内容，造成机密性破坏。
+source:
+  sheet: 文件属主与基础权限位
+  row: 47

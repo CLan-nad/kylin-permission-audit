@@ -1,0 +1,16 @@
+id: suid_sgid-0026
+checker: suid_sgid
+reference: ubuntu
+category: 六、系统服务、启动与桌面
+resources:
+- /usr/lib/dbus-1.0/dbus-daemon-launch-helper
+owner: root
+group: messagebus
+modes:
+- kind: any
+  mode: '4754'
+capabilities: []
+description: ''
+source:
+  sheet: SUID-SGID白名单
+  row: 26

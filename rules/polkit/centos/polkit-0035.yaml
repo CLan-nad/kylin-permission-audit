@@ -1,0 +1,17 @@
+id: polkit-0035
+checker: polkit
+reference: centos
+category: polkit 策略基线
+check: polkit_rule_files
+description: empower 组对所有 action 直接返回 yes，等于绕过整个 polkit；该组默认无成员，只应由 run0 --empower
+  临时加入。
+services:
+- '*'
+params:
+  component: systemd
+  paths:
+  - /usr/share/polkit-1/rules.d/empower.rules
+  inventory: false
+source:
+  sheet: polkit 策略基线
+  row: 40

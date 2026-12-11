@@ -1,0 +1,16 @@
+id: polkit-0038
+checker: polkit
+reference: ubuntu
+category: polkit 策略基线
+check: polkit_rule_files
+description: 仅 sudo 组的本地活动会话可免认证触发系统更新；放宽后普通用户可替换软件包并提权。
+services:
+- '*'
+params:
+  component: PackageKit
+  paths:
+  - /usr/share/polkit-1/rules.d/org.freedesktop.packagekit.rules
+  inventory: false
+source:
+  sheet: polkit 策略基线
+  row: 43

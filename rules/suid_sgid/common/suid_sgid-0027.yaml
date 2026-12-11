@@ -1,0 +1,16 @@
+id: suid_sgid-0027
+checker: suid_sgid
+reference: common
+category: 六、系统服务、启动与桌面
+resources:
+- /usr/bin/pkexec
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: ''
+source:
+  sheet: SUID-SGID白名单
+  row: 27

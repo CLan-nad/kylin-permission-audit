@@ -1,0 +1,21 @@
+id: device_nodes-0015
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/dri/card*
+- /dev/fb*
+owner: root
+group: video
+modes:
+- kind: char
+  mode: '0660'
+capabilities: []
+description: video 组可读写显存和帧缓冲，截获画面或破坏显示内容。
+selector:
+  paths:
+  - /dev/dri/card*
+  - /dev/fb*
+source:
+  sheet: 设备节点权限基线
+  row: 19

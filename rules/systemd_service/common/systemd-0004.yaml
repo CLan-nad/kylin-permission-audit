@@ -1,0 +1,14 @@
+id: systemd-0004
+checker: systemd_service
+reference: common
+category: systemd 服务配置基线
+check: environment
+description: 环境或工作目录可控时，root 进程会加载攻击者库、插件或同名命令，直接提权。
+services:
+- '*'
+source:
+  sheet: systemd 服务配置基线
+  row: 7
+params:
+  excluded_services:
+  - xfs_scrub@.service

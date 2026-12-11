@@ -1,0 +1,34 @@
+id: polkit-0030
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若放宽认证，用户可修改系统时间、时区和 NTP，破坏证书、认证、审计和日志时序。
+services:
+- '*'
+params:
+  component: systemd
+  actions:
+  - id: org.freedesktop.timedate1.set-local-rtc
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: auth_admin_keep
+  - id: org.freedesktop.timedate1.set-ntp
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: auth_admin_keep
+  - id: org.freedesktop.timedate1.set-time
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: auth_admin_keep
+  - id: org.freedesktop.timedate1.set-timezone
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: auth_admin_keep
+source:
+  sheet: polkit 策略基线
+  row: 33

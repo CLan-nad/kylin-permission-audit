@@ -1,0 +1,16 @@
+id: capabilities-0009
+checker: capabilities
+reference: common
+category: 二、抓包与时序同步
+resources:
+- /usr/bin/dumpcap
+owner: null
+group: null
+modes: []
+capabilities:
+- cap_net_raw+eip
+- cap_net_admin+eip
+description: ''
+source:
+  sheet: Capabilities白名单
+  row: 9

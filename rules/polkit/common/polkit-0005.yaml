@@ -1,0 +1,24 @@
+id: polkit-0005
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若免认证，本地活动会话可直接控制调制解调器或变更固件状态，造成设备接管、通信中断或持久化篡改。
+services:
+- '*'
+params:
+  component: modemmanager
+  actions:
+  - id: org.freedesktop.ModemManager1.Control
+    expected:
+      any: null
+      inactive: 'no'
+      active: auth_admin
+  - id: org.freedesktop.ModemManager1.Firmware
+    expected:
+      any: null
+      inactive: 'no'
+      active: auth_admin
+source:
+  sheet: polkit 策略基线
+  row: 8

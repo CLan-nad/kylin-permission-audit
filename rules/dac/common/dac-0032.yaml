@@ -1,0 +1,19 @@
+id: dac-0032
+checker: dac
+reference: common
+category: 三、服务、调度与系统配置
+resources:
+- /etc/kernel/**
+owner: root
+group: root
+modes:
+- kind: dir
+  mode: '0755'
+- kind: file
+  mode: '0644'
+  allow_extra_exec: true
+capabilities: []
+description: 内核维护钩子可被普通用户改写时，可借 root 执行路径注入恶意代码，导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 31

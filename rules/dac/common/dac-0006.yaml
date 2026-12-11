@@ -1,0 +1,22 @@
+id: dac-0006
+checker: dac
+reference: common
+category: 一、系统与程序资源
+resources:
+- /usr/lib/**/*.so
+- /usr/lib/**/*.so.*
+- /usr/lib64/*.so
+- /usr/lib64/*.so.*
+owner: root
+group: root
+group_policy: no_write
+modes:
+- kind: file
+  mode: '0644'
+- kind: file
+  mode: '0755'
+capabilities: []
+description: 共享库或加载入口可被替换时，任何加载该库的 root 进程都可被注入恶意代码，导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 6

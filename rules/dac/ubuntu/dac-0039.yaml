@@ -1,0 +1,17 @@
+id: dac-0039
+checker: dac
+reference: ubuntu
+category: 四、运行时、日志与软件包状态
+resources:
+- /run/systemd/io.systemd.MuteConsole
+- /run/systemd/io.systemd.sysext
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0600'
+capabilities: []
+description: systemd服务控制端点被普通用户读写时，可触发非授权管理操作或获取服务状态信息，造成完整性和机密性破坏。
+source:
+  sheet: 文件属主与基础权限位
+  row: 39

@@ -1,0 +1,16 @@
+id: dac-0045
+checker: dac
+reference: ubuntu
+category: 四、运行时、日志与软件包状态
+resources:
+- /run/lock
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '1777'
+capabilities: []
+description: 运行时共享目录被放宽写权限时，可替换锁文件或崩溃报告，造成提权、拒绝服务或信息泄露。
+source:
+  sheet: 文件属主与基础权限位
+  row: 45

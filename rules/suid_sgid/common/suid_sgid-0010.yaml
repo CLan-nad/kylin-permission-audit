@@ -1,0 +1,16 @@
+id: suid_sgid-0010
+checker: suid_sgid
+reference: common
+category: 二、身份切换与授权
+resources:
+- /usr/bin/su
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: ''
+source:
+  sheet: SUID-SGID白名单
+  row: 10

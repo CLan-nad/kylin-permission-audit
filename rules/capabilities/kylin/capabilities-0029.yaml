@@ -1,0 +1,19 @@
+id: capabilities-0029
+checker: capabilities
+reference: kylin
+category: 四、挂载与文件系统
+resources:
+- /usr/bin/boxumount
+owner: null
+group: null
+modes: []
+capabilities:
+- cap_chown+ep
+- cap_dac_override+ep
+- cap_dac_read_search+ep
+- cap_fowner+ep
+- cap_sys_admin+ep
+description: libbox1/box-utils：麒麟容器卸载助手
+source:
+  sheet: Capabilities白名单
+  row: 30

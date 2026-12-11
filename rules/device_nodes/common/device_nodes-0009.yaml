@@ -1,0 +1,25 @@
+id: device_nodes-0009
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/snapshot
+- /dev/hw_random
+- /dev/hwrng
+- /dev/mcelog
+owner: root
+group: root
+modes:
+- kind: char
+  mode: '0600'
+capabilities: []
+description: snapshot 可读写休眠镜像，其他节点暴露硬件随机源或硬件错误信息；权限放宽可泄露或替换内存内容。
+selector:
+  paths:
+  - /dev/snapshot
+  - /dev/hw_random
+  - /dev/hwrng
+  - /dev/mcelog
+source:
+  sheet: 设备节点权限基线
+  row: 12

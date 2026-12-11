@@ -1,0 +1,16 @@
+id: dac-0041
+checker: dac
+reference: ubuntu
+category: 四、运行时、日志与软件包状态
+resources:
+- /run/udev/io.systemd.Udev
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0600'
+capabilities: []
+description: udev控制端点被普通用户读写时，可伪造设备事件或提交管理请求，导致设备状态被篡改，严重时可辅助本地提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 41

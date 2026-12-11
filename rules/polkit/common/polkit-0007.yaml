@@ -1,0 +1,19 @@
+id: polkit-0007
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若免认证，本地活动会话可修改充电上限并影响电池续航；该动作不应允许 SSH 远程登录会话或非活动本地会话执行。
+services:
+- '*'
+params:
+  component: upower
+  actions:
+  - id: org.freedesktop.UPower.enable-charging-limit
+    expected:
+      any: null
+      inactive: 'no'
+      active: auth_admin
+source:
+  sheet: polkit 策略基线
+  row: 10

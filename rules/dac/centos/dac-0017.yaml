@@ -1,0 +1,22 @@
+id: dac-0017
+checker: dac
+reference: centos
+category: 二、账户、认证与凭据
+resources:
+- /root
+- /root/.ssh
+- /etc/credstore*
+- /etc/ssl/private
+- /etc/pki/private
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0550'
+- kind: any
+  mode: '0700'
+capabilities: []
+description: 凭证、免密登录材料和私钥目录被普通用户进入时可被窃取或替换，导致账户接管或提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 17

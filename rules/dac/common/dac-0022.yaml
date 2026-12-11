@@ -1,0 +1,16 @@
+id: dac-0022
+checker: dac
+reference: common
+category: 二、账户、认证与凭据
+resources:
+- /etc/machine-id
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0444'
+capabilities: []
+description: 机器标识可被篡改时，会破坏依赖机器身份的授权、证书和日志关联，造成完整性破坏。
+source:
+  sheet: 文件属主与基础权限位
+  row: 22

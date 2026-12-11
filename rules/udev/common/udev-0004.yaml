@@ -1,0 +1,16 @@
+id: udev-0004
+checker: udev
+reference: common
+category: 设备节点与 udev
+resources:
+- IMPORT{program}=external
+owner: null
+group: null
+modes: []
+capabilities: []
+description: 程序或其依赖可被普通用户替换时，处理设备事件即可执行任意 root 代码，直接提权。
+directives:
+- IMPORT{program}=external
+source:
+  sheet: 设备节点权限基线
+  row: 36

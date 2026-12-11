@@ -1,0 +1,91 @@
+id: cron-0004
+checker: cron
+reference: common
+category: cron 定时任务基线
+check: cron_root_whitelist
+description: root 定时任务入口应纳入审批白名单；未列出入口作为新增执行面进入人工复核，明确不安全的配置仍按失败处理。
+services:
+- '*'
+params:
+  whitelist:
+  - component: cron/cronie
+    path: /etc/cron.hourly
+    reason: 系统级 hourly 入口，只按固定时刻调用 run-parts 目录。
+  - component: cron/cronie
+    path: /etc/cron.daily
+    reason: 系统级 daily 入口，只按固定时刻调用 run-parts 目录。
+  - component: cron/cronie
+    path: /etc/cron.weekly
+    reason: 系统级 weekly 入口，只按固定时刻调用 run-parts 目录。
+  - component: cron/cronie
+    path: /etc/cron.monthly
+    reason: 系统级 monthly 入口，只按固定时刻调用 run-parts 目录。
+  - component: cron/cronie
+    path: /etc/cron.d/0hourly
+    reason: CentOS 通过该条目调用 /etc/cron.hourly。
+  - component: cron/cronie
+    path: /etc/cron.hourly/0anacron
+    reason: CentOS 由 cronie-anacron 提供补跑。
+  - component: logrotate
+    path: /etc/cron.daily/logrotate
+    reason: 轮转系统日志并保留文件属主，需要跨用户读取和改写日志。
+  - component: apport
+    path: /etc/cron.daily/apport
+    reason: 清理 /var/crash 下的过期报告，需要跨用户删除崩溃文件。
+  - component: mdadm
+    path: /etc/cron.d/raid-check
+    reason: 每周执行 RAID 一致性检查，需要直接读取成员盘并写内核 RAID 状态。
+  - component: mdadm
+    path: /usr/sbin/mdcheck
+    reason: 由 /etc/cron.d/mdcheck 每周执行 RAID 一致性检查；脚本由 mdadm 包提供。
+  - component: rsyslog
+    path: /usr/bin/os_check_timezone_for_rsyslog.sh
+    reason: 由 /etc/cron.d/timezone.cron 每 15 分钟检查时区同步；脚本由 rsyslog 包提供。
+  - component: man-db
+    path: /etc/cron.daily/man-db.cron
+    reason: 每日更新 man 手册数据库；脚本由 man-db 包提供。
+  - component: PackageKit
+    path: /etc/cron.daily/packagekit-background.cron
+    reason: 按 /etc/sysconfig/packagekit-background 配置执行后台更新检查；脚本由 PackageKit 包提供。
+  - component: kylin-log-viewer
+    path: /etc/logview/cleanlog.sh
+    reason: 麒麟日志查看器每日清理过期日志；脚本由 kylin-log-viewer 包提供。
+  - component: e2fsprogs
+    path: /usr/lib/x86_64-linux-gnu/e2fsprogs/e2scrub_all_cron
+    reason: e2fsprogs 的每日 ext4 快照检查入口，由发行版软件包提供。
+  - component: e2fsprogs
+    path: /sbin/e2scrub_all
+    reason: e2scrub_all_cron 调用的 e2fsprogs 系统脚本。
+  - component: kylin-software-properties
+    path: /usr/bin/timermanager
+    reason: 麒麟软件源定时管理脚本，由 kylin-software-properties 包提供。
+  - component: logrotate
+    path: /usr/sbin/logrotate
+    reason: 发行版 logrotate 包提供的系统日志轮转程序。
+  - component: apt
+    path: /etc/cron.daily/apt-compat
+    reason: APT 每日兼容维护任务，由 apt 包提供。
+  - component: bsdmainutils
+    path: /etc/cron.daily/bsdmainutils
+    reason: bsdmainutils 的每日维护任务，由发行版软件包提供。
+  - component: cracklib-runtime
+    path: /etc/cron.daily/cracklib-runtime
+    reason: cracklib 字典维护任务，由 cracklib-runtime 包提供。
+  - component: dpkg
+    path: /etc/cron.daily/dpkg
+    reason: dpkg 每日状态数据库维护任务，由 dpkg 包提供。
+  - component: man-db
+    path: /etc/cron.daily/man-db
+    reason: man-db 每日索引维护任务，由 man-db 包提供。
+  - component: samba
+    path: /etc/cron.daily/samba
+    reason: Samba 每日维护任务，由 samba-common-bin 包提供。
+  - component: man-db
+    path: /etc/cron.weekly/man-db
+    reason: man-db 每周索引维护任务，由 man-db 包提供。
+  - component: apt-p2p
+    path: /etc/cron.weekly/refresh-p2p
+    reason: apt-p2p 每周缓存维护任务，由发行版软件包提供。
+source:
+  sheet: cron 定时任务基线
+  row: 9

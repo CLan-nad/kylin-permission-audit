@@ -1,0 +1,22 @@
+id: device_nodes-0023
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/bus/usb/**
+owner: usbmux
+group: root
+modes:
+- kind: char
+  mode: '0664'
+capabilities: []
+description: 普通用户获得写权限后可访问 Apple 设备服务和用户数据。
+selector:
+  paths:
+  - /dev/bus/usb/**
+  products:
+  - 5ac/12[9a][0-9a-f]/*
+  - 5ac/8600/*
+source:
+  sheet: 设备节点权限基线
+  row: 26

@@ -1,0 +1,21 @@
+id: device_nodes-0008
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/cpu_dma_latency
+- /dev/cpu_wakeup_latency
+owner: root
+group: root
+modes:
+- kind: char
+  mode: '0600'
+capabilities: []
+description: 普通用户可写时可影响 CPU 实时性和计时精度，造成拒绝服务。
+selector:
+  paths:
+  - /dev/cpu_dma_latency
+  - /dev/cpu_wakeup_latency
+source:
+  sheet: 设备节点权限基线
+  row: 11

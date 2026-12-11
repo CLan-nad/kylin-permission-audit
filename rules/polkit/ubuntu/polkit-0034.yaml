@@ -1,0 +1,17 @@
+id: polkit-0034
+checker: polkit
+reference: ubuntu
+category: polkit 策略基线
+check: polkit_rule_files
+description: 把 sudo、admin 组映射为管理员身份；这不是普通用户免认证规则。加入普通用户后，auth_admin 会接受该用户自认证。
+services:
+- '*'
+params:
+  component: polkitd
+  paths:
+  - /usr/share/polkit-1/rules.d/49-ubuntu-admin.rules
+  - /usr/share/polkit-1/rules.d/50-default.rules
+  inventory: false
+source:
+  sheet: polkit 策略基线
+  row: 39

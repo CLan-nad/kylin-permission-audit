@@ -1,0 +1,17 @@
+id: suid_sgid-0013
+checker: suid_sgid
+reference: ubuntu
+category: 二、身份切换与授权
+resources:
+- /usr/lib/cargo/bin/sudo
+- /usr/lib/cargo/bin/su
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: ''
+source:
+  sheet: SUID-SGID白名单
+  row: 13

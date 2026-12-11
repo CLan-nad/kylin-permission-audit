@@ -1,0 +1,22 @@
+id: dac-0025
+checker: dac
+reference: common
+category: 三、服务、调度与系统配置
+resources:
+- /usr/lib/systemd/system/*
+- /etc/systemd/system/*
+- /etc/systemd/**/*.d/*.conf
+owner: root
+group: root
+modes:
+- kind: dir
+  mode: '0755'
+- kind: file
+  mode: '0644'
+  allow_extra_exec: true
+capabilities: []
+description: 单元文件可被篡改时，可改变 root 服务的执行目标、身份或环境，导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 25
+group_policy: no_write

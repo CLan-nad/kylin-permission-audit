@@ -1,0 +1,16 @@
+id: dac-0018
+checker: dac
+reference: common
+category: 二、账户、认证与凭据
+resources:
+- /root/.ssh/authorized_keys
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0600'
+capabilities: []
+description: 免密入口、服务凭据或私钥被读取或改写时，可接管高权限账户和服务，导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 18

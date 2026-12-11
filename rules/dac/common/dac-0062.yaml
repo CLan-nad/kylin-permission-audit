@@ -1,0 +1,27 @@
+id: dac-0062
+checker: dac
+reference: common
+category: 二、账户、认证与凭据
+resources:
+- /etc/resolv.conf
+owner: root
+group: root
+modes:
+- kind: file
+  mode: '0644'
+- kind: any
+  mode: '0644'
+- kind: any
+  mode: '0600'
+managed_targets:
+- path: /run/systemd/resolve/resolv.conf
+  owner: systemd-resolve
+  group: systemd-resolve
+- path: /run/systemd/resolve/stub-resolv.conf
+  owner: systemd-resolve
+  group: systemd-resolve
+capabilities: []
+description: systemd-resolved 托管的名称解析配置被篡改或替换指向时，可劫持认证和名称解析，造成凭据泄露或提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 21

@@ -1,0 +1,21 @@
+id: device_nodes-0027
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/bus/usb/**
+owner: root
+group: root
+modes:
+- kind: char
+  mode: '0664'
+capabilities: []
+description: 普通用户获得写权限后可向 USB 设备发送控制请求，伪造设备操作或破坏外设通信；仅允许其他用户只读。
+selector:
+  paths:
+  - /dev/bus/usb/**
+  devtypes:
+  - usb_device
+source:
+  sheet: 设备节点权限基线
+  row: 28

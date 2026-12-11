@@ -1,0 +1,16 @@
+id: suid_sgid-0023
+checker: suid_sgid
+reference: centos
+category: 五、定时任务
+resources:
+- /usr/bin/crontab
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: ''
+source:
+  sheet: SUID-SGID白名单
+  row: 23

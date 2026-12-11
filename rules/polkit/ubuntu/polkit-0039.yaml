@@ -1,0 +1,16 @@
+id: polkit-0039
+checker: polkit
+reference: ubuntu
+category: polkit 策略基线
+check: polkit_rule_files
+description: 仅 systemd-network 服务账户可设置主机名、读取产品 UUID 和设置时区；不得向普通用户或宽泛组开放。
+services:
+- '*'
+params:
+  component: systemd
+  paths:
+  - /usr/share/polkit-1/rules.d/systemd-networkd.rules
+  inventory: false
+source:
+  sheet: polkit 策略基线
+  row: 44

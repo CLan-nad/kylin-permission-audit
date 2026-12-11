@@ -1,0 +1,24 @@
+id: dac-0020
+checker: dac
+reference: ubuntu
+category: 二、账户、认证与凭据
+resources:
+- /etc/apt
+- /etc/apt/sources.list.d
+- /etc/apt/apt.conf.d
+- /etc/apt/trusted.gpg.d
+- /etc/apt/auth.conf.d
+owner: root
+group: root
+modes:
+- kind: dir
+  mode: '0755'
+- kind: file
+  mode: '0644'
+- kind: any
+  mode: '0600'
+capabilities: []
+description: 软件源、信任密钥或仓库凭据被改写时，可诱导系统以 root 安装恶意包，导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 20

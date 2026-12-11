@@ -1,0 +1,16 @@
+id: udev-0002
+checker: udev
+reference: common
+category: 设备节点与 udev
+resources:
+- RUN{builtin}+=uaccess
+owner: null
+group: null
+modes: []
+capabilities: []
+description: 该内建项本身不提供 root 权限；被替换或规则被放宽时会导致会话 ACL 不生效或残留。
+directives:
+- RUN{builtin}+=uaccess
+source:
+  sheet: 设备节点权限基线
+  row: 34

@@ -1,0 +1,19 @@
+id: dac-0044
+checker: dac
+reference: common
+category: 四、运行时、日志与软件包状态
+resources:
+- /tmp
+- /var/tmp
+- /dev/shm
+- /tmp/.X11-unix
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '1777'
+capabilities: []
+description: 共享可写目录缺少 sticky 位时，普通用户可删除并替换他人文件，诱导高权限进程加载恶意内容。
+source:
+  sheet: 文件属主与基础权限位
+  row: 44

@@ -1,0 +1,17 @@
+id: dac-0061
+checker: dac
+reference: centos
+category: 五、用户数据与引导
+resources:
+- /boot/grub/grub.cfg
+- /boot/grub2/grub.cfg
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0644'
+capabilities: []
+description: 引导配置可被普通用户写入时可改变启动项或内核参数，控制下次启动并获得 root，导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 61

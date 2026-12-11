@@ -1,0 +1,16 @@
+id: suid_sgid-0041
+checker: suid_sgid
+reference: kylin
+category: 二、账户、认证与凭据
+resources:
+- /usr/bin/changeuserpwd
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: ukui-control-center：桌面修改用户口令
+source:
+  sheet: SUID-SGID白名单
+  row: 42

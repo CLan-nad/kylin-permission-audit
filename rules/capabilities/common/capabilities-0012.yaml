@@ -1,0 +1,15 @@
+id: capabilities-0012
+checker: capabilities
+reference: common
+category: 三、命名空间与容器
+resources:
+- /usr/bin/newuidmap
+owner: null
+group: null
+modes: []
+capabilities:
+- cap_setuid+ep
+description: ''
+source:
+  sheet: Capabilities白名单
+  row: 12

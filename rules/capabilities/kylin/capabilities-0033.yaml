@@ -1,0 +1,18 @@
+id: capabilities-0033
+checker: capabilities
+reference: kylin
+category: 六、系统服务、启动与桌面
+resources:
+- /usr/bin/eeze_scanner
+owner: null
+group: null
+modes: []
+capabilities:
+- cap_chown+ep
+- cap_setuid+ep
+- cap_sys_admin+ep
+- cap_audit_write+ep
+description: efl：Enlightenment/UKUI 设备扫描助手
+source:
+  sheet: Capabilities白名单
+  row: 34

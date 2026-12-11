@@ -1,0 +1,21 @@
+id: device_nodes-0022
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/sgx_enclave
+- /dev/sgx_vepc
+owner: root
+group: sgx
+modes:
+- kind: char
+  mode: '0660'
+capabilities: []
+description: sgx 组可创建 enclave 或分配 EPC 页，涉及机密计算数据和平台资源，只应授予专用运行时账户。
+selector:
+  paths:
+  - /dev/sgx_enclave
+  - /dev/sgx_vepc
+source:
+  sheet: 设备节点权限基线
+  row: 25

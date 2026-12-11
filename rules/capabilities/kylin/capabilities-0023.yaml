@@ -1,0 +1,16 @@
+id: capabilities-0023
+checker: capabilities
+reference: kylin
+category: 二、账户、认证与凭据
+resources:
+- /usr/sbin/kysec_auth
+owner: null
+group: null
+modes: []
+capabilities:
+- cap_dac_override+ep
+- cap_dac_read_search+ep
+description: kysec-auth：麒麟安全授权管理
+source:
+  sheet: Capabilities白名单
+  row: 24

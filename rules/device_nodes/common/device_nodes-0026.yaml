@@ -1,0 +1,19 @@
+id: device_nodes-0026
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/lp[0-9]*
+owner: root
+group: lp
+modes:
+- kind: char
+  mode: '0660'
+capabilities: []
+description: lp 组可向打印机发送作业和控制命令；权限放宽到普通用户时可注入打印内容或破坏打印服务。
+selector:
+  paths:
+  - /dev/lp[0-9]*
+source:
+  sheet: 设备节点权限基线
+  row: 27

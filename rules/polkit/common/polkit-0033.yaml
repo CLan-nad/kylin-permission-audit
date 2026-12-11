@@ -1,0 +1,16 @@
+id: polkit-0033
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_rule_files
+description: 只允许 root 绕过关机、重启和休眠的会话抑制；若扩大到普通用户，任何本地用户都可无视他人会话直接关机。
+services:
+- '*'
+params:
+  component: systemd
+  paths:
+  - /usr/share/polkit-1/rules.d/10-systemd-logind-root-ignore-inhibitors.rules
+  inventory: false
+source:
+  sheet: polkit 策略基线
+  row: 38

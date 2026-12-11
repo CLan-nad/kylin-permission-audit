@@ -1,0 +1,22 @@
+id: dac-0050
+checker: dac
+reference: centos
+category: 四、运行时、日志与软件包状态
+resources:
+- /etc/dnf
+- /etc/yum.repos.d
+- /etc/yum.conf
+- /var/lib/rpm
+- /var/cache/dnf
+owner: root
+group: root
+modes:
+- kind: dir
+  mode: '0755'
+- kind: file
+  mode: '0644'
+capabilities: []
+description: 软件源或 RPM 状态可被篡改时，可替换软件包或掩盖篡改，最终导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 50

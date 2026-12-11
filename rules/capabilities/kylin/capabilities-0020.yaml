@@ -1,0 +1,16 @@
+id: capabilities-0020
+checker: capabilities
+reference: kylin
+category: 五、用户数据与引导
+resources:
+- /usr/sbin/grub2-probe
+owner: null
+group: null
+modes: []
+capabilities:
+- cap_dac_override+ep
+- cap_sys_rawio+ep
+description: grub2-tools：探测 GRUB 设备
+source:
+  sheet: Capabilities白名单
+  row: 21

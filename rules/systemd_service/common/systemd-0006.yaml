@@ -1,0 +1,17 @@
+id: systemd-0006
+checker: systemd_service
+reference: common
+category: systemd 服务配置基线
+check: identity_capabilities
+description: 运行身份或能力过宽会把服务自身的命令注入、文件解析或插件缺陷放大为 root 权限提升。
+services:
+- '*'
+params:
+  excluded_services:
+  - dbus-org.freedesktop.resolve1.service
+  - systemd-networkd.service
+  - systemd-resolved.service
+  - xfs_scrub@.service
+source:
+  sheet: systemd 服务配置基线
+  row: 9

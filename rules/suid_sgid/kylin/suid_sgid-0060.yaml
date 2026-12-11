@@ -1,0 +1,16 @@
+id: suid_sgid-0060
+checker: suid_sgid
+reference: kylin
+category: 一、系统与程序资源
+resources:
+- /usr/libexec/libgtop_server2
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: libgtop2：系统信息采集服务端
+source:
+  sheet: SUID-SGID白名单
+  row: 61

@@ -1,0 +1,22 @@
+id: dac-0019
+checker: dac
+reference: common
+category: 二、账户、认证与凭据
+resources:
+- /etc/ssl
+- /etc/ssl/certs
+- /etc/pki
+- /etc/pki/tls
+- /etc/pki/ca-trust
+owner: root
+group: root
+modes:
+- kind: dir
+  mode: '0755'
+- kind: file
+  mode: '0644'
+capabilities: []
+description: 信任根或证书目录可被普通用户篡改时，可植入伪造 CA，造成中间人攻击和机密性破坏。
+source:
+  sheet: 文件属主与基础权限位
+  row: 19

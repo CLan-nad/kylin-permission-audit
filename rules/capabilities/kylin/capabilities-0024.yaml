@@ -1,0 +1,16 @@
+id: capabilities-0024
+checker: capabilities
+reference: kylin
+category: 六、系统服务、启动与桌面
+resources:
+- /usr/sbin/kysec-daemon
+owner: null
+group: null
+modes: []
+capabilities:
+- cap_dac_read_search+ep
+- cap_sys_ptrace+ep
+description: kysec-daemon：麒麟安全服务（Kylin V10 SP1）
+source:
+  sheet: Capabilities白名单
+  row: 25

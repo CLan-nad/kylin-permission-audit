@@ -1,0 +1,19 @@
+id: polkit-0023
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若放宽认证，用户可修改软件源或驱动配置，诱导系统安装攻击者软件包，最终以 root 执行代码并提权。
+services:
+- '*'
+params:
+  component: software-properties-common
+  actions:
+  - id: com.ubuntu.softwareproperties.applychanges
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+source:
+  sheet: polkit 策略基线
+  row: 26

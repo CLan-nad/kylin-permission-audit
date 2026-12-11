@@ -1,0 +1,22 @@
+id: dac-0016
+checker: dac
+reference: common
+category: 二、账户、认证与凭据
+resources:
+- /etc/ssh
+owner: root
+group: root
+modes:
+- kind: dir
+  mode: '0755'
+- kind: file
+  mode: '0600'
+- kind: any
+  mode: '0644'
+- kind: any
+  mode: '0600'
+capabilities: []
+description: SSH 配置或主机私钥可被普通用户改写时，可劫持远程认证或冒充本机，导致凭据泄露或提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 16

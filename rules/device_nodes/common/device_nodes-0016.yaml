@@ -1,0 +1,19 @@
+id: device_nodes-0016
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/dri/renderD*
+owner: root
+group: render
+modes:
+- kind: char
+  mode: '0660'
+capabilities: []
+description: render 组可提交 GPU 任务；跨用户共享会带来资源争用和 GPU 侧数据泄露风险。
+selector:
+  paths:
+  - /dev/dri/renderD*
+source:
+  sheet: 设备节点权限基线
+  row: 20

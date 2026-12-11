@@ -1,0 +1,31 @@
+id: device_nodes-0028
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/cpu/[0-9]*/cpuid
+- /dev/cpu/[0-9]*/msr
+- /dev/usbmon[0-9]*
+- /dev/hidraw*
+- /dev/dma_heap/*
+- /dev/ppp
+- /dev/vhci
+owner: root
+group: root
+modes:
+- kind: char
+  mode: '0600'
+capabilities: []
+description: CPU/MSR、USB 监控、HID 原始设备、DMA 堆和 PPP 等控制节点可读取高敏感数据或直接操作内核与硬件；普通用户可访问时可扩大信息泄露、拒绝服务或提权攻击面。
+selector:
+  paths:
+  - /dev/cpu/[0-9]*/cpuid
+  - /dev/cpu/[0-9]*/msr
+  - /dev/usbmon[0-9]*
+  - /dev/hidraw*
+  - /dev/dma_heap/*
+  - /dev/ppp
+  - /dev/vhci
+source:
+  sheet: 设备节点权限基线
+  row: 29

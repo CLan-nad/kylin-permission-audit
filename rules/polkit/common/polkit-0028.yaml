@@ -1,0 +1,29 @@
+id: polkit-0028
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若放宽认证，用户可加入或退出域、修改登录策略，劫持身份认证并接管账户。
+services:
+- '*'
+params:
+  component: realmd
+  actions:
+  - id: org.freedesktop.realmd.configure-realm
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.realmd.deconfigure-realm
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.realmd.login-policy
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+source:
+  sheet: polkit 策略基线
+  row: 31

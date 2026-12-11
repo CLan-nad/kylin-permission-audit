@@ -1,0 +1,19 @@
+id: dac-0011
+checker: dac
+reference: common
+category: 二、账户、认证与凭据
+resources:
+- /etc/passwd
+- /etc/group
+- /etc/subuid
+- /etc/subgid
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0644'
+capabilities: []
+description: 账户或组数据库可被写入时，可改变 UID、组成员或从属范围，导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 11

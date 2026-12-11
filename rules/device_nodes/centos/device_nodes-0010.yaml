@@ -1,0 +1,19 @@
+id: device_nodes-0010
+checker: device_nodes
+reference: centos
+category: 设备节点与 udev
+resources:
+- /dev/rtc0
+owner: root
+group: root
+modes:
+- kind: char
+  mode: '0600'
+capabilities: []
+description: 普通用户可写时可修改硬件时钟或精密时间源，破坏日志时间线、证书校验和依赖时间的认证。
+selector:
+  paths:
+  - /dev/rtc0
+source:
+  sheet: 设备节点权限基线
+  row: 13

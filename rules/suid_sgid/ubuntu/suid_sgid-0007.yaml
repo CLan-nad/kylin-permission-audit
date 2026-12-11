@@ -1,0 +1,17 @@
+id: suid_sgid-0007
+checker: suid_sgid
+reference: ubuntu
+category: 一、账户与口令
+resources:
+- /usr/bin/chage
+- /usr/bin/expiry
+owner: root
+group: shadow
+modes:
+- kind: any
+  mode: '2755'
+capabilities: []
+description: ''
+source:
+  sheet: SUID-SGID白名单
+  row: 7

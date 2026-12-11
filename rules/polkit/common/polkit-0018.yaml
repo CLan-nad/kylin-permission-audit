@@ -1,0 +1,50 @@
+id: polkit-0018
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若放宽认证，本地活动会话可挂载系统盘或他人设备、解锁加密系统卷、管理 swap 和 RAID，绕过文件系统权限并破坏数据。
+services:
+- '*'
+params:
+  component: udisks2
+  actions:
+  - id: org.freedesktop.udisks2.filesystem-mount-system
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.udisks2.filesystem-fstab
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.udisks2.filesystem-unmount-others
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.udisks2.encrypted-unlock-system
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.udisks2.encrypted-unlock-other-user
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+    optional: true
+  - id: org.freedesktop.udisks2.manage-swapspace
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.udisks2.manage-md-raid
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+source:
+  sheet: polkit 策略基线
+  row: 21

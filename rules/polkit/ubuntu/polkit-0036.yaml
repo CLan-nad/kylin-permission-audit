@@ -1,0 +1,17 @@
+id: polkit-0036
+checker: polkit
+reference: ubuntu
+category: polkit 策略基线
+check: polkit_rule_files
+description: 仅 sudo 组的本地活动会话可免认证执行 enroll、authorize 和 manage；扩大组或会话范围后可借恶意 Thunderbolt
+  设备 DMA 提权。
+services:
+- '*'
+params:
+  component: bolt
+  paths:
+  - /usr/share/polkit-1/rules.d/org.freedesktop.bolt.rules
+  inventory: false
+source:
+  sheet: polkit 策略基线
+  row: 41

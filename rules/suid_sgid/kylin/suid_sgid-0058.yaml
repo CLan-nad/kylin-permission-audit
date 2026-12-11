@@ -1,0 +1,16 @@
+id: suid_sgid-0058
+checker: suid_sgid
+reference: kylin
+category: 一、网络探测
+resources:
+- /usr/sbin/mtr-packet
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: mtr：发送探测报文
+source:
+  sheet: SUID-SGID白名单
+  row: 59

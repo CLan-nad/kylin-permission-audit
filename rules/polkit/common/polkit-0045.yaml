@@ -1,0 +1,51 @@
+id: polkit-0045
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_permissive_exec
+description: 宽松授权的 action 若执行通用命令、且未用 exec.argv 限定参数，普通用户可传入任意参数执行特权操作，判 FAIL 并纳入门禁。
+services:
+- '*'
+source:
+  sheet: polkit 策略基线
+  row: 52
+params:
+  component: 宽松 action 通用命令执行
+  dangerous_execs:
+  - awk
+  - bash
+  - chmod
+  - chown
+  - chgrp
+  - cp
+  - cpio
+  - crontab
+  - dash
+  - dd
+  - env
+  - find
+  - gawk
+  - install
+  - kill
+  - ksh
+  - ln
+  - mawk
+  - mount
+  - mv
+  - perl
+  - php
+  - pkill
+  - python
+  - python2
+  - python3
+  - rm
+  - rsync
+  - ruby
+  - sed
+  - sh
+  - systemctl
+  - tar
+  - tee
+  - umount
+  - xargs
+  - zsh

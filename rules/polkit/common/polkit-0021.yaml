@@ -1,0 +1,29 @@
+id: polkit-0021
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若放宽认证，本地活动会话可批准恶意 Thunderbolt 设备并通过 DMA 读写内存，绕过系统权限并提权。
+services:
+- '*'
+params:
+  component: bolt
+  actions:
+  - id: org.freedesktop.bolt.enroll
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.bolt.authorize
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.bolt.manage
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+source:
+  sheet: polkit 策略基线
+  row: 24

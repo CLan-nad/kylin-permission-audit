@@ -1,0 +1,24 @@
+id: dac-0026
+checker: dac
+reference: common
+category: 三、服务、调度与系统配置
+resources:
+- /usr/lib/udev/rules.d/*
+- /etc/udev/rules.d/*
+- /run/udev/rules.d/*
+- /etc/udev/udev.conf
+owner: root
+group: root
+modes:
+- kind: file
+  mode: '0644'
+  allow_extra_exec: true
+- kind: any
+  mode: '0444'
+- kind: any
+  mode: '0664'
+capabilities: []
+description: udev 规则可被篡改时，可改变设备节点权限或触发 root 命令，导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 26

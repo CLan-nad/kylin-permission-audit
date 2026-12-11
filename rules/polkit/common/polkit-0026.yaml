@@ -1,0 +1,49 @@
+id: polkit-0026
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若放宽认证，用户可修改防火墙规则、开放服务端口或阻断管理通道，造成网络暴露或拒绝服务。
+services:
+- '*'
+params:
+  component: firewalld
+  actions:
+  - id: org.fedoraproject.FirewallD1.config
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: auth_admin_keep
+  - id: org.fedoraproject.FirewallD1.config.info
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: auth_admin_keep
+  - id: org.fedoraproject.FirewallD1.direct
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: auth_admin_keep
+  - id: org.fedoraproject.FirewallD1.direct.info
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: auth_admin_keep
+  - id: org.fedoraproject.FirewallD1.policies
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: auth_admin_keep
+  - id: org.fedoraproject.FirewallD1.policies.info
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: auth_admin_keep
+  - id: org.fedoraproject.FirewallD1.all
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: auth_admin_keep
+source:
+  sheet: polkit 策略基线
+  row: 29

@@ -1,0 +1,16 @@
+id: dac-0063
+checker: dac
+reference: centos
+category: 三、服务、调度与系统配置
+resources:
+- /var/lib/polkit-1
+owner: root
+group: polkitd
+modes:
+- kind: any
+  mode: '0750'
+capabilities: []
+description: polkit 运行状态目录属主或权限异常时，可被替换或篡改，导致授权绕过。
+source:
+  sheet: 文件属主与基础权限位
+  row: 34

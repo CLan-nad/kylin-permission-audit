@@ -1,0 +1,16 @@
+id: suid_sgid-0037
+checker: suid_sgid
+reference: kylin
+category: 六、系统服务、启动与桌面
+resources:
+- /usr/lib/xorg/Xorg.wrap
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '6755'
+capabilities: []
+description: xserver-xorg-legacy：Xorg 启动包装器
+source:
+  sheet: SUID-SGID白名单
+  row: 38

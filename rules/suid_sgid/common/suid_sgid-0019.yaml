@@ -1,0 +1,17 @@
+id: suid_sgid-0019
+checker: suid_sgid
+reference: common
+category: 四、挂载与文件系统
+resources:
+- /usr/bin/mount
+- /usr/bin/umount
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: ''
+source:
+  sheet: SUID-SGID白名单
+  row: 19

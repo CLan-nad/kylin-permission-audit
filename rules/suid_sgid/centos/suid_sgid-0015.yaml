@@ -1,0 +1,16 @@
+id: suid_sgid-0015
+checker: suid_sgid
+reference: centos
+category: 三、会话、远程访问与登录记录
+resources:
+- /usr/libexec/openssh/ssh-keysign
+owner: root
+group: ssh_keys
+modes:
+- kind: any
+  mode: '2555'
+capabilities: []
+description: ''
+source:
+  sheet: SUID-SGID白名单
+  row: 15

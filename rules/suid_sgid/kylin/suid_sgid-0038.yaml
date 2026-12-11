@@ -1,0 +1,16 @@
+id: suid_sgid-0038
+checker: suid_sgid
+reference: kylin
+category: 三、会话、远程访问与登录记录
+resources:
+- /usr/bin/bsd-write
+owner: root
+group: tty
+modes:
+- kind: any
+  mode: '2755'
+capabilities: []
+description: bsdmainutils：向终端写消息
+source:
+  sheet: SUID-SGID白名单
+  row: 39

@@ -1,0 +1,21 @@
+id: device_nodes-0025
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/btrfs-control
+- /dev/mapper/control
+owner: root
+group: root
+modes:
+- kind: char
+  mode: '0600'
+capabilities: []
+description: 设备映射与文件系统控制接口。普通用户可写时可下发设备映射或 btrfs 管理命令，绕过块设备访问控制、破坏存储数据，严重时可提权。
+selector:
+  paths:
+  - /dev/btrfs-control
+  - /dev/mapper/control
+source:
+  sheet: 设备节点权限基线
+  row: 16

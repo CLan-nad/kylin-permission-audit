@@ -1,0 +1,24 @@
+id: polkit-0022
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若放宽认证，本地活动会话可让 root 收集任意进程信息或进入报告处理链，读取敏感内存并可能提权。
+services:
+- '*'
+params:
+  component: apport
+  actions:
+  - id: com.ubuntu.apport.apport-gtk-root
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin
+  - id: com.ubuntu.apport.apport-root-info
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin
+source:
+  sheet: polkit 策略基线
+  row: 25

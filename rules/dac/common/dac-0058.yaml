@@ -1,0 +1,19 @@
+id: dac-0058
+checker: dac
+reference: common
+category: 五、用户数据与引导
+resources:
+- /home/*
+- /run/user/*
+owner: null
+group: null
+modes:
+- kind: dir
+  mode: '0700'
+- kind: dir
+  mode: '0750'
+capabilities: []
+description: 家目录或用户会话目录被其他用户进入时可窃取凭据或会话数据，造成机密性和完整性破坏。
+source:
+  sheet: 文件属主与基础权限位
+  row: 58

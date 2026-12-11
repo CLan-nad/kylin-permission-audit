@@ -1,0 +1,20 @@
+id: dac-0031
+checker: dac
+reference: common
+category: 三、服务、调度与系统配置
+resources:
+- /etc/logrotate.d/*
+- /etc/rsyslog.d/*
+- /etc/initramfs-tools/**
+owner: root
+group: root
+modes:
+- kind: dir
+  mode: '0755'
+- kind: file
+  mode: '0644'
+capabilities: []
+description: 日志轮转或 initramfs 等 root 维护配置被篡改时，可借系统维护流程执行恶意代码，导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 31

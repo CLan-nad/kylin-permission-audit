@@ -1,0 +1,23 @@
+id: dac-0005
+checker: dac
+reference: ubuntu
+category: 一、系统与程序资源
+resources:
+- /usr/bin
+- /usr/sbin
+- /usr/lib
+- /usr/lib64
+- /usr/libexec
+- /usr/local/bin
+- /usr/local/sbin
+- /usr/local/lib
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0755'
+capabilities: []
+description: 程序或库目录允许普通用户写入时，可替换可执行文件、劫持库加载或提前截获 root 调用的命令，导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 5

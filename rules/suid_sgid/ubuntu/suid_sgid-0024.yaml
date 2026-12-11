@@ -1,0 +1,18 @@
+id: suid_sgid-0024
+checker: suid_sgid
+reference: ubuntu
+category: 五、定时任务
+resources:
+- /usr/bin/at
+owner: daemon
+group: daemon
+modes:
+- kind: any
+  mode: '4755'
+- kind: any
+  mode: '6755'
+capabilities: []
+description: ''
+source:
+  sheet: SUID-SGID白名单
+  row: 24

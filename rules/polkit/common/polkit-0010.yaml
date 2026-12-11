@@ -1,0 +1,54 @@
+id: polkit-0010
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若将 active=yes 扩大到远程或非活动会话，用户可关机、重启、挂起或休眠主机，造成拒绝服务和会话中断；默认仅本地活动会话免认证。
+services:
+- '*'
+params:
+  component: systemd
+  actions:
+  - id: org.freedesktop.login1.power-off
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: 'yes'
+  - id: org.freedesktop.login1.power-off-multiple-sessions
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: 'yes'
+  - id: org.freedesktop.login1.reboot
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: 'yes'
+  - id: org.freedesktop.login1.reboot-multiple-sessions
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: 'yes'
+  - id: org.freedesktop.login1.suspend
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: 'yes'
+  - id: org.freedesktop.login1.suspend-multiple-sessions
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: 'yes'
+  - id: org.freedesktop.login1.hibernate
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: 'yes'
+  - id: org.freedesktop.login1.hibernate-multiple-sessions
+    expected:
+      any: auth_admin_keep
+      inactive: auth_admin_keep
+      active: 'yes'
+source:
+  sheet: polkit 策略基线
+  row: 13

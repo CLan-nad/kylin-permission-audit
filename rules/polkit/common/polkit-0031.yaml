@@ -1,0 +1,19 @@
+id: polkit-0031
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 默认仅本地活动会话可在用户自认证后推迟更新；若扩大会话范围，远程用户可持续推迟安全补丁，使已公开漏洞长期留存。
+services:
+- '*'
+params:
+  component: unattended-upgrades
+  actions:
+  - id: com.ubuntu.UnattendedUpgrade.Postpone
+    expected:
+      any: 'no'
+      inactive: 'no'
+      active: auth_self
+source:
+  sheet: polkit 策略基线
+  row: 34

@@ -1,0 +1,16 @@
+id: suid_sgid-0008
+checker: suid_sgid
+reference: centos
+category: 一、账户与口令
+resources:
+- /usr/sbin/unix_chkpwd
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: ''
+source:
+  sheet: SUID-SGID白名单
+  row: 8

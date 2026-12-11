@@ -1,0 +1,15 @@
+id: capabilities-0016
+checker: capabilities
+reference: kylin
+category: 一、网络探测
+resources:
+- /usr/bin/arping
+owner: null
+group: null
+modes: []
+capabilities:
+- cap_net_raw+ep
+description: iputils-arping：ARP 探测（Kylin V10 SP1）
+source:
+  sheet: Capabilities白名单
+  row: 17

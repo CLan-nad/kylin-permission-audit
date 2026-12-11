@@ -1,0 +1,16 @@
+id: suid_sgid-0059
+checker: suid_sgid
+reference: kylin
+category: 三、命名空间与容器
+resources:
+- /usr/libexec/qemu-bridge-helper
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: qemu：为虚拟机配置网桥
+source:
+  sheet: SUID-SGID白名单
+  row: 60

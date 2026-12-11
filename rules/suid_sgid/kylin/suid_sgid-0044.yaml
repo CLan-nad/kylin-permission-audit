@@ -1,0 +1,16 @@
+id: suid_sgid-0044
+checker: suid_sgid
+reference: kylin
+category: 二、账户、认证与凭据
+resources:
+- /usr/bin/ukui-screensaver-checkpass
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: ukui-screensaver：锁屏口令校验
+source:
+  sheet: SUID-SGID白名单
+  row: 45

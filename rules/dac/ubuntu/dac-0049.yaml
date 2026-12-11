@@ -1,0 +1,20 @@
+id: dac-0049
+checker: dac
+reference: ubuntu
+category: 四、运行时、日志与软件包状态
+resources:
+- /var/lib/dpkg
+- /var/lib/apt
+- /var/cache/apt
+owner: root
+group: root
+modes:
+- kind: dir
+  mode: '0755'
+- kind: file
+  mode: '0644'
+capabilities: []
+description: 包数据库可被篡改时可掩盖恶意软件或文件替换，造成完整性和可用性破坏。
+source:
+  sheet: 文件属主与基础权限位
+  row: 49

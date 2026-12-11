@@ -1,0 +1,24 @@
+id: dac-0060
+checker: dac
+reference: common
+category: 五、用户数据与引导
+resources:
+- /etc/grub.d/*
+- /boot/vmlinuz*
+- /boot/initrd*
+- /boot/initramfs*
+- /boot/System.map*
+- /boot/config-*
+- /etc/default/grub
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0755'
+- kind: file
+  mode: '0644'
+capabilities: []
+description: 引导脚本或内核参数可被篡改时可替换内核或加入 init=/bin/sh 等参数，导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 60

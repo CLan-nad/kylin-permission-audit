@@ -1,0 +1,16 @@
+id: suid_sgid-0051
+checker: suid_sgid
+reference: kylin
+category: 四、挂载与文件系统
+resources:
+- /usr/sbin/lockdev
+owner: root
+group: lock
+modes:
+- kind: any
+  mode: '2711'
+capabilities: []
+description: lockdev：串口/设备锁管理
+source:
+  sheet: SUID-SGID白名单
+  row: 52

@@ -1,0 +1,19 @@
+id: device_nodes-0001
+checker: device_nodes
+reference: centos
+category: 设备节点与 udev
+resources:
+- /dev/console
+owner: root
+group: tty
+modes:
+- kind: char
+  mode: '0620'
+capabilities: []
+description: 终端承载登录会话与内核消息；组或其他用户可写时可注入输入或读取屏幕内容，造成会话劫持或信息泄露。
+selector:
+  paths:
+  - /dev/console
+source:
+  sheet: 设备节点权限基线
+  row: 4

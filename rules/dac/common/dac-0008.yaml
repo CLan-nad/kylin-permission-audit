@@ -1,0 +1,18 @@
+id: dac-0008
+checker: dac
+reference: common
+category: 一、系统与程序资源
+resources:
+- /usr/lib/modules
+owner: root
+group: root
+modes:
+- kind: dir
+  mode: '0755'
+- kind: file
+  mode: '0644'
+capabilities: []
+description: 内核模块或其索引可被替换时，可在内核态执行任意代码，导致提权和系统崩溃。
+source:
+  sheet: 文件属主与基础权限位
+  row: 8

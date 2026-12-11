@@ -1,0 +1,24 @@
+id: polkit-0003
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若扩大到远程或非活动会话，用户可登记或验证指纹并冒用他人生物特征；默认仅本地活动会话可用。
+services:
+- '*'
+params:
+  component: fprintd
+  actions:
+  - id: net.reactivated.fprint.device.verify
+    expected:
+      any: 'no'
+      inactive: 'no'
+      active: 'yes'
+  - id: net.reactivated.fprint.device.enroll
+    expected:
+      any: 'no'
+      inactive: 'no'
+      active: 'yes'
+source:
+  sheet: polkit 策略基线
+  row: 6

@@ -1,0 +1,16 @@
+id: capabilities-0022
+checker: capabilities
+reference: kylin
+category: 三、服务、调度与系统配置
+resources:
+- /usr/sbin/suexec
+owner: null
+group: null
+modes: []
+capabilities:
+- cap_setgid+ep
+- cap_setuid+ep
+description: httpd：Apache suexec 以站点用户身份执行 CGI
+source:
+  sheet: Capabilities白名单
+  row: 23

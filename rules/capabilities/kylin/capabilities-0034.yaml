@@ -1,0 +1,17 @@
+id: capabilities-0034
+checker: capabilities
+reference: kylin
+category: 六、系统服务、启动与桌面
+resources:
+- /usr/sbin/security-reinforce-daemon
+owner: null
+group: null
+modes: []
+capabilities:
+- cap_dac_override+ep
+- cap_dac_read_search+ep
+- cap_sys_ptrace+ep
+description: security-reinforce：麒麟安全加固服务
+source:
+  sheet: Capabilities白名单
+  row: 35

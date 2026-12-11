@@ -1,0 +1,16 @@
+id: suid_sgid-0017
+checker: suid_sgid
+reference: centos
+category: 三、会话、远程访问与登录记录
+resources:
+- /usr/libexec/utempter/utempter
+owner: root
+group: utmp
+modes:
+- kind: any
+  mode: '2711'
+capabilities: []
+description: ''
+source:
+  sheet: SUID-SGID白名单
+  row: 17

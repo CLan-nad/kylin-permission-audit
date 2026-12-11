@@ -1,0 +1,16 @@
+id: suid_sgid-0049
+checker: suid_sgid
+reference: kylin
+category: 三、命名空间与容器
+resources:
+- /usr/bin/cgexec
+owner: root
+group: cgred
+modes:
+- kind: any
+  mode: '2755'
+capabilities: []
+description: libcgroup：在指定 cgroup 中执行命令
+source:
+  sheet: SUID-SGID白名单
+  row: 50

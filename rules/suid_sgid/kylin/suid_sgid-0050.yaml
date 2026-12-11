@@ -1,0 +1,16 @@
+id: suid_sgid-0050
+checker: suid_sgid
+reference: kylin
+category: 一、系统与程序资源
+resources:
+- /usr/bin/staprun
+owner: root
+group: stapusr
+modes:
+- kind: any
+  mode: '4110'
+capabilities: []
+description: systemtap-runtime：加载 systemtap 探针
+source:
+  sheet: SUID-SGID白名单
+  row: 51

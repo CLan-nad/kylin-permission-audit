@@ -1,0 +1,16 @@
+id: suid_sgid-0040
+checker: suid_sgid
+reference: kylin
+category: 二、身份切换与授权
+resources:
+- /usr/bin/ksu
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: krb5-user：Kerberos 身份切换
+source:
+  sheet: SUID-SGID白名单
+  row: 41

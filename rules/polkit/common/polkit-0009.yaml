@@ -1,0 +1,34 @@
+id: polkit-0009
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若放宽认证，本地活动会话也可修改 BIOS 设置、批准固件或建立签名信任，持久控制设备并可能绕过安全启动。
+services:
+- '*'
+params:
+  component: fwupd
+  actions:
+  - id: org.freedesktop.fwupd.set-bios-settings
+    expected:
+      any: auth_admin
+      inactive: 'no'
+      active: auth_admin
+  - id: org.freedesktop.fwupd.set-approved-firmware
+    expected:
+      any: auth_admin
+      inactive: 'no'
+      active: auth_admin
+  - id: org.freedesktop.fwupd.self-sign
+    expected:
+      any: auth_admin
+      inactive: 'no'
+      active: auth_admin
+  - id: org.freedesktop.fwupd.verify-update
+    expected:
+      any: auth_admin
+      inactive: 'no'
+      active: auth_admin
+source:
+  sheet: polkit 策略基线
+  row: 12

@@ -1,0 +1,21 @@
+id: dac-0033
+checker: dac
+reference: common
+category: 三、服务、调度与系统配置
+resources:
+- /etc/polkit-1
+- /usr/share/polkit-1
+- /usr/lib/polkit-1
+- /usr/share/polkit-1/actions
+owner: root
+group: root
+modes:
+- kind: dir
+  mode: '0755'
+- kind: file
+  mode: '0644'
+capabilities: []
+description: polkit 目录或策略文件可被普通用户写入时，可替换授权规则，导致认证绕过和提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 33

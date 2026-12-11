@@ -1,0 +1,20 @@
+id: dac-0048
+checker: dac
+reference: common
+category: 四、运行时、日志与软件包状态
+resources:
+- /var/log/wtmp
+- /var/log/lastlog
+- /var/log/btmp
+owner: root
+group: utmp
+modes:
+- kind: any
+  mode: '0664'
+- kind: any
+  mode: '0660'
+capabilities: []
+description: 登录记录可被越权写入时可伪造成功或失败登录痕迹，造成审计完整性和可用性破坏。
+source:
+  sheet: 文件属主与基础权限位
+  row: 48

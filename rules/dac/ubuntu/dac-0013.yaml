@@ -1,0 +1,29 @@
+id: dac-0013
+checker: dac
+reference: ubuntu
+category: 二、账户、认证与凭据
+resources:
+- /etc/default
+- /etc/skel
+- /etc/profile.d
+- /etc/bash_completion.d
+- /etc/login.defs
+- /etc/shells
+- /etc/profile
+- /etc/bash.bashrc
+- /etc/environment
+- /etc/update-motd.d/*
+owner: root
+group: root
+modes:
+- kind: dir
+  mode: '0755'
+- kind: file
+  mode: '0644'
+- kind: any
+  mode: '0755'
+capabilities: []
+description: 登录环境可被篡改时，可在管理员登录或 root 脚本执行时注入代码，导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 13

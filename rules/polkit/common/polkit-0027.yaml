@@ -1,0 +1,34 @@
+id: polkit-0027
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若放宽认证，用户可启停、重载服务或修改单元环境，中断关键服务，并可借脆弱服务进一步提权。
+services:
+- '*'
+params:
+  component: systemd
+  actions:
+  - id: org.freedesktop.systemd1.manage-unit-files
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.systemd1.manage-units
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.systemd1.reload-daemon
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+  - id: org.freedesktop.systemd1.set-environment
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: auth_admin_keep
+source:
+  sheet: polkit 策略基线
+  row: 30

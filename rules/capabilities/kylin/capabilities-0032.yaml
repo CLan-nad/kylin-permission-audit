@@ -1,0 +1,16 @@
+id: capabilities-0032
+checker: capabilities
+reference: kylin
+category: 二、账户、认证与凭据
+resources:
+- /usr/bin/kytrust_config
+owner: null
+group: null
+modes: []
+capabilities:
+- cap_dac_override+ep
+- cap_sys_rawio+ep
+description: libkytrusted-security：麒麟可信配置
+source:
+  sheet: Capabilities白名单
+  row: 33

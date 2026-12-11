@@ -1,0 +1,34 @@
+id: polkit-0015
+checker: polkit
+reference: common
+category: polkit 策略基线
+check: polkit_action_defaults
+description: 若将 active=yes 扩大到远程或非活动会话，用户可挂载文件系统、建立 loop 设备或解锁、改密加密卷，绕过文件系统 DAC 并访问磁盘数据；默认仅本地活动会话免认证。
+services:
+- '*'
+params:
+  component: udisks2
+  actions:
+  - id: org.freedesktop.udisks2.filesystem-mount
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: 'yes'
+  - id: org.freedesktop.udisks2.loop-setup
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: 'yes'
+  - id: org.freedesktop.udisks2.encrypted-unlock
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: 'yes'
+  - id: org.freedesktop.udisks2.encrypted-change-passphrase
+    expected:
+      any: auth_admin
+      inactive: auth_admin
+      active: 'yes'
+source:
+  sheet: polkit 策略基线
+  row: 18

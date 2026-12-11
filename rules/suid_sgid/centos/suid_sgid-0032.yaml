@@ -1,0 +1,16 @@
+id: suid_sgid-0032
+checker: suid_sgid
+reference: centos
+category: 六、系统服务、启动与桌面
+resources:
+- /usr/libexec/cockpit-session
+owner: root
+group: cockpit-wsinstance
+modes:
+- kind: any
+  mode: '4750'
+capabilities: []
+description: ''
+source:
+  sheet: SUID-SGID白名单
+  row: 32

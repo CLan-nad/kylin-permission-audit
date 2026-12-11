@@ -1,0 +1,21 @@
+id: device_nodes-0006
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/kmsg
+- /dev/autofs
+owner: root
+group: root
+modes:
+- kind: char
+  mode: '0644'
+capabilities: []
+description: kmsg 可写时可伪造内核日志，可读可能暴露内核地址和调试信息；autofs 权限放宽时可干扰自动挂载请求或触发异常内核处理。
+selector:
+  paths:
+  - /dev/kmsg
+  - /dev/autofs
+source:
+  sheet: 设备节点权限基线
+  row: 9

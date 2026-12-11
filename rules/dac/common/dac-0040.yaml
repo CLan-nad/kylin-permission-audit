@@ -1,0 +1,16 @@
+id: dac-0040
+checker: dac
+reference: common
+category: 四、运行时、日志与软件包状态
+resources:
+- /run/systemd/inaccessible/sock
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0000'
+capabilities: []
+description: systemd不可访问占位端点被放宽后，服务命名空间中的隔离假设失效，普通用户可探测或注入本应不可达的控制通信。
+source:
+  sheet: 文件属主与基础权限位
+  row: 40

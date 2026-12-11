@@ -1,0 +1,23 @@
+id: dac-0028
+checker: dac
+reference: common
+category: 三、服务、调度与系统配置
+resources:
+- /etc/crontab
+- /etc/cron.d/*
+- /etc/anacrontab
+- /etc/cron.allow
+- /etc/cron.deny
+- /etc/at.allow
+- /etc/at.deny
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0644'
+capabilities: []
+description: 系统调度或使用限制文件可被篡改时，可插入 root 任务或扩大任务提交权限，导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 28
+group_policy: no_write

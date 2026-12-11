@@ -1,0 +1,21 @@
+id: dac-0007
+checker: dac
+reference: common
+category: 一、系统与程序资源
+resources:
+- /etc/ld.so.conf
+- /etc/ld.so.conf.d/*.conf
+- /etc/ld.so.cache
+- /etc/ld.so.preload
+owner: root
+group: root
+modes:
+- kind: dir
+  mode: '0755'
+- kind: file
+  mode: '0644'
+capabilities: []
+description: 库搜索路径或预加载配置可被篡改时，可让 root 进程加载攻击者共享库，导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 7

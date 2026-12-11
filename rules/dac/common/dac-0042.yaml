@@ -1,0 +1,16 @@
+id: dac-0042
+checker: dac
+reference: common
+category: 四、运行时、日志与软件包状态
+resources:
+- /run/lvm/lvmpolld.socket
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0600'
+capabilities: []
+description: LVM轮询控制端点被普通用户读写时，可提交伪造卷管理请求，造成存储配置被篡改或卷管理服务拒绝。
+source:
+  sheet: 文件属主与基础权限位
+  row: 42

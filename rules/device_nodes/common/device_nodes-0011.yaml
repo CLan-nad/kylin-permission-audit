@@ -1,0 +1,31 @@
+id: device_nodes-0011
+checker: device_nodes
+reference: common
+category: 设备节点与 udev
+resources:
+- /dev/sd*
+- /dev/vd*
+- /dev/nvme*
+- /dev/mmcblk*
+- /dev/dm-*
+- /dev/mapper/*
+owner: root
+group: disk
+modes:
+- kind: block
+  mode: '0660'
+capabilities: []
+description: disk 组可绕过文件系统直接读写整盘，等同绕开全部 DAC，可篡改系统或窃取数据。/dev/mapper/control 是设备映射管理接口，单独按控制节点校验。
+selector:
+  paths:
+  - /dev/sd*
+  - /dev/vd*
+  - /dev/nvme*
+  - /dev/mmcblk*
+  - /dev/dm-*
+  - /dev/mapper/*
+  exclude_paths:
+  - /dev/mapper/control
+source:
+  sheet: 设备节点权限基线
+  row: 14

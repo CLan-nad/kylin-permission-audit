@@ -1,0 +1,16 @@
+id: dac-0029
+checker: dac
+reference: centos
+category: 三、服务、调度与系统配置
+resources:
+- /var/spool/cron
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0700'
+capabilities: []
+description: 用户任务目录允许越权访问时，可枚举或改写 root 任务，导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 29

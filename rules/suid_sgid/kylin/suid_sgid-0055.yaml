@@ -1,0 +1,16 @@
+id: suid_sgid-0055
+checker: suid_sgid
+reference: kylin
+category: 三、服务、调度与系统配置
+resources:
+- /usr/sbin/postlog
+owner: root
+group: postdrop
+modes:
+- kind: any
+  mode: '2755'
+capabilities: []
+description: postfix：写邮件日志
+source:
+  sheet: SUID-SGID白名单
+  row: 56

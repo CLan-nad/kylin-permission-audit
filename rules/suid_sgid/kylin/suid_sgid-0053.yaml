@@ -1,0 +1,16 @@
+id: suid_sgid-0053
+checker: suid_sgid
+reference: kylin
+category: 二、身份切换与授权
+resources:
+- /usr/sbin/userhelper
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4711'
+capabilities: []
+description: usermode：以其他身份执行受控程序
+source:
+  sheet: SUID-SGID白名单
+  row: 54

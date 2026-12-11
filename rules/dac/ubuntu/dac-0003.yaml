@@ -1,0 +1,18 @@
+id: dac-0003
+checker: dac
+reference: ubuntu
+category: 一、系统与程序资源
+resources:
+- /
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '0755'
+- kind: any
+  mode: '0775'
+capabilities: []
+description: 根目录可被非 root 改写时，可替换系统目录项并将恶意资源带入高权限加载路径，导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 3

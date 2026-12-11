@@ -1,0 +1,16 @@
+id: polkit-0042
+checker: polkit
+reference: centos
+category: polkit 策略基线
+check: polkit_rule_files
+description: 把 wheel 组映射为管理员身份；改成普通组或 any 后，auth_admin 会接受普通用户自认证，管理员边界失效。
+services:
+- '*'
+params:
+  component: polkit
+  paths:
+  - /etc/polkit-1/rules.d/50-default.rules
+  inventory: false
+source:
+  sheet: polkit 策略基线
+  row: 47

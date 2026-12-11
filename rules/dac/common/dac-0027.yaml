@@ -1,0 +1,22 @@
+id: dac-0027
+checker: dac
+reference: common
+category: 三、服务、调度与系统配置
+resources:
+- /etc/cron.d
+- /etc/cron.hourly
+- /etc/cron.daily
+- /etc/cron.weekly
+- /etc/cron.monthly
+owner: root
+group: root
+modes:
+- kind: dir
+  mode: '0755'
+- kind: any
+  mode: '0755'
+capabilities: []
+description: 目录或 root 调度脚本可被普通用户写入时，可定时以 root 执行恶意代码，导致提权。
+source:
+  sheet: 文件属主与基础权限位
+  row: 27

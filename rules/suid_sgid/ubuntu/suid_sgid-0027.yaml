@@ -1,0 +1,16 @@
+id: suid_sgid-0027
+checker: suid_sgid
+reference: ubuntu
+category: 六、系统服务、启动与桌面
+resources:
+- /usr/lib/policykit-1/polkit-agent-helper-1
+owner: root
+group: root
+modes:
+- kind: any
+  mode: '4755'
+capabilities: []
+description: ''
+source:
+  sheet: SUID-SGID白名单
+  row: 27
